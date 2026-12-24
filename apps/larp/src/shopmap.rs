@@ -460,9 +460,14 @@ pub(crate) fn tick(image: usize) {
         return;
     }
     let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: on the hook's script thread inside a native call; the
-    // natives are this build's (business.rs checked the build).
-    let rest = unsafe { step(image, &mut s, now) };
+    // In one go: a marker belongs to the script that makes it, so a slow step
+    // must not go on in another one.
+    let rest = crate::shop::in_one_go(|| {
+        if !crate::shop::same_script() { return 100; }
+        // SAFETY: on the hook's script thread inside a native call; the
+        // natives are this build's (business.rs checked the build).
+        unsafe { step(image, &mut s, now) }
+    });
     drop(s);
     NEXT_MS.store(now + rest, Ordering::Relaxed);
     BUSY.store(false, Ordering::Release);
