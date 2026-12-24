@@ -13,15 +13,15 @@ look	look	LOOK_ON_BUILT
 look	look	LOOK_ON_FAILED_FREE		
 look	look	OUTFIT_COLLECTION_REQUEST		
 look	look	PED_RESOLVE		
-lot	lot	MOD_COMPONENT		
+lot	lot	MOD_COMPONENT	0x69CB50	(number at the vehicle's +0x9c) gives the vehicle's part 0x1e; GET_VEHICLE_PLATE_TYPE uses it. The only part whose callers read +0x2e0 (17 times), +0x350 and +0x508, the fields the mod reads. Copy of 2026-12-25
 lot	lot	PLATE_APPLY		
 lot	lot	PLATE_DATA		
 lot	lot	PLATE_GET		
 lot	lot	PLATE_SET		
 lot	lot	SHADER_COMPONENT		
-lot	lot	STATES		
+lot	lot	STATES	0xCC57168	Size, count (+4) and list (+8) of the stored car states: _ADD_VEHICLE_TO_STORED_STATES (0x6D95720) reads the count at 0xCC5716C and the list at 0xCC57170. Copy of 2026-12-25
 lot	lot	VEHICLE_EXTENSION		
-lot	lot	VEHICLE_OF_HANDLE		
+lot	lot	VEHICLE_OF_HANDLE	0x6CCC70	(pointer to the two u64 of a script handle) gives the entity, 0 if there is none; the vehicle natives call it first and then ask whether it is a vehicle (class 0xF820AAA9), which this does not. 3,121 callers. Copy of 2026-12-25
 map	global	BLIP_POOL	0xE769488	REMOVE_BLIP, SET_BLIP_COORDS and 240 other places check a handle on it. Read in the game 2026-12-24: 3300 of 0x150, 425 live, a record's handle at +0x140 is slot << 8 | generation as on the PC
 money	func	BANK_FIGURE		NOT NEEDED: the mod only checks its first bytes on the PC. PS5's own: 0x3BA9430
 money	func	BUCKET_COUNT	0x1ADDB30	(entity, item, bucket). Run on a copy of the game's memory 2026-12-25 (tools/emulate.py): currency_cash in bucket 0x545aa73a gives 5077, the checking account the phone showed then; bucket 0x3cc9bcdc gives 0. Not called in the game yet
