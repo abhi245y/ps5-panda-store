@@ -31,10 +31,10 @@ money	func	FIND_ITEM	0x30D2630	SHAPE DIFFERS: (list at inventory +0x10, the id a
 money	func	LOCK	0x1050	all 443 checked natives that lock call it; our hook has called it in the game (run 2)
 money	global	PLAYER_INFO	0xDCDBCB0	bank code reads its +0x9c as on the PC; live 2026-12-24: +0x9c is 0x460001, which passes the entity check in 0x1ADFF60
 money	func	UNLOCK	0x1000	tail call of the same natives with the same argument; undoes what 0x1050 counts at +0x18
-names	vtable	LABEL_VTABLE		
-names	func	TEXT_GET		
-names	func	TEXT_MAKE		Lead: _CREATE_LOCALIZED_TEXT 0x8BC6C90 region calls 0x8BC7260 (out, two u32, 0, list): makes a formatted text, not the plain label string. Blips name a label as {u64 0, u32 hash} (0x21FEBF0)
-names	func	TEXT_RELEASE		Lead: 0x21F4C60 (holder) releases the pointer a blip text holder has, through 0x3A4CA0
+names	vtable	LABEL_VTABLE	0xA3B7E50	The one vtable of the 26 strings alive in the pool (0xE6B6AF0) that TEXT_MAKE fills: count at +8, text at +0x10, label at +0x28. Copy of 2026-12-25
+names	func	TEXT_GET	0x1F6AEC0	Slot 6 of LABEL_VTABLE, with other arguments than the PC's: (string, to, room, 0) copies the text, resolves it first if needed, and writes "" when there is none. Copy of 2026-12-25
+names	func	TEXT_MAKE	0x32795F0	(out, hint, label, 0, 0, 0, 0), the seven arguments of the PC, called so by _CREATE_LOCALIZED_TEXT's way (0x3C17D99) with the same "no hint" 0xFFFFFFFF00000000; the string comes at out+0, not +8. Run on the copy of 2026-12-24 with TEXT_GET and TEXT_RELEASE for 26 labels: made, given back, count as before; the words themselves were not in that copy, so they are still to be seen in the game
+names	func	TEXT_RELEASE	0x3278C60	(string): under the text lock 0xE6B6B00 one off the count at +8, at 0 the string's slot 4. 23 callers. Copy of 2026-12-25
 one_model	one_model	ARCHETYPE_KEYS		
 one_model	one_model	ARCHETYPE_STORE		
 one_model	one_model	CLASS_SIGNATURES		
