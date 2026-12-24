@@ -21,6 +21,7 @@ ps = [(rx(32).split(b"\0")[0], struct.unpack("<I", rx(4))[0]) for _ in range(str
 print("frame generation running:", [n.decode() for n, _ in ps if b"mvfg" in n] or "no")
 game = [p for n, p in ps if n == b"eboot.bin"]
 if len(game) != 1: sys.exit(f"GTA VI is not running, or not alone: {game}")
+print("GTA VI pid:", game[0])  # A game started again is a new one, without the fix.
 def read(a, n):
     if not cmd(0xbdaa0002, struct.pack("<IQI", game[0], a, n)): sys.exit(f"cannot read {a:#x}")
     return rx(n)

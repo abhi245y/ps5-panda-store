@@ -1,5 +1,6 @@
 target/
 build/
-crash-*/
 program/
 __pycache__/
+crash-*/
+run*/
