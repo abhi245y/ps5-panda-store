@@ -9,7 +9,7 @@ grep -q 'd_fileno as u64,' "$fs" # std-test/build.sh puts this in
 lib=$PS5_PAYLOAD_SDK/target/lib
 mkdir -p target
 rm -f target/*.elf target/*.a target/*.o
-cargo build --release --target x86_64-unknown-freebsd -Zbuild-std=std,panic_unwind > target/cargo.log 2>&1 || { tail -40 target/cargo.log; exit 1; }
+cargo build -j2 --release --target x86_64-unknown-freebsd -Zbuild-std=std,panic_unwind ${2:+--features $2} > target/cargo.log 2>&1 || { tail -40 target/cargo.log; exit 1; }
 rust=target/x86_64-unknown-freebsd/release/libingame.a
 llvm-nm --undefined-only "$rust" 2>/dev/null | awk '$2 ~ /@FBSD/ {n=$2; sub(/@.*/, "", n); print $2, n}' | sort -u > target/rename
 echo "clock_nanosleep pandamart_clock_nanosleep" >> target/rename
