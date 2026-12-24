@@ -10,7 +10,7 @@ pub struct Control {
     /// Written by the loader while it runs.
     pub stop: AtomicU32,
     pub map_state: AtomicU32,
-    /// Written by the image.
+    /// Written by the image, which also clears map_state for a new map_at.
     pub inside: AtomicU32,
     pub done: AtomicU32,
     pub hits: AtomicU64,

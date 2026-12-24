@@ -5,6 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
+#include <unistd.h>
 #include <sys/sysctl.h>
 #include <time.h>
 
@@ -41,4 +45,24 @@ __attribute__((naked)) int pandamart_setspecific(unsigned key, const void *value
             "pushq libkernel_ret(%rip)\n"      /* two pushes keep the stack aligned as for a call */
             "jmpq *pthread_setspecific@GOTPCREL(%rip)\n"
             "1: retq\n");
+}
+
+/* A descriptor that the loader hands over at this socket, or -1. Waits 0.2 s at most. */
+int pandamart_take_fd(const char *path) {
+    struct sockaddr_un a = {.sun_family = AF_UNIX};
+    if (strlen(path) >= sizeof(a.sun_path)) return -1;
+    strcpy(a.sun_path, path);
+    int s = socket(AF_UNIX, SOCK_STREAM, 0), fd = -1;
+    if (s < 0) return -1;
+    struct timeval limit = {0, 200000};
+    char byte;
+    union { struct cmsghdr h; char room[CMSG_SPACE(sizeof(int))]; } u;
+    struct iovec v = {&byte, 1};
+    struct msghdr m = {.msg_iov = &v, .msg_iovlen = 1, .msg_control = &u, .msg_controllen = sizeof(u)};
+    if (!setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit)) && !connect(s, (void *)&a, sizeof(a)) && recvmsg(s, &m, 0) == 1) {
+        struct cmsghdr *c = CMSG_FIRSTHDR(&m);
+        if (c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS) memcpy(&fd, CMSG_DATA(c), sizeof(fd));
+    }
+    close(s);
+    return fd;
 }

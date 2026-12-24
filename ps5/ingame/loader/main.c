@@ -6,6 +6,55 @@
 #define LOG_NAME "ingame.log"
 #endif
 #include "../../loader/common.h"
+#include <fcntl.h>
+#include <sys/un.h>
+
+/* 16 MB of this process, each page starting with its number + 1, for the image to map. */
+#define ROOM_BYTES (16 << 20)
+#define ROOM_SOCKET "/data/pandamart/room.sock"
+#define ROOM_FILE "/data/pandamart/room.bin"
+static int room_fd = -1, room_door = -1;
+static void *hand_over(void *unused) {
+    (void)unused;
+    for (;;) {
+        int s = accept(room_door, 0, 0);
+        if (s < 0) return 0;
+        char byte = 1;
+        union { struct cmsghdr h; char room[CMSG_SPACE(sizeof(int))]; } u;
+        memset(&u, 0, sizeof(u));
+        struct iovec v = {&byte, 1};
+        struct msghdr m = {.msg_iov = &v, .msg_iovlen = 1, .msg_control = &u, .msg_controllen = sizeof(u)};
+        struct cmsghdr *c = CMSG_FIRSTHDR(&m);
+        c->cmsg_level = SOL_SOCKET; c->cmsg_type = SCM_RIGHTS; c->cmsg_len = CMSG_LEN(sizeof(int));
+        memcpy(CMSG_DATA(c), &room_fd, sizeof(int));
+        if (sendmsg(s, &m, 0) != 1) say("the shared memory was not handed over: %s", strerror(errno));
+        close(s);
+    }
+}
+static void close_room(void) { unlink(ROOM_SOCKET); unlink(ROOM_FILE); }
+/* What fails here is only said: the image then finds nothing and tries its next way. */
+static void open_room(void) {
+    close_room(); /* what a run that was cut off may have left */
+    room_fd = shm_open(SHM_ANON, O_RDWR, 0600);
+    bool ok = room_fd >= 0 && !ftruncate(room_fd, ROOM_BYTES);
+    char *p = ok ? mmap(0, ROOM_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED, room_fd, 0) : MAP_FAILED;
+    if (p == MAP_FAILED) { say("no shared memory in the loader: %s", strerror(errno)); return; }
+    for (uint64_t i = 0; i < ROOM_BYTES / 0x4000; ++i) { uint64_t n = i + 1; memcpy(p + i * 0x4000, &n, 8); }
+    int f = open(ROOM_FILE, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    ok = f >= 0;
+    for (size_t at = 0; ok && at < ROOM_BYTES;) {
+        ssize_t n = write(f, p + at, ROOM_BYTES - at);
+        if (n <= 0) ok = false; else at += (size_t)n;
+    }
+    if (f >= 0) close(f);
+    if (!ok) { say("no file for the room: %s", strerror(errno)); unlink(ROOM_FILE); }
+    munmap(p, ROOM_BYTES);
+    struct sockaddr_un a = {.sun_family = AF_UNIX, .sun_path = ROOM_SOCKET};
+    pthread_t t;
+    room_door = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (room_door < 0 || bind(room_door, (void *)&a, sizeof(a)) || chmod(ROOM_SOCKET, 0777) || listen(room_door, 1) || (errno = pthread_create(&t, 0, hand_over, 0)))
+        say("no socket for the room: %s", strerror(errno));
+}
 
 static uint32_t shown;
 static bool show_log(void) {
@@ -22,19 +71,19 @@ static bool show_log(void) {
 
 /* Until the image has no more to do. False when the target cannot be read any more. */
 static bool watch(void) {
-    bool mapped = false;
+    uint64_t mapped = 0;
     uint32_t done = 0, stop = 0;
     uint64_t hits = 0;
     for (time_t end = seconds() + 30; seconds() < end;) {
         usleep(100000);
         if (!alive() || !show_log() || !get(AT(done), &done) || !get(AT(stop), &stop)) return false;
         uint64_t map;
-        if (!mapped) {
-            if (!read_game(AT(map_at), &map, 8)) return false;
-            if (map) {
-                mapped = true;
-                if (!set(AT(map_state), protect_game(map, 0x4000, 7) ? 1 : 2)) return false;
-            }
+        uint32_t answered;
+        if (!read_game(AT(map_at), &map, 8) || !get(AT(map_state), &answered)) return false;
+        /* The next one may lie at the same address: then the image has cleared our answer. */
+        if (map && (map != mapped || !answered)) {
+            mapped = map;
+            if (!set(AT(map_state), protect_game(map, 0x4000, 7) ? 1 : 2)) return false;
         }
         if (stop || done) break;
     }
@@ -59,6 +108,7 @@ int main(void) {
     alarm(75); /* This process only: whatever goes wrong, it ends. */
     begin("in-game test, SELFTEST outside the game");
     find_modules();
+    open_room();
     void *room = mmap(0, ROOM, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
     if (room == MAP_FAILED) { say("no room"); return 1; }
     base = (uint64_t)room;
@@ -79,6 +129,7 @@ int main(void) {
     pthread_join(game, 0);
     usleep(200000);
     show_log();
+    close_room();
     say(ok ? "SELFTEST ended" : "SELFTEST failed");
     return !ok;
 }
@@ -96,8 +147,10 @@ int main(void) {
     c->original = GAME + LOCK;
     if (!place(image, size)) return 1;
     free(image);
+    open_room();
     bool ok = hook_in() && watch();
     ok = take_out() && ok;
+    close_room();
     say(ok ? "IN-GAME TEST ended" : "IN-GAME TEST failed");
     close(connection);
     return !ok;
