@@ -15,10 +15,10 @@ look	look	OUTFIT_COLLECTION_REQUEST
 look	look	PED_RESOLVE		
 lot	lot	MOD_COMPONENT	0x69CB50	(number at the vehicle's +0x9c) gives the vehicle's part 0x1e; GET_VEHICLE_PLATE_TYPE uses it. The only part whose callers read +0x2e0 (17 times), +0x350 and +0x508, the fields the mod reads. Copy of 2026-12-25
 lot	lot	PLATE_APPLY		
-lot	lot	PLATE_DATA		
+lot	lot	PLATE_DATA		Built into its callers, for example 0x81171BF: owner & ~15, then the pointer at +0x28
 lot	lot	PLATE_GET		
 lot	lot	PLATE_SET		
-lot	lot	SHADER_COMPONENT		
+lot	lot	SHADER_COMPONENT	0xDB9C30	(number at the vehicle's +0x9c) gives the vehicle's part 0x16. The code that puts a stored state on a car (0x8117153) writes the value of the state's +0xd0 to its +0x80 and follows its owner at +8, the fields the mod uses. Copy of 2026-12-25
 lot	lot	STATES	0xCC57168	Size, count (+4) and list (+8) of the stored car states: _ADD_VEHICLE_TO_STORED_STATES (0x6D95720) reads the count at 0xCC5716C and the list at 0xCC57170. Copy of 2026-12-25
 lot	lot	VEHICLE_EXTENSION		
 lot	lot	VEHICLE_OF_HANDLE	0x6CCC70	(pointer to the two u64 of a script handle) gives the entity, 0 if there is none; the vehicle natives call it first and then ask whether it is a vehicle (class 0xF820AAA9), which this does not. 3,121 callers. Copy of 2026-12-25
