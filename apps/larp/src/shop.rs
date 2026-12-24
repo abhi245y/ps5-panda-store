@@ -631,7 +631,7 @@ extern "C" fn host_player_adapter(context: *mut Context) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, feature = "ps5"))]
 #[allow(dead_code)] // The built-in loader never registers an external script.
 pub(crate) fn host_tick() {
     if HOST_PLAYER.get().is_some() {
@@ -680,23 +680,44 @@ fn step(_name: &'static &'static str) {
     GATE.step(_name);
 }
 
+/// Whether the part called `name` runs; it is then the one at work. On the PS5
+/// a part runs only when phonemod.ini names it in LARP_PARTS: each is tried in
+/// the game by itself first.
+fn part(name: &'static &'static str) -> bool {
+    #[cfg(feature = "ps5")]
+    {
+        static PARTS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let on = PARTS.get_or_init(|| larp_core::given::var("LARP_PARTS").unwrap_or_default());
+        if !on.split(',').any(|p| p.trim() == *name) {
+            return false;
+        }
+    }
+    step(name);
+    true
+}
+
 /// The shop's work on a script's call, at most as often as each part asks.
 fn work(original: usize) {
     step(&"requests");
     crate::modaddr::tick(IMAGE.load(Ordering::Relaxed), original);
-    buy_from_environment();
-    ask_from_environment();
-    buy_tick();
-    watch_request();
+    if part(&"buy") {
+        buy_from_environment();
+        ask_from_environment();
+        buy_tick();
+        watch_request();
+    }
     // The rows' names from the title's own text (shopnames.rs).
-    step(&"shopnames");
-    crate::shopnames::tick(IMAGE.load(Ordering::Relaxed));
+    if part(&"shopnames") {
+        crate::shopnames::tick(IMAGE.load(Ordering::Relaxed));
+    }
     // The phone app's prices (shopphone.rs).
-    step(&"shopphone");
-    crate::shopphone::tick(IMAGE.load(Ordering::Relaxed), original);
+    if part(&"shopphone") {
+        crate::shopphone::tick(IMAGE.load(Ordering::Relaxed), original);
+    }
     // Houses and garages in the world: test switches (shopgoto.rs).
-    step(&"shopgoto");
-    crate::shopgoto::tick(IMAGE.load(Ordering::Relaxed), original);
+    if part(&"shopgoto") {
+        crate::shopgoto::tick(IMAGE.load(Ordering::Relaxed), original);
+    }
     // With the shop on: a way into the properties the player owns
     // (shopentry.rs), the state kept per save (modsave.rs), the one money
     // route (shopmoney.rs), the businesses (business.rs), the drug empire
@@ -706,79 +727,102 @@ fn work(original: usize) {
     if *SHOP_ON.get_or_init(|| larp_core::given::var("LARP_SHOP").as_deref() == Some("1")) {
         let image = IMAGE.load(Ordering::Relaxed);
         let now = STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64;
-        step(&"shopentry");
-        crate::shopentry::tick(image, original);
+        if part(&"shopentry") {
+            crate::shopentry::tick(image, original);
+        }
         // SAFETY: inside a script's call of a native, on its thread; the
         // natives these call are this image's (each module checks the build
         // before it acts; modsave's natives only read).
         unsafe {
-            step(&"modsave");
-            crate::modsave::tick(image, original, now);
-            step(&"shopmoney");
-            crate::shopmoney::tick(image);
-            step(&"shopbag");
-            crate::shopbag::tick(image);
+            if part(&"modsave") {
+                crate::modsave::tick(image, original, now);
+            }
+            if part(&"shopmoney") {
+                crate::shopmoney::tick(image);
+            }
+            if part(&"shopbag") {
+                crate::shopbag::tick(image);
+            }
         }
-        step(&"business");
-        crate::business::tick(image, original);
-        step(&"shopempire");
-        crate::shopempire::tick(image, original);
-        step(&"shopmap");
-        crate::shopmap::tick(image);
+        if part(&"business") {
+            crate::business::tick(image, original);
+        }
+        if part(&"shopempire") {
+            crate::shopempire::tick(image, original);
+        }
+        if part(&"shopmap") {
+            crate::shopmap::tick(image);
+        }
         // SAFETY: as above.
-        step(&"shopclock");
-        unsafe { crate::shopclock::tick(image, now) };
+        if part(&"shopclock") {
+            unsafe { crate::shopclock::tick(image, now) };
+        }
         // Photos for the sales pages (shopphotos.rs): LARP_SHOP_PHOTOS only.
-        step(&"shopphotos");
-        crate::shopphotos::tick(image, original);
+        if part(&"shopphotos") {
+            crate::shopphotos::tick(image, original);
+        }
         // The mod's lines in the title's own prompts and notices (shophud.rs).
-        step(&"shophud");
-        crate::shophud::tick(image, original);
+        if part(&"shophud") {
+            crate::shophud::tick(image, original);
+        }
         // Test probes, each behind its own switch (shopprobe.rs).
-        step(&"shopprobe");
-        crate::shopprobe::tick(image, original);
+        if part(&"shopprobe") {
+            crate::shopprobe::tick(image, original);
+        }
         // New rooms from the title's props (shoprooms.rs).
-        step(&"shoprooms");
-        crate::shoprooms::tick(image, original);
+        if part(&"shoprooms") {
+            crate::shoprooms::tick(image, original);
+        }
         // Things to do at home: sleep, eat, shower, work out (shophome.rs).
-        step(&"shophome");
-        crate::shophome::tick(image, original);
+        if part(&"shophome") {
+            crate::shophome::tick(image, original);
+        }
         // The cash stash in the main home (shopstash.rs).
-        step(&"shopstash");
-        crate::shopstash::tick(image, original);
+        if part(&"shopstash") {
+            crate::shopstash::tick(image, original);
+        }
         // The homes' packs being bought (shoppacks.rs).
         // SAFETY: as above.
-        step(&"shoppacks");
-        unsafe { crate::shoppacks::tick(image, original) };
+        if part(&"shoppacks") {
+            unsafe { crate::shoppacks::tick(image, original) };
+        }
         // Pets being bought (shoppets.rs).
         // SAFETY: as above.
-        step(&"shoppets");
-        unsafe { crate::shoppets::tick(image, original) };
+        if part(&"shoppets") {
+            unsafe { crate::shoppets::tick(image, original) };
+        }
         // A yacht's crew being hired (shopyacht.rs).
         // SAFETY: as above.
-        step(&"shoprooms::yacht");
-        unsafe { crate::shoprooms::yacht::buy_tick(image, original) };
+        if part(&"shoprooms::yacht") {
+            unsafe { crate::shoprooms::yacht::buy_tick(image, original) };
+        }
         // The cruise ship being bought (shopcruise.rs).
         // SAFETY: as above.
-        step(&"shoprooms::cruise");
-        unsafe { crate::shoprooms::cruise::buy_tick(image, original) };
+        if part(&"shoprooms::cruise") {
+            unsafe { crate::shoprooms::cruise::buy_tick(image, original) };
+        }
         // Bodyguards: hire fees, wages, their lines (shopguards.rs).
         if crate::shoprooms::guards::enabled() {
-            step(&"shoprooms::guards");
-            crate::shoprooms::guards::tick(image, original);
+            if part(&"shoprooms::guards") {
+                crate::shoprooms::guards::tick(image, original);
+            }
         }
         // Bribes: their charges, the look-away kept (shopbribes.rs).
-        step(&"shoprooms::bribes");
-        crate::shoprooms::bribes::tick(image, original);
+        if part(&"shoprooms::bribes") {
+            crate::shoprooms::bribes::tick(image, original);
+        }
         // The parking lot: its purchase, its lines and Hold Y (shoplot.rs).
-        step(&"shoprooms::lot");
-        crate::shoprooms::lot::tick(image, original);
-        step(&"shopvalet");
-        unsafe { crate::shopvalet::tick(image, original) };
+        if part(&"shoprooms::lot") {
+            crate::shoprooms::lot::tick(image, original);
+        }
+        if part(&"shopvalet") {
+            unsafe { crate::shopvalet::tick(image, original) };
+        }
         // Business and operation upgrades being bought (shopupgrades.rs).
         // SAFETY: as above.
-        step(&"business::upgrades");
-        unsafe { crate::business::upgrades::tick(image, original) };
+        if part(&"business::upgrades") {
+            unsafe { crate::business::upgrades::tick(image, original) };
+        }
     }
     step(&"probe");
     if !PROBE.load(Ordering::Relaxed) {
@@ -853,9 +897,9 @@ fn work(original: usize) {
                     // The request's own record, through the title's two
                     // lookups (inventory by id, request by id): its state
                     // at +0xec and the bytes around it.
-                    let inventories = *((image + internal::INVENTORIES) as *const usize);
-                    let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_INVENTORY);
-                    let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_REQUEST);
+                    let inventories = *(crate::modaddr::data(image + internal::INVENTORIES) as *const usize);
+                    let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_INVENTORY));
+                    let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_REQUEST));
                     let inv = find_inventory(inventories, id);
                     if inv != 0 {
                         let record = find_request(*((inv + 0x10) as *const usize), sent as u32);
@@ -1046,9 +1090,9 @@ fn watch_request() {
     // SAFETY: the title's two lookups (inventory by id, request by id), on
     // a script thread; both only read; the record is read while it is there.
     unsafe {
-        let inventories = *((image + internal::INVENTORIES) as *const usize);
-        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_INVENTORY);
-        let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_REQUEST);
+        let inventories = *(crate::modaddr::data(image + internal::INVENTORIES) as *const usize);
+        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_INVENTORY));
+        let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_REQUEST));
         let inv = find_inventory(inventories, id);
         if inv == 0 {
             return;
@@ -1319,9 +1363,9 @@ static BUY_NEXT_MS: AtomicU64 = AtomicU64::new(0);
 unsafe fn request_state(image: usize, inventory: u32, sent: u64) -> Option<i32> {
     // SAFETY: the title's two lookups, which only read; on a script thread.
     unsafe {
-        let inventories = *((image + internal::INVENTORIES) as *const usize);
-        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_INVENTORY);
-        let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_REQUEST);
+        let inventories = *(crate::modaddr::data(image + internal::INVENTORIES) as *const usize);
+        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_INVENTORY));
+        let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_REQUEST));
         let inv = find_inventory(inventories, inventory);
         if inv == 0 {
             return None;
@@ -2717,7 +2761,7 @@ fn property_probe(now: u64) {
         match PROPS.load(Ordering::Relaxed) {
             0 if now > first + 90_000 => {
                 PROPS.store(1, Ordering::Relaxed);
-                let base = *((image + internal::ITEM_DB) as *const usize);
+                let base = *(crate::modaddr::data(image + internal::ITEM_DB) as *const usize);
                 if base == 0 {
                     tracing::warn!("shop props: no item database");
                     return;
@@ -3165,7 +3209,7 @@ fn cats_probe(now: u64) {
                     })
                     .collect()
             };
-            let base = *((image + internal::ITEM_DB) as *const usize);
+            let base = *(crate::modaddr::data(image + internal::ITEM_DB) as *const usize);
             let table = *((base + 0x18) as *const usize);
             let count = usize::from(*((base + 0x20) as *const u16));
             if let Some(entry) = (0..count).map(|i| table + i * 0x40).find(|e| *(*e as *const u32) == key) {
@@ -3189,7 +3233,7 @@ pub(crate) const HOUSE_DONOR: u32 = 0x01c6_75fb;
 unsafe fn record(image: usize, key: u32) -> Option<usize> {
     // SAFETY: by contract; the table's layout is phone-mod\FINDINGS.md's.
     unsafe {
-        let base = *((image + internal::ITEM_DB) as *const usize);
+        let base = *(crate::modaddr::data(image + internal::ITEM_DB) as *const usize);
         if base == 0 {
             return None;
         }
@@ -3247,7 +3291,7 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
     }
     // SAFETY: by contract.
     unsafe {
-        let base = *((image + internal::ITEM_DB) as *const usize);
+        let base = *(crate::modaddr::data(image + internal::ITEM_DB) as *const usize);
         if base == 0 {
             return false;
         }

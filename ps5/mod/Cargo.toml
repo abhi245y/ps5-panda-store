@@ -1,0 +1,36 @@
+# PandaMart for the PS5: the same source files as apps/phonemod, with the PS5's
+# host (src/host.rs) in place of VISE or PengVIn. A static library: the build
+# script links it into the image that the loader places in the game.
+[package]
+name = "phonemod-ps5"
+workspace = "../../pengvin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "phonemod"
+path = "../../apps/phonemod/src/lib.rs"
+crate-type = ["staticlib", "rlib"]
+
+# The whole mod in a stand-in game, on the build server: ./test.sh
+[[bin]]
+name = "fakegame"
+path = "src/main.rs"
+required-features = ["fakegame"]
+
+[features]
+default = ["ps5"]
+ps5 = []
+fakegame = ["ps5"]
+
+[dependencies]
+larp-i18n.workspace = true
+larp-core = { path = "../../crates/larp-core" }
+modsig = { path = "../../crates/modsig" }
+larp_gpu = { path = "../../pengvin/gpu", package = "phonemod-gpu" }
+larp_hle = { path = "../../pengvin/hle", package = "phonemod-hle" }
+larp_loader = { path = "../../pengvin/loader", package = "phonemod-loader" }
+tracing.workspace = true
+tracing-subscriber.workspace = true

@@ -378,7 +378,7 @@ unsafe fn objects(image: usize, rules: &Rules, models: &HashSet<u64>) -> Vec<(Ha
     };
     // SAFETY: The title's own function. It writes 16 bytes.
     let handle: extern "C" fn(usize, *mut u64, i32) =
-        unsafe { std::mem::transmute(image + ENTITY_HANDLE) };
+        unsafe { std::mem::transmute(crate::modaddr::function(image + ENTITY_HANDLE)) };
     let mut out = Vec::new();
     for i in live(&pool) {
         let at = pool.storage + i * pool.stride;

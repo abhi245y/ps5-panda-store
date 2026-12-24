@@ -88,6 +88,9 @@ mod folders;
 mod front;
 #[cfg(not(windows))]
 mod pengvin;
+#[cfg(feature = "ps5")]
+#[path = "../../../ps5/mod/src/host.rs"]
+pub mod ps5;
 #[cfg(windows)]
 mod vicehook;
 #[cfg(windows)]

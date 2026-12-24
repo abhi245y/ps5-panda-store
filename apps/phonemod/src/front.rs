@@ -505,7 +505,11 @@ pub fn start(dir: &Path, data: &Path, base: usize) -> bool {
         return true;
     }
     crate::modaddr::set_in_dll(crate::world::tick);
-    if let Err(e) = crate::modaddr::init(base, larp_hle::runtime::image_path(base).as_deref(), true) {
+    #[cfg(feature = "ps5")]
+    let found = crate::modaddr::init_ps5();
+    #[cfg(not(feature = "ps5"))]
+    let found = crate::modaddr::init(base, larp_hle::runtime::image_path(base).as_deref(), true);
+    if let Err(e) = found {
         tracing::error!("phonemod: off: {e}");
         return false;
     }
@@ -516,10 +520,16 @@ pub fn start(dir: &Path, data: &Path, base: usize) -> bool {
         larp_hle::overlay::dump_to(home(data).join(d));
     }
     crate::shopmoney::buckme::compat::detect(dir, &home(data));
+    // The PS5's title has no XGameSave to watch.
+    #[cfg(not(feature = "ps5"))]
     if let Err(e) = larp_hle::modules::xgamesave::install(base, home(data).join("phonemod-saves")) {
         tracing::warn!("phonemod: saves: {e}; businesses and the empire are not kept per save");
     }
-    if !crate::shop::install(base, None) {
+    #[cfg(feature = "ps5")]
+    let player = Some(crate::ps5::player as fn() -> [u64; 2]);
+    #[cfg(not(feature = "ps5"))]
+    let player = None;
+    if !crate::shop::install(base, player) {
         tracing::error!("phonemod: off: the shop did not start");
         return false;
     }

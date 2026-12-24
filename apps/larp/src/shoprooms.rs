@@ -168,7 +168,6 @@ mod rescue;
 pub(crate) mod hangar;
 #[path = "shopbuilding.rs"]
 mod building;
-#[cfg(windows)]
 #[path = "shoponemodel.rs"]
 pub(crate) mod onemodel;
 #[path = "shopgallery.rs"]
@@ -927,7 +926,7 @@ unsafe fn gym_near(image: usize, me: [u64; 2], s: &Rooms, pos: [f32; 3], model: 
             }
             let at = entity_place(&b);
             let mut h = [0u64; 2];
-            let handle: extern "C" fn(usize, *mut u64, i32) = std::mem::transmute(image + ENTITY_HANDLE);
+            let handle: extern "C" fn(usize, *mut u64, i32) = std::mem::transmute(crate::modaddr::function(image + ENTITY_HANDLE));
             handle(e, h.as_mut_ptr(), 2);
             let ours = s.props.iter().any(|q| q.entity == h);
             tracing::info!("gym near {model}: one at ({:.2} {:.2} {:.2}) handle {h:x?}, ours {ours}, {:.1} m away", at[0], at[1], at[2], dist(at, pos));
@@ -1777,7 +1776,7 @@ pub(crate) unsafe fn entity_handle(image: usize, entry: usize) -> [u64; 2] {
     let mut h = [0u64; 2];
     // SAFETY: the title's own function on a live entity of its pool, on a
     // script thread (by contract); it writes 16 bytes.
-    let handle: extern "C" fn(usize, *mut u64, i32) = unsafe { std::mem::transmute(image + ENTITY_HANDLE) };
+    let handle: extern "C" fn(usize, *mut u64, i32) = unsafe { std::mem::transmute(crate::modaddr::function(image + ENTITY_HANDLE)) };
     handle(entry, h.as_mut_ptr(), 2);
     h
 }
@@ -3669,7 +3668,7 @@ unsafe fn cam_point(image: usize, s: &mut Rooms, from: [f32; 3], at: [f32; 3], f
     unsafe {
         if s.cam == 0 {
             let mut owner = 0u32;
-            let get_owner: extern "C" fn(*mut u32) = std::mem::transmute(image + SCRIPT_OWNER);
+            let get_owner: extern "C" fn(*mut u32) = std::mem::transmute(crate::modaddr::function(image + SCRIPT_OWNER));
             get_owner(&mut owner);
             if owner == 0 {
                 tracing::warn!("rooms camera: this script may own nothing (owner id 0): no camera");
@@ -4426,7 +4425,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                             }
                             let mut h = [0u64; 2];
                             // SAFETY: the title's own function on a live object of its pool.
-                            let handle: extern "C" fn(usize, *mut u64, i32) = std::mem::transmute(image + ENTITY_HANDLE);
+                            let handle: extern "C" fn(usize, *mut u64, i32) = std::mem::transmute(crate::modaddr::function(image + ENTITY_HANDLE));
                             handle(e, h.as_mut_ptr(), 2);
                             let heading = f32::from_bits(call(image + GET_ENTITY_HEADING, &[h[0], h[1]])[0] as u32);
                             tracing::info!("rooms find: model {model:#018x} at ({:.2} {:.2} {:.2}) heading {heading:.1} handle {h:x?}", at[0], at[1], at[2]);
@@ -5598,7 +5597,7 @@ unsafe fn strip(image: usize, r: &Room, stripped: &mut Vec<([u64; 2], [f32; 3])>
         let mut h = [0u64; 2];
         // SAFETY: the title's own function on a live object of its pool, on
         // a script thread; it writes 16 bytes.
-        let handle: extern "C" fn(usize, *mut u64, i32) = unsafe { std::mem::transmute(image + ENTITY_HANDLE) };
+        let handle: extern "C" fn(usize, *mut u64, i32) = unsafe { std::mem::transmute(crate::modaddr::function(image + ENTITY_HANDLE)) };
         handle(e, h.as_mut_ptr(), 2);
         // (The room's own props may be of a hidden model: never taken - by
         // handle once made, and by being at a prop's own spot while made.)
@@ -5769,7 +5768,7 @@ unsafe fn people_within(image: usize, at: [f32; 3], r: f32) -> Vec<([u64; 2], u6
         let mut h = [0u64; 2];
         // SAFETY: the title's own function on a live ped of its pool, on a
         // script thread; it writes 16 bytes.
-        let handle: extern "C" fn(usize, *mut u64, i32) = unsafe { std::mem::transmute(image + ENTITY_HANDLE) };
+        let handle: extern "C" fn(usize, *mut u64, i32) = unsafe { std::mem::transmute(crate::modaddr::function(image + ENTITY_HANDLE)) };
         handle(e, h.as_mut_ptr(), 2);
         if h != [0; 2] {
             v.push((h, read_u64(u64_at(&b, 0x20) as usize + 0x60).unwrap_or(0), place));
@@ -5829,7 +5828,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                 let entity = if found { p.entity } else { [u64_at(&b, 0x28), u64_at(&b, 0x30)] };
                 if !found {
                     let mut h = p.holder;
-                    let unpin: extern "C" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+                    let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
                     unpin(h.as_mut_ptr());
                 }
                 let exists = done && entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
@@ -5867,7 +5866,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                 let entity = if found { p.entity } else { [u64_at(&b, 0x28), u64_at(&b, 0x30)] };
                 if !found {
                     let mut h = p.holder;
-                    let unpin: extern "C" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+                    let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
                     unpin(h.as_mut_ptr());
                 }
                 let exists = entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
@@ -6016,7 +6015,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                 let r = call(image + CREATE_OBJECT, &cells);
                 let task = r[0] as usize;
                 if task != 0 {
-                    let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
+                    let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
                     pin(holder.as_mut_ptr(), task as u64);
                 }
                 task

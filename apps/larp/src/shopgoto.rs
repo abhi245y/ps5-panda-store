@@ -735,7 +735,7 @@ unsafe fn homes(s: &mut State, me: [u64; 2]) {
                 s.homes.step = 1;
             }
             1 => {
-                let base = *((s.image + ITEM_DB) as *const usize);
+                let base = *(crate::modaddr::data(s.image + ITEM_DB) as *const usize);
                 let Some(head) = read(base, 0x28) else {
                     s.homes.step = 9;
                     return;

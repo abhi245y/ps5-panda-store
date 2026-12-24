@@ -131,9 +131,8 @@ fn at_in(off: bool, table: Option<&Option<Table>>, image: usize, a: Addr) -> usi
                 image + rva
             }
             None => {
-                if MISSES.fetch_add(1, Ordering::Relaxed) < 8 {
-                    tracing::warn!("modaddr: title+{:#x} (build 1794606036's key) was not resolved: refused", a.0);
-                }
+                MISSES.fetch_add(1, Ordering::Relaxed);
+                told_missing(a);
                 0
             }
         },
@@ -142,6 +141,58 @@ fn at_in(off: bool, table: Option<&Option<Table>>, image: usize, a: Addr) -> usi
             image + a.0
         }
     }
+}
+
+/// Names a missing entry in the log, once.
+fn told_missing(a: Addr) {
+    static TOLD: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+    let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
+    if told.contains(&a.0) {
+        return;
+    }
+    told.push(a.0);
+    match modsig::table::ENTRIES.iter().find(|e| e.legacy as usize == a.0) {
+        Some(e) => tracing::warn!("modaddr: missing {} ({}): refused", e.name, e.group),
+        None => tracing::warn!("modaddr: missing title+{:#x} (build 1794606036's key): refused", a.0),
+    }
+}
+
+/// `at` for a direct call. A missing function (0) becomes one that does
+/// nothing and returns 0: calling 0 would end the game.
+pub fn function(at: usize) -> usize {
+    extern "C" fn missing() -> usize {
+        static CALLED: AtomicBool = AtomicBool::new(false);
+        if !CALLED.swap(true, Ordering::Relaxed) {
+            tracing::error!("modaddr: a missing function was called; its part must stay off");
+        }
+        0
+    }
+    if at == 0 { missing as *const () as usize } else { at }
+}
+
+/// `at` for a direct read of a pointer. A missing global (0) reads as null.
+pub fn data(at: usize) -> usize {
+    static NOTHING: [usize; 1] = [0];
+    if at == 0 { NOTHING.as_ptr() as usize } else { at }
+}
+
+/// Uses the addresses of the PS5 build PPSA38500 01.002.001, for the title
+/// mapped at `image`. The loader has checked the build: the title's code
+/// cannot be read from inside. What is missing is refused where it is used.
+#[cfg(feature = "ps5")]
+pub fn init_ps5() -> Result<(), String> {
+    let rows = concat!(include_str!("../../../ps5/data/ps5-natives.tsv"), include_str!("../../../ps5/data/ps5-internals.tsv"));
+    let mut map = HashMap::new();
+    for (i, e) in modsig::table::ENTRIES.iter().enumerate() {
+        let row = rows.lines().map(|l| l.split('\t').collect::<Vec<_>>()).find(|r| r.len() > 3 && r[..2].contains(&e.name) || r.len() > 3 && r[2] == e.name);
+        // Natives: group, name, hash, address. Internals: group, kind, name, address.
+        let Some(text) = row.map(|r| r[3].trim().to_owned()).filter(|t| !t.is_empty()) else { continue };
+        let rva = usize::from_str_radix(text.trim_start_matches("0x"), 16).map_err(|_| format!("{}: bad address {text}", e.name))?;
+        map.insert(e.legacy as usize, (i, rva));
+    }
+    tracing::info!("modaddr: {} of {} entries have a PS5 address", map.len(), modsig::table::ENTRIES.len());
+    let used = modsig::table::ENTRIES.iter().map(|_| AtomicBool::new(false)).collect();
+    TABLE.set(Some(Table { map, used })).map_err(|_| "addresses were set before".to_owned())
 }
 
 /// Whether the resolver gives the addresses (and it found every core entry).

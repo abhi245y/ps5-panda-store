@@ -825,7 +825,7 @@ impl Loader for Title {
         // title's frame step, and has looked that nobody else writes there.
         unsafe {
             let call: extern "C" fn(*mut u32, *const std::ffi::c_char) =
-                std::mem::transmute(image + REGISTER);
+                std::mem::transmute(crate::modaddr::function(image + REGISTER));
             call(&mut index, file.0.as_ptr());
         }
         index
@@ -834,7 +834,7 @@ impl Loader for Title {
         // SAFETY: as above. The function only reads the path.
         unsafe {
             let call: extern "C" fn(*const std::ffi::c_char) =
-                std::mem::transmute(image + MOUNT);
+                std::mem::transmute(crate::modaddr::function(image + MOUNT));
             call(file.0.as_ptr());
         }
     }
