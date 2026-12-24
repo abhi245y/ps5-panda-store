@@ -154,6 +154,7 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
   of 256 KB works, larger ones were not tried, to leave the game its share. Threads with 64, 128 and 256 KB of stack work. Safe read,
   memory query and catching a panic work. In /data/pandamart making a folder, writing, reading and renaming work, **listing a folder
   does not** (`Operation not permitted`). So the 12 MB mod cannot live in the game's own memory, and neither can much heap.
+- **Direction since 2026-12-24: the mod in a payload outside the game, a small helper inside** ([DESIGN-split.md](DESIGN-split.md)).
 - Next in the game: may 16 MB that belong to somebody else be mapped into the game without using its share? Ways, in this order: shared
   memory made by our loader and handed over through a socket, a mapped file, the game's own shared memory, its JIT memory. The mod's own heap needs the same look. After that: `mod.elf` with all parts off, the bank balance, TASK_PIN and TASK_UNPIN.
 - Upstream's "Windows checks" on GitHub for #1: every test that ran passed, then `larp`'s tests did not compile, because
