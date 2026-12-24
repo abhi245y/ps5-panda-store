@@ -31,6 +31,6 @@ for l in libkernel libSceLibcInternal; do llvm-nm -D --defined-only "$lib/$l.so"
 llvm-nm -D --undefined-only target/image.elf | sed 's/^ *[Uw] //' | sort -u > target/need
 if comm -23 target/need target/have | grep .; then echo "^ the PS5 does not have these"; exit 1; fi
 build=${1:-dev}
-"$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -Wall -Wextra -Werror -Itarget -DSELFTEST -o target/selftest.elf loader/main.c
-"$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -Wall -Wextra -Werror -Itarget -DBUILD="\"$build\"" -o target/ingame.elf loader/main.c
+"$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -Wall -Wextra -Werror -Iloader -Itarget -DSELFTEST -o target/selftest.elf loader/main.c
+"$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -Wall -Wextra -Werror -Iloader -Itarget -DBUILD="\"$build\"" -o target/ingame.elf loader/main.c
 echo "imports: $(wc -l < target/need)"; ls -l target/*.elf; sha256sum target/selftest.elf target/ingame.elf
