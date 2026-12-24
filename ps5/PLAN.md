@@ -174,6 +174,8 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
   2. Lookups (`ingame/ calls`, b0ddc84db4ce): the balance 5,077 as on the phone, 88 of 88 items by id.
 - **Payload** (`payload/`, 4a7f0660e379): self test on the PS5 passed, the whole mod in its own process for 12 s with the helper in a
   stand-in game: 2,636 ticks, slowest 170 us. Not run with the real game yet.
+- **To copy the next time the game is open** (reads only): the label strings' pool (pointer at 0xE6B6AF0), the text pool (0xE6B6AE0) and the
+  text blocks its strings point to, so that `TEXT_MAKE` and `TEXT_GET` can be checked against real words on the laptop.
 - **Next in the game, one at a time, each in a fresh game**: the payload with all parts off for 60 s; then `LARP_PARTS=modsave,shopmoney`
   in /data/pandamart/phonemod.ini (reads only); then buying, with a save backup. After a payload that died: close the game normally, do
   not start the payload again before that.
