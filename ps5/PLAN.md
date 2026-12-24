@@ -139,7 +139,10 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
   look, the answer is "not ended yet", never "ended".
 - `tools/live.py` in the game, 2026-12-24, read only: item table, five pools and the doors are where the program copy said. They are
   filled in. Bits 17 and up of a pool handle are the slot's generation. Not checked yet: places inside records (position, model).
-- Next in the game: positions and models by reading, the bank balance against the screen, TASK_PIN and TASK_UNPIN.
+- Second read the same day: a record's place (+0x70, +0x7c) and model key (+0x20, then +0x60) are as on the PC. The player stood
+  3 m from the diner the mod sells (-1390.30 2868.32 11.16); his key is `player_story000_00`, four cars nearby are `cavalcade3`.
+- Next in the game: `mod.elf` with all parts off (needs the user's yes), then the bank balance against the screen, TASK_PIN and
+  TASK_UNPIN. Build 97da61b: mod.elf 1d5a260c, mod-selftest.elf 034a9685. This build has not run on the PS5.
 - Upstream's "Windows checks" on GitHub for #1: every test that ran passed, then `larp`'s tests did not compile, because
   `shopmansioninspect_tests.rs` uses `tracing_subscriber` and larp's Cargo.toml does not name it. Both files are as in v8.
   The steps after that did not run.
