@@ -142,14 +142,16 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
 - Second read the same day: a record's place (+0x70, +0x7c) and model key (+0x20, then +0x60) are as on the PC. The player stood
   3 m from the diner the mod sells (-1390.30 2868.32 11.16); his key is `player_story000_00`, four cars nearby are `cavalcade3`.
 - **First run of `mod.elf` in GTA VI, 2026-12-24 13:30, build 97da61b: refused by the loader, nothing hooked, no crash.** "the game has no
-  12080 KB for the image". The self test of the same build had passed minutes before with the game closed. The place asked for
-  (0x18000000) was free in the memory map and nothing was left in it, so it was the memory itself, not the address. 624 KB worked in
-  the small test's run 2, and a thread with a 1 MB stack was refused there: probably one cause, too little flexible memory left in
-  the game. Not measured yet. Records: `mod/build/run1/` (local).
+  12080 KB for the image". The self test of the same build had passed minutes before with the game closed. The place
+  (0x18000000) was free in the memory map. **The cause is not known**: the loader did not say whether the game refused the memory or
+  gave it elsewhere (it does now). No block of that size was left that we can tell, but it could have merged with a neighbour.
+  624 KB worked in the small test's run 2, and a thread with a 1 MB stack was refused there. Records: `mod/build/run1/` (local).
+- ps5debug-NG's source: each hinted request stops the game and makes one of its threads call mmap, up to 6 times when refused. That can
+  crash a game. So no trying of sizes from outside; large memory is to be asked for by our own code inside the game.
 - `tools/closewatch.sh` applied the close fix while the game loaded (13:29:44).
-- Next in the game: a small image (the size that worked) that measures free flexible and direct memory and tries 16 MB of direct
-  memory, readable, writable and executable. Then the loader puts the mod there, with only a small jump near the game for the hook.
-  The mod's own heap needs the same look. After that: `mod.elf` with all parts off, the bank balance, TASK_PIN and TASK_UNPIN.
+- Next in the game: `ingame/` now measures memory (about 10 s, no natives, nothing changed): free flexible and direct memory, heap
+  blocks, thread stacks, 16 MB from mmap or else from direct memory, code run in it, all given back. Then the loader places a
+  small first part that gets the memory for the mod inside the game. The mod's own heap needs the same look. After that: `mod.elf` with all parts off, the bank balance, TASK_PIN and TASK_UNPIN.
 - Upstream's "Windows checks" on GitHub for #1: every test that ran passed, then `larp`'s tests did not compile, because
   `shopmansioninspect_tests.rs` uses `tracing_subscriber` and larp's Cargo.toml does not name it. Both files are as in v8.
   The steps after that did not run.

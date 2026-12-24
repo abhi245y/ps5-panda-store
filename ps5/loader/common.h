@@ -94,7 +94,10 @@ static bool allocate(uint64_t hint, uint32_t n) {
     uint64_t out = 0;
     if (!command(0xbdaa000e, &r, sizeof(r))) return false;
     bool ok = status(); /* It answers with an address even on failure. */
-    return transfer(&out, 8, false) && ok && out == hint;
+    bool told = transfer(&out, 8, false);
+    if (told && ok && out == hint) return true;
+    say("asked for %u KB at %#llx: %s, address %#llx", n >> 10, (unsigned long long)hint, ok ? "accepted" : "refused", (unsigned long long)out);
+    return false;
 }
 /* The reply's records: name[32], start, end, offset, protection. */
 typedef struct __attribute__((packed)) { char name[32]; uint64_t start, end, offset; uint16_t prot; } Mapping;
