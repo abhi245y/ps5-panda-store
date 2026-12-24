@@ -189,3 +189,10 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
   the 8 says anything about the PS5 code: four need a real Windows window or module (our stand-ins stop there), three use Windows
   paths, and `a_native_under_the_voyages_stub_is_still_called_by_the_title` needs AVX, which that processor lacks. These tests ran
   on v8, not on this fork. Script: `rest.sh` there, each slow test in its own process.
+
+## Known limits of the map part (2026-12-25, found by Codex)
+- After a save is loaded in the same game run, the mod may take a new marker of the game for its own old one (same slot and number) and not
+  make its own again: the load counter comes from the save hooks, which are refused on the PS5. Until that is solved: one story load per run.
+- The markers stay when the payload leaves, until the game closes.
+- `modaddr::function` hands out functions of seven whole numbers, and callers use them with their own, shorter types. That works with this
+  machine's calling convention, but Rust does not promise it. Accepted for now, as for all such calls in the split.
