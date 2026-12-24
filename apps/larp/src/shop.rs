@@ -941,6 +941,12 @@ fn work(original: usize) {
             crate::shopempire::tick(image, original);
         }
         if part(&"shopmap") {
+            // The doors' part tells the map which homes are owned. Without it
+            // none can be bought here either: all are for sale.
+            #[cfg(feature = "ps5")]
+            if !part(&"shopentry") {
+                crate::shopmap::set_homes(Vec::new());
+            }
             crate::shopmap::tick(image);
         }
         // SAFETY: as above.

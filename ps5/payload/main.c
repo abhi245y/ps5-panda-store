@@ -2,7 +2,7 @@
  * ../split/outside.rs starts, and only a small helper (../helper) goes into GTA VI. The two share
  * SHARED_BYTES of this program's memory at the same address. ../DESIGN-split.md
  * With SELFTEST the helper runs in this process too, in a stand-in game.
- * It leaves when SECONDS are over, when /data/pandamart/stop exists, or when the mod is off. */
+ * It leaves when SECONDS are over (PS5_SECONDS in phonemod.ini: up to 180), when /data/pandamart/stop exists, or when the mod is off. */
 #define ROOM (1 << 20)
 #ifdef SELFTEST
 #define LOG_NAME "ps5-panda-store-selftest.log"
@@ -99,13 +99,25 @@ static bool start_mod(uint64_t title, uint64_t code_end) {
     return false;
 }
 
+static int run_seconds = SECONDS;
+#ifndef SELFTEST
+static void read_seconds(void) {
+    FILE *f = fopen("/data/pandamart/phonemod.ini", "r");
+    char line[256];
+    while (f && fgets(line, sizeof(line), f)) sscanf(line, "PS5_SECONDS=%d", &run_seconds);
+    if (f) fclose(f);
+    if (run_seconds < 10 || run_seconds > 180) run_seconds = SECONDS;
+    say("this run: %d seconds", run_seconds);
+}
+#endif
+
 /* False when the helper cannot be reached any more, or the mod is off. */
 static bool watch(void) {
     const char *why = "the time is up";
     uint32_t state = NEW, error = 0;
     uint64_t f[4] = {0};
     bool joined = false, off = false;
-    for (time_t end = seconds() + SECONDS; seconds() < end;) {
+    for (time_t end = seconds() + run_seconds; seconds() < end;) {
         usleep(100000);
         show_log();
         if (!alive() || !get(AT(state), &state) || !get(AT(error), &error)) return false;
@@ -169,8 +181,9 @@ enum { CODE_END = 0x936c000 }; /* of the game's first segment, which may be run 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     syscall(SYS_thr_set_name, -1, "ps5-panda-store.elf"); /* in the process list, instead of payload.elf */
-    alarm(SECONDS + 120); /* This process only. Every wait below is shorter. */
+    alarm(180 + 120); /* This process only. Every wait below is shorter. */
     begin("PandaMart, build " BUILD);
+    read_seconds();
     if (!access(STOP_FILE, F_OK)) { say("refused: " STOP_FILE " exists"); return 1; }
     if (!game_ready()) return 1;
     find_modules();
