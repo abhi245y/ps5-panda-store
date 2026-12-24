@@ -106,7 +106,7 @@ static void read_seconds(void) {
     char line[256];
     while (f && fgets(line, sizeof(line), f)) sscanf(line, "PS5_SECONDS=%d", &run_seconds);
     if (f) fclose(f);
-    if (run_seconds < 10 || run_seconds > 180) run_seconds = SECONDS;
+    if (run_seconds < 10 || run_seconds > 180) run_seconds = 60;
     say("this run: %d seconds", run_seconds);
 }
 #endif
