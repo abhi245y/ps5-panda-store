@@ -2,7 +2,7 @@
 
 Proposed by the owner, 2026-12-24. Reason: GTA VI has about 2 MB of memory left, the mod needs 12 MB and a heap.
 
-- **Payload** (its own process, plenty of memory): all of PandaMart: shop, prices, layouts, saves, settings, threads.
+- **Payload**, `ps5-panda-store.elf` (its own process, plenty of memory): all of PandaMart: shop, prices, layouts, saves, settings, threads.
 - **Helper** (in the game, well under 1 MB): the script hook, calls of game functions, writes to the game. No shop logic.
 - **Channel**: a small piece of shared memory with one question and one answer at a time.
 
