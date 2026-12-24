@@ -141,8 +141,15 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
   filled in. Bits 17 and up of a pool handle are the slot's generation. Not checked yet: places inside records (position, model).
 - Second read the same day: a record's place (+0x70, +0x7c) and model key (+0x20, then +0x60) are as on the PC. The player stood
   3 m from the diner the mod sells (-1390.30 2868.32 11.16); his key is `player_story000_00`, four cars nearby are `cavalcade3`.
-- Next in the game: `mod.elf` with all parts off (needs the user's yes), then the bank balance against the screen, TASK_PIN and
-  TASK_UNPIN. Build 97da61b: mod.elf 1d5a260c, mod-selftest.elf 034a9685. This build has not run on the PS5.
+- **First run of `mod.elf` in GTA VI, 2026-12-24 13:30, build 97da61b: refused by the loader, nothing hooked, no crash.** "the game has no
+  12080 KB for the image". The self test of the same build had passed minutes before with the game closed. The place asked for
+  (0x18000000) was free in the memory map and nothing was left in it, so it was the memory itself, not the address. 624 KB worked in
+  the small test's run 2, and a thread with a 1 MB stack was refused there: probably one cause, too little flexible memory left in
+  the game. Not measured yet. Records: `mod/build/run1/` (local).
+- `tools/closewatch.sh` applied the close fix while the game loaded (13:29:44).
+- Next in the game: a small image (the size that worked) that measures free flexible and direct memory and tries 16 MB of direct
+  memory, readable, writable and executable. Then the loader puts the mod there, with only a small jump near the game for the hook.
+  The mod's own heap needs the same look. After that: `mod.elf` with all parts off, the bank balance, TASK_PIN and TASK_UNPIN.
 - Upstream's "Windows checks" on GitHub for #1: every test that ran passed, then `larp`'s tests did not compile, because
   `shopmansioninspect_tests.rs` uses `tracing_subscriber` and larp's Cargo.toml does not name it. Both files are as in v8.
   The steps after that did not run.
