@@ -1188,7 +1188,7 @@ static BUSY: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 static MAPPED: AtomicUsize = AtomicUsize::new(0);
 
 /// In place of the title's frame step: counts, then the title's own.
-extern "win64" fn frame(a: usize, b: usize, c: usize, d: usize) -> usize {
+extern "C" fn frame(a: usize, b: usize, c: usize, d: usize) -> usize {
     // SAFETY: takes nothing and cannot fail.
     let me = unsafe { GetCurrentThreadId() };
     ALL.fetch_add(1, Ordering::Relaxed);
@@ -1215,7 +1215,7 @@ extern "win64" fn frame(a: usize, b: usize, c: usize, d: usize) -> usize {
     // SAFETY: the detour's copy of the function's start, stored before the
     // jump was written. The function takes no arguments; the four registers
     // are passed on all the same.
-    let original: extern "win64" fn(usize, usize, usize, usize) -> usize =
+    let original: extern "C" fn(usize, usize, usize, usize) -> usize =
         unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
     original(a, b, c, d)
 }
@@ -1622,7 +1622,7 @@ mod tests {
         }
     }
 
-    extern "win64" fn stand_in(a: usize, b: usize, c: usize, d: usize) -> usize {
+    extern "C" fn stand_in(a: usize, b: usize, c: usize, d: usize) -> usize {
         a + 10 * b + 100 * c + 1000 * d
     }
 

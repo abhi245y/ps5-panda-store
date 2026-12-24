@@ -513,7 +513,7 @@ static SPAWN_LOGS: AtomicU64 = AtomicU64::new(0);
 static SPAWNED: AtomicU64 = AtomicU64::new(0);
 static SPAWN_BUFFER: AtomicUsize = AtomicUsize::new(0);
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -561,7 +561,7 @@ static GAME_CELL_13: AtomicU64 = AtomicU64::new(0);
 static GAME_SPAWNS: AtomicU64 = AtomicU64::new(0);
 static OURS: AtomicBool = AtomicBool::new(false);
 
-extern "win64" fn create_vehicle(context: *mut Context) {
+extern "C" fn create_vehicle(context: *mut Context) {
     // SAFETY: the context a native handler is given: 14 argument cells.
     unsafe {
         if !OURS.load(Ordering::Relaxed) && (*context).argc >= 14 {
@@ -572,7 +572,7 @@ extern "win64" fn create_vehicle(context: *mut Context) {
                 tracing::info!("shop spawn: the title's own call: cells {:x?}", cells);
             }
         }
-        let handler: extern "win64" fn(*mut Context) = std::mem::transmute(CREATE_ORIGINAL.load(Ordering::Acquire));
+        let handler: extern "C" fn(*mut Context) = std::mem::transmute(CREATE_ORIGINAL.load(Ordering::Acquire));
         handler(context);
         if !OURS.load(Ordering::Relaxed) && GAME_SPAWNS.load(Ordering::Relaxed) <= 12 {
             let result = *(*context).results;
@@ -611,7 +611,7 @@ pub(crate) unsafe fn call(at: usize, args: &[u64]) -> [u64; 4] {
     let mut results = [0u64; 4];
     let mut context = Context { args: cells.as_mut_ptr(), results: results.as_mut_ptr(), argc: args.len() as i32, reserved: 0 };
     // SAFETY: by contract.
-    let handler: extern "win64" fn(*mut Context) = unsafe { std::mem::transmute(at) };
+    let handler: extern "C" fn(*mut Context) = unsafe { std::mem::transmute(at) };
     handler(&mut context);
     results
 }
@@ -620,7 +620,7 @@ pub(crate) unsafe fn call(at: usize, args: &[u64]) -> [u64; 4] {
 // the DLL front end leaves the built-in loader and PengVIn independent.
 static HOST_PLAYER: std::sync::OnceLock<fn() -> [u64; 2]> = std::sync::OnceLock::new();
 
-extern "win64" fn host_player_adapter(context: *mut Context) {
+extern "C" fn host_player_adapter(context: *mut Context) {
     let Some(player) = HOST_PLAYER.get() else { return };
     // SAFETY: only call() invokes this adapter, with a live Context and
     // four output cells. The player handle occupies its first two.
@@ -640,29 +640,29 @@ pub(crate) fn host_tick() {
 }
 
 /// In place of PLAYER_PED_ID's handler: the handler, then the shop's work.
-#[cfg(not(target_os = "linux"))]
-extern "win64" fn player_ped_id(context: *mut Context) {
+#[cfg(windows)]
+extern "C" fn player_ped_id(context: *mut Context) {
     let original = ORIGINAL.load(Ordering::Acquire);
     // SAFETY: the handler as it was (the detour's trampoline).
-    let handler: extern "win64" fn(*mut Context) = unsafe { std::mem::transmute(original) };
+    let handler: extern "C" fn(*mut Context) = unsafe { std::mem::transmute(original) };
     handler(context);
     work(original);
 }
 
 // The same on Linux, with the address the call returns to: the shop works
 // only when the title's own scripts call (larp_loader::pengvin::Gate).
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 larp_loader::native_hook!(fn player_ped_id => player_ped_id_from);
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 static GATE: larp_loader::pengvin::Gate = larp_loader::pengvin::Gate::new();
 
-#[cfg(target_os = "linux")]
-extern "win64" fn player_ped_id_from(context: *mut Context, caller: usize) {
+#[cfg(not(windows))]
+extern "C" fn player_ped_id_from(context: *mut Context, caller: usize) {
     let from_script = crate::shoprooms::take_script_dispatch();
     let original = ORIGINAL.load(Ordering::Acquire);
     // SAFETY: the handler as it was (the detour's trampoline).
-    let handler: extern "win64" fn(*mut Context) = unsafe { std::mem::transmute(original) };
+    let handler: extern "C" fn(*mut Context) = unsafe { std::mem::transmute(original) };
     handler(context);
     let effective_caller = if from_script {
         IMAGE.load(Ordering::Relaxed)
@@ -676,7 +676,7 @@ extern "win64" fn player_ped_id_from(context: *mut Context, caller: usize) {
 
 /// Names the part at work, for the log if it does not finish (Linux).
 fn step(_name: &'static &'static str) {
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     GATE.step(_name);
 }
 
@@ -854,8 +854,8 @@ fn work(original: usize) {
                     // lookups (inventory by id, request by id): its state
                     // at +0xec and the bytes around it.
                     let inventories = *((image + internal::INVENTORIES) as *const usize);
-                    let find_inventory: extern "win64" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_INVENTORY);
-                    let find_request: extern "win64" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_REQUEST);
+                    let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_INVENTORY);
+                    let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_REQUEST);
                     let inv = find_inventory(inventories, id);
                     if inv != 0 {
                         let record = find_request(*((inv + 0x10) as *const usize), sent as u32);
@@ -1047,8 +1047,8 @@ fn watch_request() {
     // a script thread; both only read; the record is read while it is there.
     unsafe {
         let inventories = *((image + internal::INVENTORIES) as *const usize);
-        let find_inventory: extern "win64" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_INVENTORY);
-        let find_request: extern "win64" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_REQUEST);
+        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_INVENTORY);
+        let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_REQUEST);
         let inv = find_inventory(inventories, id);
         if inv == 0 {
             return;
@@ -1198,7 +1198,7 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
         // SAFETY: as above, for the native the phone's vehicle app calls
         // once for each row it builds. On Linux prefer PengVIn's chainable
         // stage_entry so other mods (e.g. Garage Lens) can also observe it.
-        #[cfg(target_os = "linux")]
+        #[cfg(not(windows))]
         let phone_list_res = {
             const PHONE_LIST_PROLOGUE: [u8; 6] = [0x56, 0x57, 0x48, 0x83, 0xEC, 0x28];
             unsafe {
@@ -1213,7 +1213,7 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
                 larp_loader::detour_found(at, at + 0x30, phone_list as *const () as usize, &PHONE_LIST_ORIGINAL)
             })
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
         let phone_list_res = unsafe {
             larp_loader::detour_found(at, at + 0x30, phone_list as *const () as usize, &PHONE_LIST_ORIGINAL)
         };
@@ -1320,8 +1320,8 @@ unsafe fn request_state(image: usize, inventory: u32, sent: u64) -> Option<i32> 
     // SAFETY: the title's two lookups, which only read; on a script thread.
     unsafe {
         let inventories = *((image + internal::INVENTORIES) as *const usize);
-        let find_inventory: extern "win64" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_INVENTORY);
-        let find_request: extern "win64" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_REQUEST);
+        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_INVENTORY);
+        let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_REQUEST);
         let inv = find_inventory(inventories, inventory);
         if inv == 0 {
             return None;
@@ -2438,11 +2438,11 @@ pub(crate) fn now_ms() -> u64 {
     STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
-extern "win64" fn phone_peek(context: *mut Context) {
+extern "C" fn phone_peek(context: *mut Context) {
     // SAFETY: the context a native handler is given, with its first cell.
     unsafe {
         let phone = peek_channel(*(*context).args as u32);
-        let handler: extern "win64" fn(*mut Context) = std::mem::transmute(PHONE_PEEK_ORIGINAL.load(Ordering::Acquire));
+        let handler: extern "C" fn(*mut Context) = std::mem::transmute(PHONE_PEEK_ORIGINAL.load(Ordering::Acquire));
         handler(context);
         if phone {
             on_phone_event((*context).argc, (*context).args, (*context).results);
@@ -2609,12 +2609,12 @@ fn record_phone_list_row(model: u32) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 thread_local! {
     static PHONE_LIST_MODEL: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 unsafe extern "C" fn phone_list_stage_before(_user: usize, regs: *mut larp_loader::pengvin::Regs) {
     if regs.is_null() {
         return;
@@ -2631,16 +2631,16 @@ unsafe extern "C" fn phone_list_stage_before(_user: usize, regs: *mut larp_loade
     PHONE_LIST_MODEL.with(|c| c.set(Some(model)));
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 unsafe extern "C" fn phone_list_stage_after(_user: usize, _regs: *mut larp_loader::pengvin::Regs) {
     if let Some(model) = PHONE_LIST_MODEL.with(|c| c.take()) {
         record_phone_list_row(model);
     }
 }
 
-extern "win64" fn phone_list(context: *mut Context) {
+extern "C" fn phone_list(context: *mut Context) {
     // SAFETY: the handler as it was (the detour's trampoline).
-    let handler: extern "win64" fn(*mut Context) = unsafe { std::mem::transmute(PHONE_LIST_ORIGINAL.load(Ordering::Acquire)) };
+    let handler: extern "C" fn(*mut Context) = unsafe { std::mem::transmute(PHONE_LIST_ORIGINAL.load(Ordering::Acquire)) };
     handler(context);
     // The rows' models in the order the app builds them (a gap of 1.5 s
     // starts a new list): the phone tests find a vehicle's row by it.
@@ -3316,15 +3316,15 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
 /// here, and nothing was changed for the name.
 const KIND_QUESTIONS: [Addr; 3] = [vise::VEHICLE::IS_THIS_MODEL_A_BOAT, vise::VEHICLE::IS_THIS_MODEL_A_HELI, vise::VEHICLE::_IS_THIS_MODEL_A_JETSKI];
 static KIND_ORIGINALS: [AtomicUsize; 3] = [AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0)];
-const KIND_HOOKS: [extern "win64" fn(*mut Context); 3] = [kind_0, kind_1, kind_2];
+const KIND_HOOKS: [extern "C" fn(*mut Context); 3] = [kind_0, kind_1, kind_2];
 
-extern "win64" fn kind_0(c: *mut Context) {
+extern "C" fn kind_0(c: *mut Context) {
     kind(0, c);
 }
-extern "win64" fn kind_1(c: *mut Context) {
+extern "C" fn kind_1(c: *mut Context) {
     kind(1, c);
 }
-extern "win64" fn kind_2(c: *mut Context) {
+extern "C" fn kind_2(c: *mut Context) {
     kind(2, c);
 }
 
@@ -3334,7 +3334,7 @@ fn kind(n: usize, context: *mut Context) {
     // SAFETY: the handler as it was, with the context it was given; the
     // result cell is the handler's to write.
     unsafe {
-        let handler: extern "win64" fn(*mut Context) = std::mem::transmute(KIND_ORIGINALS[n].load(Ordering::Acquire));
+        let handler: extern "C" fn(*mut Context) = std::mem::transmute(KIND_ORIGINALS[n].load(Ordering::Acquire));
         handler(context);
         let now = STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64;
         let peeked = PHONE_PEEK.load(Ordering::Relaxed);
@@ -3455,10 +3455,10 @@ static UNLOCK_GATE_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static ADD_SENT: AtomicU64 = AtomicU64::new(0);
 
 /// The title's answer, but "yes" for 3 s after the shop sent an add.
-extern "win64" fn unlock_gate(key: u32, mask: *const u8, result: usize) -> u8 {
+extern "C" fn unlock_gate(key: u32, mask: *const u8, result: usize) -> u8 {
     // SAFETY: the function as it was, with its own arguments.
     let answer = unsafe {
-        let original: extern "win64" fn(u32, *const u8, usize) -> u8 = std::mem::transmute(UNLOCK_GATE_ORIGINAL.load(Ordering::Acquire));
+        let original: extern "C" fn(u32, *const u8, usize) -> u8 = std::mem::transmute(UNLOCK_GATE_ORIGINAL.load(Ordering::Acquire));
         original(key, mask, result)
     };
     let sent = ADD_SENT.load(Ordering::Relaxed);
@@ -3511,7 +3511,7 @@ pub(crate) fn storage_slot(key: u32) -> u32 {
 
 /// The title's room check, but "room" for the one item the shop is adding
 /// when no slot had room (within 3 s of the add being built).
-extern "win64" fn room_check(op: usize, result: usize, allow_full: u8) -> u8 {
+extern "C" fn room_check(op: usize, result: usize, allow_full: u8) -> u8 {
     let key = OVERFILL.load(Ordering::Relaxed);
     let sent = ADD_SENT.load(Ordering::Relaxed);
     let now = STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64;
@@ -3522,7 +3522,7 @@ extern "win64" fn room_check(op: usize, result: usize, allow_full: u8) -> u8 {
     }
     // SAFETY: the function as it was, with its own arguments.
     unsafe {
-        let original: extern "win64" fn(usize, usize, u8) -> u8 = std::mem::transmute(ROOM_CHECK_ORIGINAL.load(Ordering::Acquire));
+        let original: extern "C" fn(usize, usize, u8) -> u8 = std::mem::transmute(ROOM_CHECK_ORIGINAL.load(Ordering::Acquire));
         original(op, result, allow_full)
     }
 }

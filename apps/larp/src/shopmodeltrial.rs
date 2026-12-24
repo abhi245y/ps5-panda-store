@@ -824,7 +824,7 @@ impl Loader for Title {
         // a zero and is shorter than its buffer. `load` is only called in the
         // title's frame step, and has looked that nobody else writes there.
         unsafe {
-            let call: extern "win64" fn(*mut u32, *const std::ffi::c_char) =
+            let call: extern "C" fn(*mut u32, *const std::ffi::c_char) =
                 std::mem::transmute(image + REGISTER);
             call(&mut index, file.0.as_ptr());
         }
@@ -833,7 +833,7 @@ impl Loader for Title {
     fn mount(&self, image: usize, file: &Checked) {
         // SAFETY: as above. The function only reads the path.
         unsafe {
-            let call: extern "win64" fn(*const std::ffi::c_char) =
+            let call: extern "C" fn(*const std::ffi::c_char) =
                 std::mem::transmute(image + MOUNT);
             call(file.0.as_ptr());
         }

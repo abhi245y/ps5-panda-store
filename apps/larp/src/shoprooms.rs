@@ -397,7 +397,7 @@ const PED_TASK: u64 = 0x50c4_00f3_3d4a_0d55;
 /// "System.Threading.Tasks.Task`1<RSGS.Core.Prop>": VI_CREATE_OBJECT_ASYNC's.
 const PROP_TASK: u64 = 0x5a67_ca80_1eb4_3ec7;
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -512,7 +512,7 @@ const THREAD_VTABLES: [Addr; 3] = [internal::THREAD_VTABLE_BASE, internal::THREA
 /// The calling thread's script block: the TLS slot whose +0x1478 holds a
 /// script thread (one of the title's script-thread vtables).
 fn script_block(image: usize) -> Option<usize> {
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     if !larp_loader::win::title_thread() {
         return None;
     }
@@ -707,7 +707,7 @@ static GAME_TASKS: Mutex<Vec<(usize, u64, &'static str)>> = Mutex::new(Vec::new(
 fn watch(slot: usize, context: *mut Context) {
     let original = WATCH_ORIGINAL[slot].load(Ordering::Acquire);
     // SAFETY: the handler as it was (the detour's trampoline).
-    let handler: extern "win64" fn(*mut Context) = unsafe { std::mem::transmute(original) };
+    let handler: extern "C" fn(*mut Context) = unsafe { std::mem::transmute(original) };
     let (rva, name, token_cell) = WATCHED[slot];
     let _ = rva;
     let seen = WATCH_SEEN[slot].fetch_add(1, Ordering::Relaxed);
@@ -748,16 +748,16 @@ fn watch(slot: usize, context: *mut Context) {
     }
 }
 
-extern "win64" fn watch0(c: *mut Context) {
+extern "C" fn watch0(c: *mut Context) {
     watch(0, c)
 }
-extern "win64" fn watch1(c: *mut Context) {
+extern "C" fn watch1(c: *mut Context) {
     watch(1, c)
 }
-extern "win64" fn watch2(c: *mut Context) {
+extern "C" fn watch2(c: *mut Context) {
     watch(2, c)
 }
-extern "win64" fn watch3(c: *mut Context) {
+extern "C" fn watch3(c: *mut Context) {
     watch(3, c)
 }
 
@@ -927,7 +927,7 @@ unsafe fn gym_near(image: usize, me: [u64; 2], s: &Rooms, pos: [f32; 3], model: 
             }
             let at = entity_place(&b);
             let mut h = [0u64; 2];
-            let handle: extern "win64" fn(usize, *mut u64, i32) = std::mem::transmute(image + ENTITY_HANDLE);
+            let handle: extern "C" fn(usize, *mut u64, i32) = std::mem::transmute(image + ENTITY_HANDLE);
             handle(e, h.as_mut_ptr(), 2);
             let ours = s.props.iter().any(|q| q.entity == h);
             tracing::info!("gym near {model}: one at ({:.2} {:.2} {:.2}) handle {h:x?}, ours {ours}, {:.1} m away", at[0], at[1], at[2], dist(at, pos));
@@ -1030,7 +1030,7 @@ fn handle_model(image: usize, h: [u64; 2]) -> u64 {
 fn trace(slot: usize, context: *mut Context) {
     let original = TRACE_ORIGINAL[slot].load(Ordering::Acquire);
     // SAFETY: the handler as it was (the detour's trampoline).
-    let handler: extern "win64" fn(*mut Context) = unsafe { std::mem::transmute(original) };
+    let handler: extern "C" fn(*mut Context) = unsafe { std::mem::transmute(original) };
     let world = larp_hle::settings::shop::world_ms().unwrap_or(0);
     let open = WORLD.load(Ordering::Relaxed) && !OURS.load(Ordering::Relaxed) && world >= TRACE_WINDOW[0].load(Ordering::Relaxed) && world <= TRACE_WINDOW[1].load(Ordering::Relaxed);
     if !open || TRACE_SEEN[slot].load(Ordering::Relaxed) >= 80 {
@@ -1063,8 +1063,8 @@ fn trace(slot: usize, context: *mut Context) {
 
 macro_rules! trace_hooks {
     ($($n:ident = $k:expr),*) => {
-        $(extern "win64" fn $n(c: *mut Context) { trace($k, c) })*
-        const TRACE_HOOKS: [extern "win64" fn(*mut Context); 12] = [$($n),*];
+        $(extern "C" fn $n(c: *mut Context) { trace($k, c) })*
+        const TRACE_HOOKS: [extern "C" fn(*mut Context); 12] = [$($n),*];
     };
 }
 trace_hooks!(t0 = 0, t1 = 1, t2 = 2, t3 = 3, t4 = 4, t5 = 5, t6 = 6, t7 = 7, t8 = 8, t9 = 9, t10 = 10, t11 = 11);
@@ -1113,7 +1113,7 @@ pub(crate) fn install_gym(image: usize) {
         if switch("LARP_GYM_PIN").as_deref() == Some("0") {
             return false;
         }
-        let hooks: [(Addr, extern "win64" fn(*mut Context), &str); 3] = [
+        let hooks: [(Addr, extern "C" fn(*mut Context), &str); 3] = [
             (PIN_CLOSEST_MAP_ENTITY, pin_closest, "PIN_CLOSEST_MAP_ENTITY"),
             (IS_MAP_ENTITY_PINNED, pin_is_pinned, "IS_MAP_ENTITY_PINNED"),
             (GET_PINNED_MAP_ENTITY, pin_get, "_GET_PINNED_MAP_ENTITY"),
@@ -1245,10 +1245,10 @@ pub(crate) fn gym_set_live() -> Option<&'static str> {
     })
 }
 
-extern "win64" fn pin_closest(c: *mut Context) {
+extern "C" fn pin_closest(c: *mut Context) {
     // SAFETY: the original handler (the detour's trampoline) and its context.
     unsafe {
-        let original: extern "win64" fn(*mut Context) = std::mem::transmute(PIN_ORIGINAL[0].load(Ordering::Acquire));
+        let original: extern "C" fn(*mut Context) = std::mem::transmute(PIN_ORIGINAL[0].load(Ordering::Acquire));
         let args = (gym_ready() && !(*c).args.is_null() && (*c).argc >= 3).then(|| {
             let cells = std::slice::from_raw_parts((*c).args, 3);
             (cells[0], unplace(&cells[1..3]))
@@ -1260,10 +1260,10 @@ extern "win64" fn pin_closest(c: *mut Context) {
     }
 }
 
-extern "win64" fn pin_is_pinned(c: *mut Context) {
+extern "C" fn pin_is_pinned(c: *mut Context) {
     // SAFETY: as pin_closest. A pin id occupies the low 32 bits of a cell.
     unsafe {
-        let original: extern "win64" fn(*mut Context) = std::mem::transmute(PIN_ORIGINAL[1].load(Ordering::Acquire));
+        let original: extern "C" fn(*mut Context) = std::mem::transmute(PIN_ORIGINAL[1].load(Ordering::Acquire));
         let id = if (*c).args.is_null() || (*c).argc < 1 { u32::MAX } else { *(*c).args as u32 };
         original(c);
         if !gym_ready() || (*c).results.is_null() { return; }
@@ -1274,10 +1274,10 @@ extern "win64" fn pin_is_pinned(c: *mut Context) {
     }
 }
 
-extern "win64" fn pin_get(c: *mut Context) {
+extern "C" fn pin_get(c: *mut Context) {
     // SAFETY: as pin_closest. An entity result is two cells.
     unsafe {
-        let original: extern "win64" fn(*mut Context) = std::mem::transmute(PIN_ORIGINAL[2].load(Ordering::Acquire));
+        let original: extern "C" fn(*mut Context) = std::mem::transmute(PIN_ORIGINAL[2].load(Ordering::Acquire));
         let id = if (*c).args.is_null() || (*c).argc < 1 { u32::MAX } else { *(*c).args as u32 };
         original(c);
         if !gym_ready() || (*c).results.is_null() { return; }
@@ -1331,7 +1331,7 @@ thread_local! {
 fn script_hash_fast(image: usize) -> u32 {
     let slot = SCRIPT_SLOT.with(|c| {
         if c.get() == usize::MAX - 1 {
-            #[cfg(target_os = "linux")]
+            #[cfg(not(windows))]
             if !larp_loader::win::title_thread() {
                 return usize::MAX;
             }
@@ -1367,9 +1367,9 @@ fn script_hash_fast(image: usize) -> u32 {
     }
 }
 
-extern "win64" fn script_native(context: *mut Context, handler: usize) {
+extern "C" fn script_native(context: *mut Context, handler: usize) {
     // SAFETY: the interpreter's handler for this call, as it was to be called.
-    let call: extern "win64" fn(*mut Context) = unsafe { std::mem::transmute(handler) };
+    let call: extern "C" fn(*mut Context) = unsafe { std::mem::transmute(handler) };
     if !SCRIPT_TRACE_ON.load(Ordering::Relaxed) {
         call(context);
         // SAFETY: on this game's script, after the original native.
@@ -1443,7 +1443,7 @@ fn script_stub(callback: usize) -> Vec<u8> {
 /// The stub lies beside the title's code and calls the native itself: a call
 /// from this library would not count as the title's own (larp_loader::pengvin::Gate),
 /// and the shop's work would never run.
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 fn poll_stub(callback: usize) -> Vec<u8> {
     let mut v = vec![0xC5, 0xF8, 0x77, 0x48, 0x83, 0xEC, 0x28, 0x41, 0xFF, 0xD7, 0x4C, 0x89, 0xF9, 0x48, 0xB8];
     v.extend_from_slice(&(callback as u64).to_le_bytes());
@@ -1451,8 +1451,8 @@ fn poll_stub(callback: usize) -> Vec<u8> {
     v
 }
 
-#[cfg(target_os = "linux")]
-extern "win64" fn script_polled(handler: usize) {
+#[cfg(not(windows))]
+extern "C" fn script_polled(handler: usize) {
     // SAFETY: on this game's script, after the original native.
     unsafe { ship_poll(handler) };
 }
@@ -1519,9 +1519,9 @@ unsafe fn observe_with(image: usize, stub: &[u8]) -> Result<(), String> {
 pub(crate) fn observe_voyages(image: usize) {
     if SCRIPT_TRACE_ON.load(Ordering::Relaxed) || switch("LARP_SCRIPT_TRACE").is_some() { return; }
     // SAFETY: called during the shop's startup, before scripts run.
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     let placed = unsafe { observe_with(image, &poll_stub(script_polled as *const () as usize)) };
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
     let placed = unsafe { observe_scripts(image, script_native as *const () as usize) };
     match placed {
         Ok(()) => tracing::info!("cruise: extra script updates available"),
@@ -1576,7 +1576,7 @@ pub(crate) fn install(image: usize) {
     if switch("LARP_ROOMS_WATCH").as_deref() != Some("1") {
         return;
     }
-    let hooks: [extern "win64" fn(*mut Context); 4] = [watch0, watch1, watch2, watch3];
+    let hooks: [extern "C" fn(*mut Context); 4] = [watch0, watch1, watch2, watch3];
     // The two object creators only (the ped and model ones are called all
     // through loading).
     for (slot, (rva, name, _)) in WATCHED.iter().enumerate().take(2) {
@@ -1777,7 +1777,7 @@ pub(crate) unsafe fn entity_handle(image: usize, entry: usize) -> [u64; 2] {
     let mut h = [0u64; 2];
     // SAFETY: the title's own function on a live entity of its pool, on a
     // script thread (by contract); it writes 16 bytes.
-    let handle: extern "win64" fn(usize, *mut u64, i32) = unsafe { std::mem::transmute(image + ENTITY_HANDLE) };
+    let handle: extern "C" fn(usize, *mut u64, i32) = unsafe { std::mem::transmute(image + ENTITY_HANDLE) };
     handle(entry, h.as_mut_ptr(), 2);
     h
 }
@@ -3669,7 +3669,7 @@ unsafe fn cam_point(image: usize, s: &mut Rooms, from: [f32; 3], at: [f32; 3], f
     unsafe {
         if s.cam == 0 {
             let mut owner = 0u32;
-            let get_owner: extern "win64" fn(*mut u32) = std::mem::transmute(image + SCRIPT_OWNER);
+            let get_owner: extern "C" fn(*mut u32) = std::mem::transmute(image + SCRIPT_OWNER);
             get_owner(&mut owner);
             if owner == 0 {
                 tracing::warn!("rooms camera: this script may own nothing (owner id 0): no camera");
@@ -4426,7 +4426,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                             }
                             let mut h = [0u64; 2];
                             // SAFETY: the title's own function on a live object of its pool.
-                            let handle: extern "win64" fn(usize, *mut u64, i32) = std::mem::transmute(image + ENTITY_HANDLE);
+                            let handle: extern "C" fn(usize, *mut u64, i32) = std::mem::transmute(image + ENTITY_HANDLE);
                             handle(e, h.as_mut_ptr(), 2);
                             let heading = f32::from_bits(call(image + GET_ENTITY_HEADING, &[h[0], h[1]])[0] as u32);
                             tracing::info!("rooms find: model {model:#018x} at ({:.2} {:.2} {:.2}) heading {heading:.1} handle {h:x?}", at[0], at[1], at[2]);
@@ -5598,7 +5598,7 @@ unsafe fn strip(image: usize, r: &Room, stripped: &mut Vec<([u64; 2], [f32; 3])>
         let mut h = [0u64; 2];
         // SAFETY: the title's own function on a live object of its pool, on
         // a script thread; it writes 16 bytes.
-        let handle: extern "win64" fn(usize, *mut u64, i32) = unsafe { std::mem::transmute(image + ENTITY_HANDLE) };
+        let handle: extern "C" fn(usize, *mut u64, i32) = unsafe { std::mem::transmute(image + ENTITY_HANDLE) };
         handle(e, h.as_mut_ptr(), 2);
         // (The room's own props may be of a hidden model: never taken - by
         // handle once made, and by being at a prop's own spot while made.)
@@ -5769,7 +5769,7 @@ unsafe fn people_within(image: usize, at: [f32; 3], r: f32) -> Vec<([u64; 2], u6
         let mut h = [0u64; 2];
         // SAFETY: the title's own function on a live ped of its pool, on a
         // script thread; it writes 16 bytes.
-        let handle: extern "win64" fn(usize, *mut u64, i32) = unsafe { std::mem::transmute(image + ENTITY_HANDLE) };
+        let handle: extern "C" fn(usize, *mut u64, i32) = unsafe { std::mem::transmute(image + ENTITY_HANDLE) };
         handle(e, h.as_mut_ptr(), 2);
         if h != [0; 2] {
             v.push((h, read_u64(u64_at(&b, 0x20) as usize + 0x60).unwrap_or(0), place));
@@ -5829,7 +5829,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                 let entity = if found { p.entity } else { [u64_at(&b, 0x28), u64_at(&b, 0x30)] };
                 if !found {
                     let mut h = p.holder;
-                    let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+                    let unpin: extern "C" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
                     unpin(h.as_mut_ptr());
                 }
                 let exists = done && entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
@@ -5867,7 +5867,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                 let entity = if found { p.entity } else { [u64_at(&b, 0x28), u64_at(&b, 0x30)] };
                 if !found {
                     let mut h = p.holder;
-                    let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+                    let unpin: extern "C" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
                     unpin(h.as_mut_ptr());
                 }
                 let exists = entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
@@ -6016,7 +6016,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                 let r = call(image + CREATE_OBJECT, &cells);
                 let task = r[0] as usize;
                 if task != 0 {
-                    let pin: extern "win64" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
+                    let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
                     pin(holder.as_mut_ptr(), task as u64);
                 }
                 task
@@ -6583,12 +6583,12 @@ mod tests {
 fn a_native_under_the_voyages_stub_is_still_called_by_the_title() {
     use larp_loader::{native_hook, pengvin::is_title_code};
     static SEEN: Mutex<Vec<(&str, usize)>> = Mutex::new(Vec::new());
-    extern "win64" fn native(context: *mut std::ffi::c_void, caller: usize) {
+    extern "C" fn native(context: *mut std::ffi::c_void, caller: usize) {
         assert_eq!(context as usize, 0x77);
         SEEN.lock().unwrap().push(("native", caller));
     }
     native_hook!(fn hooked => native);
-    extern "win64" fn polled(handler: usize) {
+    extern "C" fn polled(handler: usize) {
         SEEN.lock().unwrap().push(("poll", handler));
     }
     unsafe extern "C" {
@@ -6602,7 +6602,7 @@ fn a_native_under_the_voyages_stub_is_still_called_by_the_title() {
         let page = mmap(std::ptr::null_mut(), 4096, 7, 0x62, -1, 0);
         assert_ne!(page as isize, -1);
         std::ptr::copy_nonoverlapping(code.as_ptr(), page, code.len());
-        let script: extern "win64" fn(usize, usize) = std::mem::transmute(page);
+        let script: extern "C" fn(usize, usize) = std::mem::transmute(page);
         script(0x77, hooked as *const () as usize);
     }
     let seen = SEEN.lock().unwrap();

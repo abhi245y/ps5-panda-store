@@ -56,7 +56,7 @@ const RING_INDEX: Addr = internal::SAVE_RING_INDEX;
 const SLOTS: [Addr; 4] = [internal::SAVE_SLOT0, internal::SAVE_SLOT1, internal::SAVE_SLOT2, internal::SAVE_SLOT3];
 const SLOT_POINTERS: [Addr; 2] = [internal::SAVE_SLOT_POINTER0, internal::SAVE_SLOT_POINTER1];
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {

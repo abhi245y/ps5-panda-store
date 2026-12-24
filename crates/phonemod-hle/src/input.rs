@@ -24,11 +24,11 @@ use crate::settings::shop::{WalkControls, furniture, pad_walk};
 mod gameinput;
 #[cfg(windows)]
 pub use gameinput::install;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 mod pengvin;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub use pengvin::{key, pad};
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub use larp_loader::pengvin::Pad as GamepadState;
 
 const A: u32 = 0x4;
@@ -203,7 +203,7 @@ fn give(s: &mut GamepadState, stamp: u64, keys: u32) -> Share {
     }
     let anything = keys != 0 || b != 0 || [s.left_x, s.left_y, s.right_x, s.right_y].iter().any(|v| v.abs() > 0.3) || s.left_trigger > 0.1 || s.right_trigger > 0.1;
     let editor = (b, [s.left_x, s.left_y]);
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     let editor = pengvin::editor_input(editor.0, editor.1);
     if let Some(buttons) = furniture::poll(editor.0, editor.1, Some(stamp)) {
         s.editor_camera(buttons);

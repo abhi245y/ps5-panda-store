@@ -191,7 +191,7 @@ fn dll_dir(module: usize) -> Option<PathBuf> {
 }
 
 /// The settings read through [`larp_core::given`].
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 const SETTINGS: [&str; 11] = [
     "LARP_SHOP", "LARP_SHOP_PICTURES", "LARP_PANDAMART_INI", "PHONEMOD_CRUISE_DECKS",
     "PHONEMOD_CRUISE_WALKWAYS", "PHONEMOD_CRUISE_CAR", "PHONEMOD_CRUISE_FORE",
@@ -234,7 +234,7 @@ fn apply_settings(dir: &Path) {
         }
     }
     // PengVIn's threads already run: the environment stays as it is.
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     {
         for (k, _) in pairs.iter().filter(|(k, _)| !SETTINGS.contains(&k.as_str())) {
             tracing::warn!("phonemod.ini: {k} has no effect here; a test switch is read from the environment");
@@ -277,7 +277,7 @@ fn os_locale() -> Option<String> {
     (n > 1).then(|| String::from_utf16_lossy(&buf[..(n as usize - 1).min(buf.len())]))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 fn os_locale() -> Option<String> {
     ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(|key|
         std::env::var(key).ok().filter(|value| !value.trim().is_empty()))
@@ -494,7 +494,7 @@ fn run(dir: &Path) {
 /// The mod started for the title mapped at `base`, before any of its code
 /// runs. `dir` is the mod's folder, `data` the one the host keeps its files
 /// in. False: it stays off, and the log says why.
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub fn start(dir: &Path, data: &Path, base: usize) -> bool {
     let started = Instant::now();
     apply_settings(dir);

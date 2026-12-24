@@ -61,7 +61,7 @@ const GET_ENTITY_COORDS: Addr = vise::ENTITY::GET_ENTITY_COORDS;
 const CAMERA_COORD: Addr = vise::CAMERA::GET_GAMEPLAY_CAM_COORD;
 const NATIVES: [(Addr, u64); 10] = [CREATE_PROMPT, ADD_PROMPT_FLAG, ADD_ACTION_FLAG, PROGRESS, GET_ACTION, SET_ACTION_TEXT, REMOVE_PROMPT, SHOW_OBJECTIVE, PRINT_OBJECTIVE, CLEAR_OBJECTIVE];
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -116,15 +116,15 @@ struct TextObject {
     text: [u8; 512],
 }
 
-type TextFn = extern "win64" fn(*const TextObject, u32) -> *const u8;
+type TextFn = extern "C" fn(*const TextObject, u32) -> *const u8;
 
-extern "win64" fn text_of(object: *const TextObject, _flag: u32) -> *const u8 {
+extern "C" fn text_of(object: *const TextObject, _flag: u32) -> *const u8 {
     // SAFETY: only ever called on a TextObject made by `with_text`, while
     // it lives (the title copies the string inside the native call).
     unsafe { (*object).text.as_ptr() }
 }
 
-extern "win64" fn no_text(_object: *const TextObject, _flag: u32) -> *const u8 {
+extern "C" fn no_text(_object: *const TextObject, _flag: u32) -> *const u8 {
     std::ptr::null()
 }
 

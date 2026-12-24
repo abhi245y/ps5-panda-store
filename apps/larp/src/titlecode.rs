@@ -9,7 +9,7 @@
 
 use crate::modaddr::Addr;
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory, VirtualQuery};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -142,7 +142,7 @@ pub(crate) mod fake {
     const EXECUTE_READ_WRITE: u32 = 0x40;
     const SIZE: usize = 0x660_0000;
 
-    pub(crate) extern "win64" fn hook(_: usize) {}
+    pub(crate) extern "C" fn hook(_: usize) {}
 
     pub(crate) struct Memory(pub(crate) usize);
 

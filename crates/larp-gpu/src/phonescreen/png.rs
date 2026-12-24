@@ -68,7 +68,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Image, String> {
 }
 
 /// Both VISE icons keep their original alpha channel on PengVIn.
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub fn icon_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let (width, height, channels, rows) = decode_rows(bytes).ok()?;
     (channels == 4).then_some((width, height, rows))
