@@ -3,22 +3,20 @@
 Made by `tools/missing.py`; do not edit. An address goes into `data/ps5-internals.tsv` (or `ps5-natives.tsv`) only
 with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr: missing NAME` in its log and goes on.
 
-89 open. Search order: 1 first.
+87 open. Search order: 1 first.
 
-## 1. money: Charging and paying money, reading the balance (4)
+## 1. money: Charging and paying money, reading the balance (3)
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
-| BANK_FIGURE | func | The mod only checks its first bytes, never calls it. PS5's own: 0x3BA9430. The byte check in shown_bank() needs a PS5 version | shopmoney.rs |
 | BUCKET_COUNT | func | WAITS for ENTITY_OF: 0x1ADDB30 (entity, item, bucket), called with currency_cash and both of the PC's bank buckets in 0x3BA93F0 and 0x1ADDA40 | shopmoney.rs |
 | ENTITY_OF | func | SHAPE DIFFERS: 0x1ADFF60 (handle) returns a holder; the entity BUCKET_COUNT takes is at its +0x18. tools/live.py repeats the lookup | shopmoney.rs |
 | FIND_ITEM | func | SHAPE DIFFERS: 0x30D2630 (list at inventory +0x10, id as two swapped u64 values), not a pointer to the id | shopmoney.rs |
 
-## 1. shop: Buying: the player's inventory, prices, the check for free room (4)
+## 1. shop: Buying: the player's inventory, prices, the check for free room (3)
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
-| FIND_REQUEST | func | NOT FOUND: no function whose result is read at +0xec and +0x14 as on the PC | shop.rs, shopmoney.rs |
 | ITEM_DB | global | WAITS for the live check: 0xDCF0030. The price natives and the game's other readers use the PC's three tables on it: +0x18/+0x20 rows 0x40, +0x30/+0x38 rows 0x28, +0x48/+0x50. Not 0xDCEDB10: that is another list (rows 0x68 at +0x58), used by FILLOUT_ITEM_INFO | garages.rs, shop.rs, shopgoto.rs, shopphone.rs |
 | ROOM_CHECK | func | WAITS for a hook test: 0x56BA040 (op, result, ..). Holds the refusal code 0x18f226cb, starts with the PC's test of bit 0x40 at arg2+0x58, reads the count at op+0x20 and the item at op+0x38 as our hook does. The only other function with the code, 0x20CF530, calls it | shop.rs, shopmoney.rs |
 | UNLOCK_GATE | func | NOT FOUND: the unlock list is 0xDCECD00 (UNLOCK natives). 0x24A9240 and 0x56C02C0 use it in the add path but do not take (key, mask*, result); it may be built into its caller | shop.rs |

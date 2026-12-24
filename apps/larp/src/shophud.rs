@@ -34,6 +34,7 @@ use crate::shop::call;
 use crate::shopprompt::Source;
 
 /// The PE time stamp of build 1794606036.
+#[cfg(not(feature = "ps5"))]
 const BUILD: u32 = 0x6af7_83d4;
 
 /// Natives (offsets from the image start) with their ids, which each
@@ -82,6 +83,7 @@ pub(crate) fn read(at: usize, len: usize) -> Option<Vec<u8>> {
     (ok != 0 && got == len).then_some(to)
 }
 
+#[cfg(not(feature = "ps5"))]
 fn read_u32(at: usize) -> Option<u32> {
     read(at, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }

@@ -112,10 +112,10 @@ pub(super) unsafe fn prepare(image: usize, player: [u64; 2], body: u32) -> Optio
     let base = usize::from_le_bytes(word(&pool, 0)?);
     let stride = u32::from_le_bytes(word(&pool, 8)?) as usize;
     let capacity = u32::from_le_bytes(word(&pool, 12)?) as usize;
-    let flags = usize::from_le_bytes(word(&pool, 0x28)?);
+    let flags = usize::from_le_bytes(word(&pool, crate::modaddr::POOL_FLAGS)?);
     if !(0x1_0000..(1usize << 47)).contains(&base)
         || !(0x1_0000..(1usize << 47)).contains(&flags)
-        || u32::from_le_bytes(word(&pool, 0x30)?) != MASK
+        || u32::from_le_bytes(word(&pool, crate::modaddr::POOL_MASK)?) != MASK
     {
         return None;
     }

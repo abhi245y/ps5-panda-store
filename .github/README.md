@@ -13,7 +13,7 @@ So far:
 - Rust code runs inside the game on the PS5.
 - The whole mod starts and ticks in a stand-in game on a PC. It does not yet do this in the real game.
 - All 449 game functions that the mod calls have a known PS5 address.
-- 89 other places in the game program are not confirmed yet. The parts that need them stay off.
+- 87 other places in the game program are not confirmed yet. The parts that need them stay off.
 
 This is for story mode only. It must not be used online.
 
