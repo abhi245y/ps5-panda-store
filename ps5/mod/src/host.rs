@@ -83,6 +83,14 @@ unsafe extern "C" {
     fn fcntl(fd: c_int, command: c_int, ...) -> c_int;
     fn read(fd: c_int, to: *mut c_void, n: usize) -> isize;
     fn write(fd: c_int, from: *const c_void, n: usize) -> isize;
+    fn close(fd: c_int) -> c_int;
+}
+
+fn drop_pipe(held: &mut Option<[c_int; 2]>) {
+    for fd in held.take().into_iter().flatten() {
+        // SAFETY: ours, and no longer held.
+        unsafe { close(fd) };
+    }
 }
 
 /// Copies memory that may not be there: the kernel takes it into a pipe and
@@ -101,10 +109,15 @@ fn safe_read(at: usize, into: &mut [u8]) -> bool {
     if held.is_none() {
         let mut fds = [0; 2];
         // SAFETY: two outputs, then flags on them: a full or empty pipe must not make the game wait.
-        if unsafe { pipe(fds.as_mut_ptr()) != 0 || fcntl(fds[0], F_SETFL, O_NONBLOCK) != 0 || fcntl(fds[1], F_SETFL, O_NONBLOCK) != 0 } {
+        if unsafe { pipe(fds.as_mut_ptr()) } != 0 {
             return false;
         }
         *held = Some(fds);
+        // SAFETY: as above.
+        if unsafe { fcntl(fds[0], F_SETFL, O_NONBLOCK) != 0 || fcntl(fds[1], F_SETFL, O_NONBLOCK) != 0 } {
+            drop_pipe(&mut held);
+            return false;
+        }
     }
     let Some([from, to]) = *held else { return false };
     let mut done = 0;
@@ -112,8 +125,15 @@ fn safe_read(at: usize, into: &mut [u8]) -> bool {
         // Within one page a copy succeeds or fails as a whole.
         let n = (PAGE - (at + done) % PAGE).min(into.len() - done);
         // SAFETY: the kernel checks the address; the second call has room for `n`.
-        let ok = unsafe { write(to, (at + done) as *const c_void, n) == n as isize && read(from, into[done..].as_mut_ptr().cast(), n) == n as isize };
-        if !ok {
+        let put = unsafe { write(to, (at + done) as *const c_void, n) };
+        // SAFETY: as above.
+        if put <= 0 {
+            return false; // a bad address: nothing went in
+        }
+        // SAFETY: as above.
+        if put != n as isize || unsafe { read(from, into[done..].as_mut_ptr().cast(), n) } != put {
+            // What is left in it would answer the next read.
+            drop_pipe(&mut held);
             return false;
         }
         done += n;
@@ -183,7 +203,9 @@ fn start(folder: &'static str) -> bool {
 fn tick(folder: &'static str) {
     match CONTROL.state.load(Relaxed) {
         WAITING => {
+            let began = std::time::Instant::now();
             let on = start(folder);
+            say(&format!("start took {} us", began.elapsed().as_micros()));
             CONTROL.state.store(if on { RUNNING } else { REFUSED }, Release);
         }
         RUNNING => {

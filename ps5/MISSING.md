@@ -3,7 +3,7 @@
 Made by `tools/missing.py`; do not edit. An address goes into `data/ps5-internals.tsv` (or `ps5-natives.tsv`) only
 with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr: missing NAME` in its log and goes on.
 
-88 open. Search order: 1 first.
+90 open. Search order: 1 first.
 
 ## 1. money: Charging and paying money, reading the balance (4)
 
@@ -27,7 +27,7 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
-| BLIP_POOL | global | 2 PC patterns | shopgoto.rs, shophudprobe.rs, shopmap.rs |
+| BLIP_POOL | global | WAITS for the live check: 0xE769488. REMOVE_BLIP, SET_BLIP_COORDS and 240 other places check a handle on it. Flags at +0x20 and mask at +0x28 (modaddr::POOL_*), a record's own handle at +0x140 as on the PC | shopgoto.rs, shophudprobe.rs, shopmap.rs |
 
 ## 2. names: Item names in the game's own words (4)
 
@@ -44,9 +44,9 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 |---|---|---|---|
 | ENTITY_HANDLE | func | 2 PC patterns | shopbribes.rs, shoppalmer.rs, shoppiecesize.rs, shoprescue.rs and 4 more |
 | GLOBAL_TYPES | global | 2 PC patterns | shoprooms.rs |
-| INTERIOR_POOL | global | 2 PC patterns | shoprooms.rs |
-| OBJECT_POOL | global | 2 PC patterns | shopdoors.rs, shoppiecesize.rs, shoprooms.rs |
-| PED_POOL | global | 2 PC patterns | shophangar_pickup.rs, shoplook.rs, shoppalmer.rs, shoprescue.rs and 1 more |
+| INTERIOR_POOL | global | WAITS for the live check: 0xC57ECE8. All 8 interior natives check a handle on it; same head as BLIP_POOL | shoprooms.rs |
+| OBJECT_POOL | global | WAITS for the live check: see PED_POOL | shopdoors.rs, shoppiecesize.rs, shoprooms.rs |
+| PED_POOL | global | WAITS for the live check: one of the pools by handle type in the table 0xE799500, filled at 0x3E9F500 from 0xC31D4D0 (1), 0xD827180 (2), 0xDCECE80 (3), 0xDCEBCB0 (4), 0xC57ECE0 (5) | shophangar_pickup.rs, shoplook.rs, shoppalmer.rs, shoprescue.rs and 1 more |
 | SCRIPT_ENTITIES | global | 2 PC patterns | shoprooms.rs |
 | TASK_PIN | func | 2 PC patterns | shopair.rs, shopbribes.rs, shopcruise.rs, shopdealer.rs and 13 more |
 | TASK_UNPIN | func | 2 PC patterns | shopair.rs, shopbribes.rs, shopcruise.rs, shopcruisecrew.rs and 15 more |
@@ -54,7 +54,7 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 | THREAD_VTABLE_POOLED | vtable | 2 PC patterns | shoprooms.rs |
 | THREAD_VTABLE_STORY | vtable | 1 PC patterns | shoprooms.rs |
 | VEG_MODIFIERS | global | 2 PC patterns | shopgrass.rs |
-| VEHICLE_POOL_OWNER | global | 2 PC patterns | shophangar_pickup.rs, shoplottest.rs, shoprides.rs, shoprooms.rs |
+| VEHICLE_POOL_OWNER | global | WAITS for the live check: see PED_POOL | shophangar_pickup.rs, shoplottest.rs, shoprides.rs, shoprooms.rs |
 
 ## 4. hud: Hints and notices on screen (3)
 
@@ -75,6 +75,12 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 | FOCUS_LOST | vtable | 2 PC patterns | phonegrid.rs |
 | SCRIPT_NEW | func | 2 PC patterns | phonegrid.rs |
 | WIDGET_SEND | func | 2 PC patterns | phonegrid.rs |
+
+## 4. phone_shared: The app on the game's own phone (the FruitBasket app can stand in) (1)
+
+| Place | Kind | So far, or the way on PC | Used in |
+|---|---|---|---|
+| PHONE_SCRIPT_EVENTS | phone | PC address only | shoprooms.rs |
 
 ## 5. goto: Door states (1)
 
@@ -123,6 +129,12 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 |---|---|---|---|
 | BOX_ASK | func | 2 PC patterns | shoppiecebox.rs |
 | BOX_OF | func | 2 PC patterns | shoppiecebox.rs |
+
+## 6. wardrobe_visual: Changing clothes at home (1)
+
+| Place | Kind | So far, or the way on PC | Used in |
+|---|---|---|---|
+| LOOK_COLLECTIONS | global | PC address only | shoplook.rs |
 
 ## 8. one_model: Homes drawn by the player, as one model (13)
 

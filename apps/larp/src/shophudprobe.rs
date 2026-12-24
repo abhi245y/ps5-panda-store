@@ -214,7 +214,7 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
                     let head = read(pool, 0x38).unwrap_or_default();
                     let u64_at = |b: &[u8], o: usize| b.get(o..o + 8).map_or(0, |c| u64::from_le_bytes(c.try_into().unwrap_or_default())) as usize;
                     let u32_at = |b: &[u8], o: usize| b.get(o..o + 4).map_or(0, |c| u32::from_le_bytes(c.try_into().unwrap_or_default()));
-                    let (base, stride, capacity, flags, mask) = (u64_at(&head, 0), u32_at(&head, 8) as usize, u32_at(&head, 0xc) as usize, u64_at(&head, 0x28), u32_at(&head, 0x30));
+                    let (base, stride, capacity, flags, mask) = (u64_at(&head, 0), u32_at(&head, 8) as usize, u32_at(&head, 0xc) as usize, u64_at(&head, crate::modaddr::POOL_FLAGS), u32_at(&head, crate::modaddr::POOL_MASK));
                     let mut named = 0;
                     if (0x150..0x1000).contains(&stride) && capacity > 0 && capacity < 20_000 {
                         let f = read(flags, capacity * 4).unwrap_or_default();

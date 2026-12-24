@@ -553,7 +553,7 @@ pub(crate) fn object(image: usize, id: u32) -> Option<usize> {
     let head = read(pool, 0x38)?;
     let u64_at = |o: usize| u64::from_le_bytes(head[o..o + 8].try_into().unwrap_or_default()) as usize;
     let u32_at = |o: usize| u32::from_le_bytes(head[o..o + 4].try_into().unwrap_or_default());
-    let (base, stride, flags, mask) = (u64_at(0), u32_at(8) as usize, u64_at(0x28), u32_at(0x30));
+    let (base, stride, flags, mask) = (u64_at(0), u32_at(8) as usize, u64_at(crate::modaddr::POOL_FLAGS), u32_at(crate::modaddr::POOL_MASK));
     let slot = (id >> 8) as usize;
     let word = read(flags + slot * 4, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap_or_default()))?;
     if !word & mask != 0 || (word ^ (id << 24)) & 0x7f00_0000 != 0 || base == 0 {

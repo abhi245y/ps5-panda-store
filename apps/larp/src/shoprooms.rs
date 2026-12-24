@@ -783,7 +783,7 @@ pub(crate) fn game_prompts_raw() -> u32 {
 pub(crate) fn game_prompts_shown(image: usize) -> (u32, u64, u64) {
     let Some(pool) = read_u64(image + PROMPT_POOL).map(|p| p as usize) else { return (0, 0, 0) };
     let Some(head) = read(pool, 0x38) else { return (0, 0, 0) };
-    let (base, stride, capacity, flags, mask) = (u64_at(&head, 0) as usize, u32_at(&head, 8) as usize, u32_at(&head, 0xc) as usize, u64_at(&head, 0x28) as usize, u32_at(&head, 0x30));
+    let (base, stride, capacity, flags, mask) = (u64_at(&head, 0) as usize, u32_at(&head, 8) as usize, u32_at(&head, 0xc) as usize, u64_at(&head, crate::modaddr::POOL_FLAGS) as usize, u32_at(&head, crate::modaddr::POOL_MASK));
     if base == 0 || stride < 0x20 || stride > 0x400 || capacity == 0 || capacity > 20_000 || mask == 0 {
         return (0, 0, 0);
     }
@@ -1609,7 +1609,7 @@ struct Pool {
 
 fn pool_from(rva: usize, owner: usize) -> Option<Pool> {
     let h = read(owner, 0x38)?;
-    let p = Pool { rva, storage: u64_at(&h, 0) as usize, stride: u32_at(&h, 8) as usize, capacity: u32_at(&h, 0xc) as usize, flags: u64_at(&h, 0x28) as usize, mask: u32_at(&h, 0x30) };
+    let p = Pool { rva, storage: u64_at(&h, 0) as usize, stride: u32_at(&h, 8) as usize, capacity: u32_at(&h, 0xc) as usize, flags: u64_at(&h, crate::modaddr::POOL_FLAGS) as usize, mask: u32_at(&h, crate::modaddr::POOL_MASK) };
     (p.storage > 0x1_0000 && p.storage >> 47 == 0 && (0x20..=0x4000).contains(&p.stride) && (4..=400_000).contains(&p.capacity) && p.flags > 0x1_0000 && p.mask != 0 && p.mask & p.mask.wrapping_add(1) == 0)
         .then_some(p)
 }
@@ -1948,7 +1948,7 @@ fn sets_of(image: usize, interior: u32) -> Vec<u32> {
 unsafe fn interiors(image: usize, write: bool) -> Vec<(u32, [f32; 3], u64)> {
     let mut out = Vec::new();
     let Some(pool) = read_u64(image + INTERIOR_POOL).and_then(|o| read(o as usize, 0x38)) else { return out };
-    let (storage, stride, capacity, flags, mask) = (u64_at(&pool, 0) as usize, u32_at(&pool, 8) as usize, u32_at(&pool, 0xc) as usize, u64_at(&pool, 0x28) as usize, u32_at(&pool, 0x30));
+    let (storage, stride, capacity, flags, mask) = (u64_at(&pool, 0) as usize, u32_at(&pool, 8) as usize, u32_at(&pool, 0xc) as usize, u64_at(&pool, crate::modaddr::POOL_FLAGS) as usize, u32_at(&pool, crate::modaddr::POOL_MASK));
     let Some(f) = read(flags, capacity.min(100_000) * 4) else { return out };
     let mut text = String::new();
     for idx in 0..capacity.min(100_000) {
@@ -2170,7 +2170,7 @@ fn crowd(image: usize, at: [f32; 3], r: f32) -> (u32, u32) {
 /// As `call`.
 unsafe fn all_sets(image: usize) {
     let Some(pool) = read_u64(image + INTERIOR_POOL).and_then(|o| read(o as usize, 0x38)) else { return };
-    let (storage, stride, capacity, flags, mask) = (u64_at(&pool, 0) as usize, u32_at(&pool, 8) as usize, u32_at(&pool, 0xc) as usize, u64_at(&pool, 0x28) as usize, u32_at(&pool, 0x30));
+    let (storage, stride, capacity, flags, mask) = (u64_at(&pool, 0) as usize, u32_at(&pool, 8) as usize, u32_at(&pool, 0xc) as usize, u64_at(&pool, crate::modaddr::POOL_FLAGS) as usize, u32_at(&pool, crate::modaddr::POOL_MASK));
     let Some(f) = read(flags, capacity.min(100_000) * 4) else { return };
     let (mut live, mut with) = (0, 0);
     for idx in 0..capacity.min(100_000) {
@@ -2216,7 +2216,7 @@ unsafe fn all_sets(image: usize) {
 unsafe fn sets(image: usize, interior: u32) -> Vec<u32> {
     let mut out = Vec::new();
     let Some(pool) = read_u64(image + INTERIOR_POOL).and_then(|o| read(o as usize, 0x38)) else { return out };
-    let (storage, stride, flags, mask) = (u64_at(&pool, 0) as usize, u32_at(&pool, 8) as usize, u64_at(&pool, 0x28) as usize, u32_at(&pool, 0x30));
+    let (storage, stride, flags, mask) = (u64_at(&pool, 0) as usize, u32_at(&pool, 8) as usize, u64_at(&pool, crate::modaddr::POOL_FLAGS) as usize, u32_at(&pool, crate::modaddr::POOL_MASK));
     let idx = (interior >> 8) as usize;
     let flag = read(flags + idx * 4, 4).map_or(0, |b| u32_at(&b, 0));
     if !flag & mask != 0 || (flag ^ interior << 24) & 0x7f00_0000 != 0 {
