@@ -135,12 +135,13 @@ fn round_trips(at: usize) {
     // SAFETY: aligned cells inside our mapping, used only as atomics after `try_room`.
     let (ask, answer) = unsafe { (AtomicU64::from_ptr((at + ASK) as *mut u64), AtomicU64::from_ptr((at + ANSWER) as *mut u64)) };
     let (start, mut slowest, mut n) = (Instant::now(), Duration::ZERO, 0);
-    while n < 2000 {
+    while n < 2000 && start.elapsed() < Duration::from_millis(20) {
         let one = Instant::now();
         ask.store(n + 1, Release);
         while answer.load(Acquire) != n + 1 {
-            if start.elapsed() > Duration::from_millis(20) {
-                say!("round trips: only {n} in 20 ms, slowest {} us", slowest.as_micros());
+            // Only the loader's own memory has somebody at the other end.
+            if one.elapsed() > Duration::from_millis(if n == 0 { 2 } else { 20 }) {
+                say!("round trips: no answer after {n}, slowest before {} us", slowest.as_micros());
                 return;
             }
             std::hint::spin_loop();
