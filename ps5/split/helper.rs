@@ -102,7 +102,7 @@ unsafe fn copy(from: u64, into: u64, n: usize) -> bool {
 }
 
 /// What the payload owes the game: a lock to give back (function, argument, 0), or a
-/// cell to set back (0, address, value). The last one taken is the first one back.
+/// cell to set back (0, address, value), or only to stay (0, 0, 0). The last one taken is the first one back.
 static HELD: [[AtomicU64; 3]; 8] = [const { [const { AtomicU64::new(0) }; 3] }; 8];
 static OWED: AtomicU32 = AtomicU32::new(0);
 
@@ -124,10 +124,25 @@ fn settle(at: u64) -> bool {
     let [f, a, v] = [0, 1, 2].map(|i| HELD[n - 1][i].load(Relaxed));
     if f != 0 {
         function(f)(a, 0, 0, 0, 0, 0, 0);
-        return true;
+    } else if a != 0 {
+        // SAFETY: HOLD has written to it in this same hook call.
+        unsafe { put_back(a, &raw const v) };
     }
-    // SAFETY: the kernel checks the address.
-    unsafe { copy((&raw const v) as u64, a, 8) }
+    true
+}
+
+/// Writes the value to a cell of the game that was written a moment ago: that must not
+/// fail, so if the kernel's way does (no pipe), it is written directly.
+///
+/// # Safety
+/// Both are there; `at` can be written.
+unsafe fn put_back(at: u64, v: *const u64) {
+    // SAFETY: by contract.
+    unsafe {
+        if !copy(v as u64, at, 8) {
+            (at as *mut u64).write_volatile(v.read());
+        }
+    }
 }
 
 type Function = extern "C" fn(u64, u64, u64, u64, u64, u64, u64) -> u64;
@@ -155,7 +170,7 @@ unsafe fn change(data: *const [u64; 3], n: usize) -> bool {
         for i in 0..n {
             if !copy((data.add(i) as u64) + 16, (*data.add(i))[0], 8) {
                 for j in 0..i {
-                    copy((data.add(j) as u64) + 8, (*data.add(j))[0], 8);
+                    put_back((*data.add(j))[0], data.add(j).cast::<u64>().add(1));
                 }
                 return false;
             }
@@ -195,6 +210,8 @@ unsafe fn serve(c: *mut Channel) {
                 }
             }
             BACK => ok = settle(at),
+            STAY => ok = owe([0; 3]),
+            LEAVE => ok = settle(0),
             CHANGE => ok = size <= DATA && size % 24 == 0 && change(data as *const [u64; 3], size / 24),
             READ => ok = size <= DATA && copy(at, data, size),
             WRITE => ok = size <= DATA && copy(data, at, size),
@@ -228,6 +245,11 @@ pub unsafe fn tick(c: *mut Channel) {
     // SAFETY: as above.
     unsafe { (*c).hits.fetch_add(1, Relaxed) };
     if dead.load(Relaxed) != 0 || BUSY.swap(true, AcqRel) {
+        return;
+    }
+    if dead.load(Acquire) != 0 {
+        // another script's call gave up between the two looks
+        BUSY.store(false, Release);
         return;
     }
     let _ = if stop.load(Acquire) == 0 { turn.compare_exchange(IDLE, TICK, AcqRel, Relaxed) } else { Ok(0) };

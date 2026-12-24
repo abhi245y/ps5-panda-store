@@ -25,7 +25,8 @@ fn channel() -> Option<*mut Channel> {
 
 /// The work thread stops for good. It does not panic: this also happens inside the stubs,
 /// through which no panic may pass. What it owed the game the helper gives back. The rest of
-/// this program goes on and takes the hook out.
+/// this program goes on and takes the hook out; it must not wait for a mutex of the mod
+/// (this thread may hold some for good) and ends by leaving the process, not by unmapping.
 fn end_here(c: *mut Channel, why: &str) -> ! {
     tracing::error!("outside: {why}: the mod is off");
     // SAFETY: an atomic in the mapped channel.
@@ -52,6 +53,10 @@ fn wait_for(c: *mut Channel, state: u32) -> bool {
         }
         spins = spins.saturating_add(1);
         if spins < 20_000 { std::hint::spin_loop() } else { std::thread::sleep(Duration::from_micros(50)) }
+    }
+    // SAFETY: as above.
+    if unsafe { (*c).dead.load(Acquire) } != 0 {
+        end_here(c, "the helper gave this program up while it was slow"); // the answer is an old one
     }
     true
 }
@@ -117,6 +122,21 @@ pub fn write(at: usize, from: &[u8]) -> bool {
             ask(c, WRITE, at + i * DATA, &[]).0
         }
     })
+}
+
+/// Runs `f` within one single hook call of the game: the same script, and nothing of the
+/// game goes on meanwhile on its thread. Without this a slow tick may go on in another one.
+pub fn in_one_go<R>(f: impl FnOnce() -> R) -> R {
+    let side = channel();
+    let ask_for = |op| {
+        if let Some(c) = side && !ask(c, op, 0, &[]).0 {
+            end_here(c, "the helper did not stay");
+        }
+    };
+    ask_for(STAY);
+    let r = f();
+    ask_for(LEAVE);
+    r
 }
 
 /// The cell at `at` becomes `with`, until [`back`] makes it `was` again. If this program

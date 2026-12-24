@@ -285,6 +285,12 @@ pub(crate) unsafe fn lend_cash(all: &mut Vec<[u8; 0x28]>, car: [u8; 0x28]) {
     tracing::info!("money: currency_cash has {n} costs now ({} of the title's): income {INCOME_KEY:#x}, charge {CHARGE_KEY:#x}", n - 2);
 }
 
+/// The table with our costs did not get into the title: no payments.
+pub(crate) fn not_lent() {
+    CASH_READY.store(false, Ordering::Release);
+    CHARGE_AMOUNT_AT.store(0, Ordering::Relaxed);
+}
+
 /// # Safety
 /// As `call`.
 unsafe fn find(image: usize, inventory: u32, parent: [u32; 4], id: u32, slot: u32) -> Option<[u32; 4]> {
@@ -1294,7 +1300,9 @@ unsafe fn charge_request(image: usize, inventory: u32, price: u32, into: Option<
     }
     // SAFETY: our leaked entry; the title reads it while processing this request.
     unsafe {
-        crate::shop::put::<u32>(at, price + 1);
+        if !crate::shop::put::<u32>(at, price + 1) {
+            return Err("Payments are not ready yet. Try again in a moment.".into());
+        }
         cash_request(image, inventory, 1, CHARGE_KEY, into, &[payer])
     }
 }
@@ -1317,7 +1325,9 @@ pub(crate) unsafe fn raw_request(image: usize, inventory: u32, count: u32, charg
                 if at == 0 {
                     return Err("no charge record".into());
                 }
-                crate::shop::put::<u32>(at, price + 1);
+                if !crate::shop::put::<u32>(at, price + 1) {
+                    return Err("the charge record could not be written".into());
+                }
                 CHARGE_KEY
             }
             None => INCOME_KEY,
@@ -1772,7 +1782,9 @@ unsafe fn next_part(image: usize, inventory: u32, remaining: i64, tries: &mut u3
             if p.pocket - 2 >= remaining && !skip.contains(&p.wallet.unwrap_or_default()) {
                 let w = p.mine.iter().copied().find(|c| Some(c.guid) == p.wallet).expect("the wallet is among his stacks");
                 let at = CHARGE_AMOUNT_AT.load(Ordering::Relaxed);
-                crate::shop::put::<u32>(at, remaining as u32 + 1);
+                if !crate::shop::put::<u32>(at, remaining as u32 + 1) {
+                    return Err("Payments are not ready yet. Try again in a moment.".into());
+                }
                 let r = cash_request(image, inventory, 1, CHARGE_KEY, Some(into), &[])?;
                 return Ok((r, w, remaining, place));
             }
