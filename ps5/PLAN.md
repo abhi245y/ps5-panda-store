@@ -1,0 +1,117 @@
+# PandaMart for PS5
+
+An unofficial fork of [PandaMart](https://github.com/Leering/PandaMart) v8 (source commit af48aff0) for GTA VI story mode
+on PS5, PPSA38500 01.002.001. A separate mod: it shares nothing at run time with KEYS and refuses to start beside it,
+because both hook the same places. Licence: GPL-3.0-or-later. Keep NOTICE and all upstream credits.
+
+## Decision
+
+Keep the Rust gameplay code and add PS5 as a third host, next to Windows (VISE) and Linux (PengVIn). Do not rewrite it in C.
+
+Why this can work:
+- All game calls go through `shop::call(image + Addr, args)` (apps/larp/src/shop.rs:605).
+- Every feature ticks from one hook, `shop::work()` (shop.rs:657).
+- 443 of the 449 script natives have a known PS5 handler (`data/ps5-natives.tsv`). 383 of those are unnamed in our
+  database and most are untested: an address is not proof of behaviour.
+- An address that is not resolved gives 0 and the call is refused (apps/larp/src/modaddr.rs:115), so parts stay off
+  until they are proven. The 94 PC internals (`data/ps5-internals.tsv`) start that way.
+
+## Parts
+
+| Part | PC | PS5 |
+|---|---|---|
+| Loader | VISE plugin | Payload that injects the Rust image into the game and hooks the script tick |
+| Addresses | Scan of the exe | Table made here. Checked by the loader from outside: game code is execute-only, reading it in game crashes |
+| Calling convention | win64, 178 places | SysV |
+| Phone app | VISE grid + D3D12 copy, 512 x 1024 | FruitBasket app fed from the mod's `Page` data (rows, or live pictures of 256 x 256) |
+| Pad | XInput / GameInput | scePad hook |
+| Safe memory reads | ReadProcessMemory, about 55 uses | A read that fails instead of faulting. To be chosen in gate 2 |
+| Mod saves | xgamesave events | Manual profile first. PS5 save slot events are unknown |
+
+## Gates before feature work
+
+1. Baseline: the unmodified Linux build compiles and its tests run on arlp-server.
+2. Runtime. Passed as a separate payload on 2026-12-24 (rust-test 7/7, std-test 11/11). Still open: the same inside the
+   game process.
+   - Rust 1.98.1 lives in /mnt/cloud1/ps5-pandamart/rust. `ps5/std-test/run.sh` builds and runs the test.
+   - Target x86_64-unknown-freebsd with std rebuilt: FreeBSD 11 structures (one cast patched in std), emulated
+     thread-locals (no TLS segment), panic = abort, version tags stripped from four file functions.
+   - The kernel has no clock_nanosleep: std-test/shim.c uses nanosleep.
+   - Imports are about 65 plain libc, pthread and kernel functions. In the game our loader must bind them, and the
+     image needs its own __emutls_get_address (the payload takes it from the SDK's libc.a).
+3. Execute-only: no in-game path reads code bytes (titlecode, modsig scan, detour decoding, nativeargs, memscan).
+4. Layout: 18 files name or check the PC build. Offsets measured there stay off until checked on PS5.
+
+### In-game test (`ingame/`), written 2026-12-24
+
+- `ingame/push.sh` builds both payloads on arlp-server and fetches them to `ingame/build/`.
+- `selftest.elf`: the image in the payload's own process with stand-in natives. Passed on the PS5 2026-12-24 (stamp sha256
+  4b6731fa): imports, heap, thread-locals, threads, clocks, safe read through a pipe, memory query, 24 MB made executable,
+  hook re-entry, world rule, caught panics. `/download0` and `/temp0` do not exist outside a game, so those two could not pass.
+- Run 1 in GTA VI, 2026-12-24 11:11 (a8226d4a): **the game crashed**, console fine. Worked before that: image, 70 imports, hook,
+  script thread with 338 KB of stack, heap. Crash: the first `pthread_setspecific` of a thread. In a program with its own heap
+  libkernel looks up the calling module and reads through a null answer (libkernel 0x41ae6), and our image is in no module.
+  It is the only unchecked use of that lookup in libkernel. Fix: `shim.c` returns through a `ret` inside libkernel. The
+  rehearsal now has a stand-in with the same check. Records: `ingame/crash-20261224/`.
+- Fixed build, ready since 2026-12-24 11:20: ingame.elf 09107802, selftest.elf af9f0068. On the PS5 outside the game a twin with
+  the old fault failed the strict check at the same place, the fixed build passed. No outside review: Codex's provider filter
+  blocked it, agy out of quota.
+- **Run 2 in GTA VI, 2026-12-24 (09107802): no crash, hook taken out, game went on.** After a console restart, no frame generation,
+  no nexHEN. Works on the script thread: heap, hash map, thread-locals; all natives of the test (ped with two cells, coords, exists,
+  clock); the world rule after 1.5 s. The hook runs about 268 times a second on four different script threads, 1.2 us each on average.
+  - `pthread_create` with a 1 MB stack gave EAGAIN in the game. So the worker checks did not run: threads, folders, safe read,
+    memory query, 24 MB, caught panic. Unknown yet whether memory for stacks or a thread limit is the reason.
+  - Next test: free flexible and direct memory, thread with small stacks and with a stack of our own, and the worker checks that
+    need no thread on the script thread in small steps. `/data` access from the game is still the main open question.
+  - Records: `ingame/crash-20261224/run2/`. `tools/closefix.py` is the "Close game fix" by itself.
+- The SDK's kernel reads (kernel_dynlib_*) are not safe from several threads at once: look things up before starting any.
+- Before the next run: record klog (port 3232) from before the load; the frame generation payloads were active in run 1.
+- `ingame.elf`: the real one. Needs GTA VI 01.002.001 in story mode without KEYS, ps5debug on port 744 and a
+  console turn. It reads only. It takes its hook out after at most about 60 s; the 624 KB image stays until the game is closed.
+- Reviews: Codex looked at the file handling only and declined the injection part; agy was out of quota. So the loader and hook
+  have no independent review.
+- Upstream v8 does not build on Linux as published: `onemodel` in `shoprooms.rs` is `cfg(windows)` but `shopmansion*.rs` use it.
+  Without that gate it compiles; `shoponemodel.rs` and `shopmodelguard.rs` then need 12 Windows functions. The server copy uses
+  stand-ins (`winstub/`) for the baseline: 1697 tests, of which one needs a real
+  window and one needs AVX, which arlp-server's processor (Pentium G6400, 2 cores) lacks. The PS5 port needs real replacements or must leave those parts out.
+
+## Milestones
+
+1. Alive: the image loads, `work()` ticks, the log says "world: began". No UI, money or saves.
+2. Shop: phone app, catalogue, map markers, reading the balance.
+3. Money: charge and income, on a backed-up test save.
+4. Homes and businesses.
+5. Vehicles, then people: garages, valet, pets, staff, guards, dealer.
+6. Furniture (Pandakea) and photos.
+7. Later, if at all: drawn homes, plates, live wardrobe, cruise ship. These depend most on PC internals.
+
+## Rules
+
+Build on arlp-server. No PSN sign-in, no firmware paths. Ask the console queue first. Two reviews (Codex, agy) before
+the first load of a build. Back up the story save before any milestone 3 test.
+CptnTrainer-adapted parts and the catalogue photos: check permission before publishing.
+
+## Existing work to learn from (searched 2026-12-24)
+
+No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart itself. Check the licence before copying.
+- neokuze/ps5-rust (GPL-3.0): Rust with full std as PS5 payloads. Covers more gaps than our std-test: fcntl, kevent,
+  getrandom, and SDK syscall stubs that do not report errors.
+- quer3q/ampr-emu-ng (GPL-3.0): Rust library loaded inside PS5 game processes, with hooks. The model for gate 2 in game.
+- firmanjml/gta6-web-menu (C): vehicle and ped creation on PPSA38500 01.002.001, for milestone 5.
+- bizkut/OpenLeonidaLoader (C, no licence: read only): menu inside the same game build.
+- meneerkrabs/PandaMart-PS5: v7 data tables only, no code. We already have the newer v8 data.
+
+## Bulk port, 2026-12-24
+
+- The whole mod (`mod/`) compiles for the PS5 and links to one image of 12 MB with 79 imports; the PS5 has all but
+  `process_vm_readv`, which only tests used and which is now left out. Too big for the in-game test's loader (4 MB).
+- `mod/src/host.rs` is the PS5's host. It gives the mod PengVIn's own table of functions, so the gameplay files stay as they
+  are. Hooks, patches, screen layers and keys are refused for now; the shop's tick needs none of them.
+- 91 direct calls and 9 direct table reads went to address 0 when an entry was missing. They now go through
+  `modaddr::function` and `modaddr::data`. Each missing entry is named in the log once.
+- 26 parts of the tick have a switch each (`LARP_PARTS`), all off on the PS5 until tested.
+- `mod/test.sh`: the whole mod in a stand-in game on arlp-server.
+- `tools/convert.sh` repeats the mechanical changes after a merge. The PengVIn (Linux) build of this branch no longer fits the
+  PC game; the Windows one is not affected by the calling convention.
+- Upstream's test `a_full_folder_or_a_bad_one_is_an_error` fails on Linux because it expects `C:/` to be a full path.
+- `tools/copy_program.py` (not run yet) copies the program from the running game for the search in MISSING.md.
