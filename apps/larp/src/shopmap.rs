@@ -558,8 +558,11 @@ fn host_pick(s: &mut State, thread: u32, script: u32, now: u64) {
 unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
     // SAFETY: by contract, throughout.
     unsafe {
-        let thread = call(image + THIS_THREAD, &[])[0] as u32;
-        let script = call(image + THIS_SCRIPT, &[])[0] as u32;
+        let ids = crate::shop::in_one_go(|| {
+            crate::shop::same_script()
+                .then(|| (call(image + THIS_THREAD, &[])[0] as u32, call(image + THIS_SCRIPT, &[])[0] as u32))
+        });
+        let Some((thread, script)) = ids else { return 100 };
         let generation = crate::modsave::generation();
         let new_save = generation != s.bad_generation;
         if new_save {
