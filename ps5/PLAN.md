@@ -141,4 +141,7 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
 - Upstream's "Windows checks" on GitHub for #1: every test that ran passed, then `larp`'s tests did not compile, because
   `shopmansioninspect_tests.rs` uses `tracing_subscriber` and larp's Cargo.toml does not name it. Both files are as in v8.
   The steps after that did not run.
-- Upstream's own tests on Linux: 1,132 passed, 1 failed (`C:/`, above), the rest did not run within 40 minutes.
+- Upstream's own tests, v8 unchanged, on Linux (arlp-server): all 1,697 have a result: 1,673 passed, 16 ignored, 8 failed. None of
+  the 8 says anything about the PS5 code: four need a real Windows window or module (our stand-ins stop there), three use Windows
+  paths, and `a_native_under_the_voyages_stub_is_still_called_by_the_title` needs AVX, which that processor lacks. These tests ran
+  on v8, not on this fork. Script: `rest.sh` there, each slow test in its own process.
