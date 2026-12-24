@@ -460,14 +460,9 @@ pub(crate) fn tick(image: usize) {
         return;
     }
     let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    // In one go: a marker belongs to the script that makes it, so a slow step
-    // must not go on in another one.
-    let rest = crate::shop::in_one_go(|| {
-        if !crate::shop::same_script() { return 100; }
-        // SAFETY: on the hook's script thread inside a native call; the
-        // natives are this build's (business.rs checked the build).
-        unsafe { step(image, &mut s, now) }
-    });
+    // SAFETY: on the hook's script thread inside a native call; the
+    // natives are this build's (business.rs checked the build).
+    let rest = unsafe { step(image, &mut s, now) };
     drop(s);
     NEXT_MS.store(now + rest, Ordering::Relaxed);
     BUSY.store(false, Ordering::Release);
@@ -635,47 +630,52 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
         }
         // Only the creating script may rename or release one of its own.
         // Verify the slot and generation first, including during a save switch.
-        for i in (0..s.have.len()).rev() {
-            let live = &mut s.have[i];
-            if live.thread != thread || s.wanted.contains(&live.marker) {
-                continue;
-            }
-            let h = live.handle;
-            match in_pool(image, h) {
-                None => continue,
-                Some(false) => {
-                    s.have.swap_remove(i);
+        // In one go, here and below: a marker belongs to the script that makes
+        // it, so a slow step must not go on in another one in between.
+        crate::shop::in_one_go(|| {
+            if !crate::shop::same_script() { return; }
+            for i in (0..s.have.len()).rev() {
+                let live = &mut s.have[i];
+                if live.thread != thread || s.wanted.contains(&live.marker) {
                     continue;
                 }
-                Some(true) => {}
-            }
-            let key = live.marker.pin.key;
-            if let Some(next) = s.wanted.iter().find(|m| same_pickup(m, &live.marker)) {
-                let set = image + SET_BLIP_COORDS;
-                let [xy, z] = place(next.pin.at);
-                if set != 0 && call(set, &[u64::from(h), xy, z])[0] & 255 != 0 {
-                    live.marker.pin.at = next.pin.at;
-                    live.moved_at = now;
-                    continue;
+                let h = live.handle;
+                match in_pool(image, h) {
+                    None => continue,
+                    Some(false) => {
+                        s.have.swap_remove(i);
+                        continue;
+                    }
+                    Some(true) => {}
                 }
-                // Some builds cannot resolve the optional move native. Let
-                // the normal host replace this blip at most once a second.
-                if now.saturating_sub(live.moved_at) < 1000 { continue; }
-            }
-            if let Some(next) = s.wanted.iter().find(|m| m.same_pin(&live.marker)) {
-                visibility(image, h, live.marker.visibility(), next.visibility());
-                crate::shophud::name_blip(image, h, &next.name);
-                live.marker = next.clone();
-                tracing::info!("shop map: updated {h:#x} for {key:08x} to {}", next.name);
-            } else {
-                let mut cell = u64::from(h);
-                call(image + REMOVE_BLIP, &[&mut cell as *mut u64 as u64]);
-                if cell == 0 {
-                    s.have.swap_remove(i);
-                    tracing::info!("shop map: blip {h:#x} for {key:08x} removed");
+                let key = live.marker.pin.key;
+                if let Some(next) = s.wanted.iter().find(|m| same_pickup(m, &live.marker)) {
+                    let set = image + SET_BLIP_COORDS;
+                    let [xy, z] = place(next.pin.at);
+                    if set != 0 && call(set, &[u64::from(h), xy, z])[0] & 255 != 0 {
+                        live.marker.pin.at = next.pin.at;
+                        live.moved_at = now;
+                        continue;
+                    }
+                    // Some builds cannot resolve the optional move native. Let
+                    // the normal host replace this blip at most once a second.
+                    if now.saturating_sub(live.moved_at) < 1000 { continue; }
+                }
+                if let Some(next) = s.wanted.iter().find(|m| m.same_pin(&live.marker)) {
+                    visibility(image, h, live.marker.visibility(), next.visibility());
+                    crate::shophud::name_blip(image, h, &next.name);
+                    live.marker = next.clone();
+                    tracing::info!("shop map: updated {h:#x} for {key:08x} to {}", next.name);
+                } else {
+                    let mut cell = u64::from(h);
+                    call(image + REMOVE_BLIP, &[&mut cell as *mut u64 as u64]);
+                    if cell == 0 {
+                        s.have.swap_remove(i);
+                        tracing::info!("shop map: blip {h:#x} for {key:08x} removed");
+                    }
                 }
             }
-        }
+        });
         let missing = |m: &&Marker| !s.have.iter().any(|live| live.marker.pin.key == m.pin.key);
         let mut pending = s.wanted.iter().filter(missing).take(BATCH).peekable();
         if pending.peek().is_none() {
@@ -704,19 +704,26 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
         for marker in batch {
             let w = marker.pin;
             let args = marker.coordinate_args();
-            let h = call(image + BLIP_ADD_FOR_COORDS, &args)[0] as u32;
+            let made = crate::shop::in_one_go(|| {
+                if !crate::shop::same_script() { return None; }
+                let h = call(image + BLIP_ADD_FOR_COORDS, &args)[0] as u32;
+                if h != 0 {
+                    call(image + SET_BLIP_SPRITE, &[u64::from(h), u64::from(w.sprite), 1]);
+                    visibility(image, h, None, marker.visibility());
+                    if w.label != 0 {
+                        call(image + SET_BLIP_LABEL, &[u64::from(h), u64::from(w.label)]);
+                    }
+                    crate::shophud::name_blip(image, h, &marker.name);
+                }
+                Some(h)
+            });
+            let Some(h) = made else { return 100 };
             if h == 0 {
                 tracing::warn!("shop map: no blip made for {:08x} at ({:.2} {:.2} {:.2})", w.key, w.at[0], w.at[1], w.at[2]);
                 failed_batch(s, now);
                 return 500;
             }
             s.failed_batches = 0;
-            call(image + SET_BLIP_SPRITE, &[u64::from(h), u64::from(w.sprite), 1]);
-            visibility(image, h, None, marker.visibility());
-            if w.label != 0 {
-                call(image + SET_BLIP_LABEL, &[u64::from(h), u64::from(w.label)]);
-            }
-            crate::shophud::name_blip(image, h, &marker.name);
             tracing::info!("shop map: blip {h:#x} made for {:08x} at ({:.2} {:.2} {:.2}), sprite {:08x} label {:08x}; pool before batch {pool:?}, style {:08x}", w.key, w.at[0], w.at[1], w.at[2], w.sprite, w.label, args[0]);
             s.have.push(Live { marker, handle: h, thread, moved_at: now });
         }
