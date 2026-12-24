@@ -173,11 +173,21 @@ pub fn function(at: usize) -> usize {
         }
         0
     }
-    if at == 0 { missing as *const () as usize } else { at }
+    if at == 0 {
+        return missing as *const () as usize;
+    }
+    #[cfg(feature = "split")]
+    return crate::ps5::outside::function(at);
+    #[cfg(not(feature = "split"))]
+    at
 }
 
 /// `at` for a direct read of a pointer. A missing global (0) reads as null.
 pub fn data(at: usize) -> usize {
+    // In another process there is nothing at 0 either: `shop::look` gives 0.
+    if cfg!(feature = "split") {
+        return at;
+    }
     static NOTHING: [usize; 1] = [0];
     if at == 0 { NOTHING.as_ptr() as usize } else { at }
 }

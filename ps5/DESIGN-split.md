@@ -16,13 +16,23 @@ lets the game go on.
 - The payload has its own heap, thread stacks and folder listing, all of which are short or refused in the game.
 - If the payload crashes, the helper stops waiting and the game goes on. Today a crash of the mod is a crash of the game.
 
-## What has to be solved
-1. **Channel speed and whether shared memory is allowed at all**: measured by `ingame/` (not run yet).
-2. **Pointers as arguments**: about 225 places (a rough count by text search) pass the address of a text or a result to the game. The game cannot follow
-   an address of another process. They have to travel in the shared memory, and results have to come back.
-3. **Direct reads and writes of game memory** outside `safe_read`: each is to go through the payload's own reading or the helper.
-4. **Callbacks and hooks that the game itself calls** (names, HUD): that small part has to stay in the helper.
-5. **Time**: the helper waits a fixed time at most per tick, then lets the game go on. A late answer must be recognised and dropped.
+## How it is solved (`split/`)
+- `channel.rs`: the shared memory, 1 MB, at the same address on both sides. One side has the turn at a time.
+- `helper.rs` (game): gives the payload a tick at each hook call and does its requests on the script thread: call a native, call a
+  function, read, write, lock, unlock. No heap, no shop logic.
+- `outside.rs` (payload): `shop::call`, the direct function calls (`modaddr::function` hands out stubs), `shop::look` and
+  `shop::put` become requests.
+- **Addresses as arguments**: the work thread's stack lies in the shared memory, and so do the structures the mod keeps for the game
+  (`shop::cells`). An address in there means the same to the game. Addresses of anything else (heap, constants) are found by the
+  stand-in test and reported as UNMARKED ADDRESS. It sees arguments only, not addresses inside structures.
+- **Time**: a hook call waits 3 ms at most, then the mod's tick goes on at the next call.
+- **Locks**: while the payload holds a lock of the game the helper stays. After 100 ms without an end it gives the locks back itself and
+  takes no more requests, so a crashed payload cannot freeze the game.
+
+## Still open
+1. Whether the PS5 lets the game map the payload's memory, and how fast an answer comes: `ingame/`, not run yet.
+2. Structures that hold addresses of other structures: to be read through one by one (`shoplook`, `phonegrid`, `shopmoney`).
+3. Callbacks and hooks that the game itself calls (names, HUD) stay off until the helper has a part for them.
 
 ## Order
 1. Measure the channel (test ready). 2. Helper and payload with only the tick, player and position. 3. The whole mod with all parts
