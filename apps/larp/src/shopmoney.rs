@@ -620,6 +620,7 @@ const BUCKET_COUNT: Addr = internal::BUCKET_COUNT;
 const BANK_FIGURE: Addr = internal::BANK_FIGURE;
 const BUCKETS: [u32; 2] = [0x545a_a73a, 0x3cc9_bcdc];
 /// Their first bytes in this build (our Ghidra listing).
+#[cfg(not(feature = "ps5"))]
 const PROLOGUES: [(Addr, &[u8]); 3] = [
     (BANK_FIGURE, &[0x48, 0x83, 0xec, 0x28, 0x48, 0x8b, 0x05, 0x1d, 0xa5, 0xfd, 0x09, 0x48]),
     (BUCKET_COUNT, &[0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0xa0, 0x00, 0x00, 0x00]),
@@ -1333,14 +1334,7 @@ pub(crate) unsafe fn raw_request(image: usize, inventory: u32, count: u32, charg
 pub(crate) unsafe fn request_end(image: usize, inventory: u32, id: u64) -> Option<(i32, u32)> {
     // SAFETY: the title's two lookups, which only read; on a script thread.
     unsafe {
-        let inventories = *(crate::modaddr::data(image + internal::INVENTORIES) as *const usize);
-        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_INVENTORY));
-        let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_REQUEST));
-        let inv = find_inventory(inventories, inventory);
-        if inv == 0 {
-            return None;
-        }
-        let record = find_request(*((inv + 0x10) as *const usize), id as u32);
+        let Ok(record) = crate::shop::request_record(image, inventory, id as u32) else { return crate::shop::NOT_KNOWN.map(|s| (s, 0)) };
         (record != 0).then(|| (*((record + 0xec) as *const i32), *((record + 0xc) as *const u32)))
     }
 }
@@ -1358,6 +1352,7 @@ pub(crate) unsafe fn request_end(image: usize, inventory: u32, id: u64) -> Optio
 const INVENTORIES: Addr = internal::INVENTORIES;
 const FIND_INVENTORY: Addr = internal::FIND_INVENTORY;
 const FIND_ITEM: Addr = internal::FIND_ITEM;
+#[cfg(not(feature = "ps5"))]
 const FIND_ITEM_PROLOGUE: [u8; 14] = [0x48, 0x83, 0x3a, 0x00, 0x74, 0x18, 0x48, 0x83, 0x7a, 0x08, 0x00, 0x49, 0x89, 0xd0];
 const COMMAND_LOCK: Addr = internal::COMMAND_LOCK;
 const LOCK: Addr = internal::LOCK;

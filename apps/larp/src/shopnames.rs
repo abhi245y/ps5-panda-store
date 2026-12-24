@@ -49,10 +49,12 @@ const LABEL_VTABLE: Addr = internal::LABEL_VTABLE;
 /// A text-block hint that names no block: every loaded block is searched.
 const NO_HINT: u64 = 0xffff_ffff_0000_0000;
 /// The PE time stamp of build 1794606036.
+#[cfg(not(feature = "ps5"))]
 const BUILD: u32 = 0x6af7_83d4;
 
 /// The first bytes of the functions called directly (not natives): this
 /// build's, checked before the first call.
+#[cfg(not(feature = "ps5"))]
 const PROLOGUES: [(Addr, &[u8]); 5] = [
     (LOCK, &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28]),
     (UNLOCK, &[0x48, 0x8b, 0x01, 0xff, 0x49, 0x10]),
@@ -118,6 +120,7 @@ fn read(at: usize, len: usize) -> Option<Vec<u8>> {
     (ok != 0 && got == len).then_some(to)
 }
 
+#[cfg(not(feature = "ps5"))]
 fn read_u32(at: usize) -> Option<u32> {
     read(at, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
@@ -262,6 +265,8 @@ pub(crate) unsafe fn text_of(image: usize, label: u32) -> Option<Vec<u8>> {
     if label == 0 || WRONG.load(Ordering::Relaxed) {
         return None;
     }
+    #[cfg(feature = "ps5")]
+    can_name(image).ok()?;
     type Lock = unsafe extern "C" fn(usize);
     type Make = unsafe extern "C" fn(*mut u64, u64, u32, *const u8, u8, i32, *const u8) -> u8;
     type GetText = unsafe extern "C" fn(usize, u8) -> usize;

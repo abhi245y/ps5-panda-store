@@ -897,12 +897,7 @@ fn work(original: usize) {
                     // The request's own record, through the title's two
                     // lookups (inventory by id, request by id): its state
                     // at +0xec and the bytes around it.
-                    let inventories = *(crate::modaddr::data(image + internal::INVENTORIES) as *const usize);
-                    let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_INVENTORY));
-                    let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_REQUEST));
-                    let inv = find_inventory(inventories, id);
-                    if inv != 0 {
-                        let record = find_request(*((inv + 0x10) as *const usize), sent as u32);
+                    if let Ok(record) = request_record(image, id, sent as u32) {
                         if record != 0 {
                             let bytes = std::slice::from_raw_parts(record as *const u8, 0x140);
                             let hex: String = bytes.chunks(8).map(|c| c.iter().map(|b| format!("{b:02x}")).collect::<String>() + " ").collect();
@@ -1090,14 +1085,7 @@ fn watch_request() {
     // SAFETY: the title's two lookups (inventory by id, request by id), on
     // a script thread; both only read; the record is read while it is there.
     unsafe {
-        let inventories = *(crate::modaddr::data(image + internal::INVENTORIES) as *const usize);
-        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_INVENTORY));
-        let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_REQUEST));
-        let inv = find_inventory(inventories, id);
-        if inv == 0 {
-            return;
-        }
-        let record = find_request(*((inv + 0x10) as *const usize), sent as u32);
+        let Ok(record) = request_record(image, id, sent as u32) else { return };
         if record == 0 {
             STATE.store(-2, Ordering::Relaxed);
             tracing::info!("shop test: request {sent:#x} record gone");
@@ -1356,6 +1344,85 @@ struct Buy {
 static BUY: std::sync::Mutex<Option<Buy>> = std::sync::Mutex::new(None);
 static BUY_NEXT_MS: AtomicU64 = AtomicU64::new(0);
 
+/// What to say of a request that cannot be looked up. "Gone" means ended to
+/// the callers; on the PS5 it is "not ended yet", so their time limits and the
+/// money itself decide.
+pub(crate) const NOT_KNOWN: Option<i32> = if cfg!(feature = "ps5") { Some(0) } else { None };
+
+/// The record of request `id` of `inventory`: 0 when it is gone, Err when the
+/// inventory is not there.
+///
+/// # Safety
+/// As `call`.
+#[cfg(not(feature = "ps5"))]
+pub(crate) unsafe fn request_record(image: usize, inventory: u32, id: u32) -> Result<usize, ()> {
+    // SAFETY: the title's two lookups, which only read; on a script thread.
+    unsafe {
+        let inventories = *(crate::modaddr::data(image + internal::INVENTORIES) as *const usize);
+        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_INVENTORY));
+        let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_REQUEST));
+        let inv = find_inventory(inventories, inventory);
+        if inv == 0 { Err(()) } else { Ok(find_request(*((inv + 0x10) as *const usize), id)) }
+    }
+}
+
+/// As above. The PS5's compiler has put the request lookup into its callers:
+/// this is what _INVENTORY_GET_ALL_KIT_INFO does (0x6BE3EE0).
+///
+/// # Safety
+/// As `call`.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn request_record(image: usize, inventory: u32, id: u32) -> Result<usize, ()> {
+    use crate::shophud::read;
+    let word = |at: usize| read(at, 8).map(|b| u64::from_le_bytes(b[..8].try_into().unwrap_or_default()) as usize);
+    if !crate::modaddr::present(&[internal::INVENTORIES, internal::FIND_INVENTORY, internal::LOCK, internal::UNLOCK]) {
+        return Err(());
+    }
+    let inventories = word(image + internal::INVENTORIES).filter(|&p| p != 0).ok_or(())?;
+    // SAFETY: the title's own lookup and lock, on a script thread; the lock is
+    // the ring's own and is given back below.
+    let (ring, unlock) = unsafe {
+        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_INVENTORY));
+        let lock: extern "C" fn(usize) = std::mem::transmute(crate::modaddr::function(image + internal::LOCK));
+        let unlock: extern "C" fn(usize) = std::mem::transmute(crate::modaddr::function(image + internal::UNLOCK));
+        let inv = find_inventory(inventories, inventory);
+        let ring = if inv == 0 { 0 } else { word(inv + 0x10).unwrap_or(0) };
+        if ring == 0 {
+            return Err(());
+        }
+        lock(ring + 0x20);
+        (ring, unlock)
+    };
+    let found = (|| {
+        let head = read(ring, 0x18)?;
+        let cell = |o: usize| u32::from_le_bytes([head[o], head[o + 1], head[o + 2], head[o + 3]]);
+        let records = u64::from_le_bytes(head[0x10..0x18].try_into().ok()?) as usize;
+        for slot in ring_slots(cell(0), cell(8), cell(4))? {
+            let record = word(records + slot as usize * 8)?;
+            if record != 0 && read(record + 8, 4)?[..] == id.to_le_bytes() {
+                return Some(record);
+            }
+        }
+        Some(0)
+    })();
+    unlock(ring + 0x20);
+    found.ok_or(())
+}
+
+/// The slots of a ring of `size` with `count` in use from `start`, or none if
+/// these numbers cannot be a ring's.
+#[cfg(any(feature = "ps5", test))]
+fn ring_slots(size: u32, start: u32, count: u32) -> Option<impl Iterator<Item = u32>> {
+    (size <= 0x1_0000 && count <= size && (start < size || count == 0)).then(|| (0..count).map(move |i| (start + i) % size))
+}
+
+#[test]
+fn a_ring_of_requests_goes_round_and_refuses_nonsense() {
+    assert_eq!(ring_slots(4, 3, 3).unwrap().collect::<Vec<_>>(), [3, 0, 1]);
+    assert_eq!(ring_slots(0, 0, 0).unwrap().count(), 0);
+    assert!(ring_slots(4, 4, 1).is_none() && ring_slots(4, 0, 5).is_none() && ring_slots(u32::MAX, 0, 1).is_none());
+}
+
 /// The state of request `sent` of `inventory`: None when its record is gone.
 ///
 /// # Safety
@@ -1363,14 +1430,7 @@ static BUY_NEXT_MS: AtomicU64 = AtomicU64::new(0);
 unsafe fn request_state(image: usize, inventory: u32, sent: u64) -> Option<i32> {
     // SAFETY: the title's two lookups, which only read; on a script thread.
     unsafe {
-        let inventories = *(crate::modaddr::data(image + internal::INVENTORIES) as *const usize);
-        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_INVENTORY));
-        let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_REQUEST));
-        let inv = find_inventory(inventories, inventory);
-        if inv == 0 {
-            return None;
-        }
-        let record = find_request(*((inv + 0x10) as *const usize), sent as u32);
+        let Ok(record) = request_record(image, inventory, sent as u32) else { return NOT_KNOWN };
         if record != 0 && matches!(*((record + 0xec) as *const i32), 5 | 6) {
             let key = (record, *((record + 0xec) as *const i32));
             let mut seen = RECORDS_SEEN.lock().unwrap();

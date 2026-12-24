@@ -30,7 +30,7 @@ sources = {p.name: p.read_text(encoding="utf-8") for p in sorted((ROOT / "apps/l
 
 def rows(name):
     with (PS5 / "data" / name).open(encoding="utf-8") as f:
-        return [r for r in csv.DictReader(f, delimiter="\t") if not r["ps5_rva"]]
+        return [r for r in csv.DictReader(f, delimiter="\t") if not r["ps5_rva"] and not r.get("evidence", "").startswith("NOT NEEDED")]
 
 def clue(name):
     m = re.search(r'\w+\(\s*"%s".*?(?=\n    \w+\(|\n    //|\n\];)' % re.escape(name), table, re.S)
