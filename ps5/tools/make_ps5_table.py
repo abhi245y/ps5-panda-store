@@ -22,9 +22,11 @@ def main():
     text = text[text.index("pub static ENTRIES"):]
     natives = re.findall(r'\bnative\(\s*"([^"]+)",\s*(0x[0-9a-fA-F_]+),\s*"([^"]+)",\s*(0x[0-9a-fA-F_]+)', text)
     internals = re.findall(r'\b(' + "|".join(KINDS) + r')\(\s*"([^"]+)",\s*(0x[0-9a-fA-F_]+)(?:,\s*"([^"]+)")?', text)
+    internals += [("entry", name, legacy, group) for name, legacy, group in
+                  re.findall(r'\bEntry \{ name: "([^"]+)", legacy: (0x[0-9a-fA-F_]+), group: "([^"]+)"', TABLE.read_text(encoding="utf-8"))]
     # A row the patterns miss would silently vanish from the port.
     assert len(natives) == len(re.findall(r"\bnative\(", text))
-    assert len(internals) == len(re.findall(r'\b(?:' + "|".join(KINDS) + r')\(\s*"', text))
+    assert len([i for i in internals if i[0] != "entry"]) == len(re.findall(r'\b(?:' + "|".join(KINDS) + r')\(\s*"', text))
 
     with DB.open(encoding="utf-8") as f:
         db = {int(r["hash"], 16): r for r in csv.DictReader(f, delimiter="\t")}

@@ -403,7 +403,7 @@ fn in_pool(image: usize, h: u32) -> Option<bool> {
     let pool = u64_at(&read(image + BLIP_POOL, 8)?, 0) as usize;
     let head = read(pool, 0x38)?;
     let (base, stride, capacity) = (u64_at(&head, 0) as usize, u32_at(&head, 8) as usize, u32_at(&head, 0xc) as usize);
-    let (flags, mask) = (u64_at(&head, 0x28) as usize, u32_at(&head, 0x30));
+    let (flags, mask) = (u64_at(&head, crate::modaddr::POOL_FLAGS) as usize, u32_at(&head, crate::modaddr::POOL_MASK));
     if !(0x150..=0x1000).contains(&stride) || capacity == 0 || capacity > 20_000 || mask == 0 {
         return None;
     }
@@ -432,7 +432,7 @@ pub(crate) unsafe fn already_marked(image: usize, [a, b]: [u64; 2]) -> bool {
 fn pool_usage(image: usize) -> Option<(usize, usize)> {
     let pool = u64_at(&read(image + BLIP_POOL, 8)?, 0) as usize;
     let head = read(pool, 0x38)?;
-    let (capacity, flags, mask) = (u32_at(&head, 0xc) as usize, u64_at(&head, 0x28) as usize, u32_at(&head, 0x30));
+    let (capacity, flags, mask) = (u32_at(&head, 0xc) as usize, u64_at(&head, crate::modaddr::POOL_FLAGS) as usize, u32_at(&head, crate::modaddr::POOL_MASK));
     if capacity == 0 || capacity > 20_000 || mask == 0 {
         return None;
     }

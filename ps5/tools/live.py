@@ -76,3 +76,15 @@ if db:
             found = bool(row) and struct.unpack_from("<I", row)[0] == key
             print(f"    {name}: {'row ' + str(lo) + ': ' + row.hex(' ', 8) if found else 'not in it'}")
             if found and size == 0x40: r = q(table + lo * size + 0x20); print(f"      record {r:#x}: {(read(r, 0x40) or b'').hex(' ', 8)}")
+# the pools: flags at +0x20, mask at +0x28. Which entity type is which shows in the sizes and counts.
+owners = {"blips": 0xe769488, "interiors": 0xc57ece8, **{f"type {i}": 0xe799500 + 8 * i for i in (1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 13, 14)}}
+for name, at in owners.items():
+    b = read(q(BASE + at), 0x30)
+    if not b: print(f"pool {name}: none"); continue
+    storage, stride, room = struct.unpack_from("<QII", b); flags, mask = struct.unpack_from("<QI", b, 0x20)
+    f = read(flags, 4 * min(room, 2048)) or b""
+    live = [i for i in range(len(f) // 4) if struct.unpack_from("<I", f, 4 * i)[0] & mask == mask]
+    print(f"pool {name}: {room} of {stride:#x} at {storage:#x}, mask {mask:#x}, +0x10 {struct.unpack_from('<i', b, 0x10)[0]}, live {len(live)}" + (" of the first 2048" if room > 2048 else ""))
+    if name == "blips":
+        for i in live[:3]: print(f"  blip {i}: handle {d(storage + i * stride + 0x140) or 0:#x} (slot {i} << 8 with its generation {struct.unpack_from('<I', f, 4 * i)[0] >> 24:#x})")
+    elif live: print("  first live record's vtable:", hex((q(storage + live[0] * stride) or BASE) - BASE))

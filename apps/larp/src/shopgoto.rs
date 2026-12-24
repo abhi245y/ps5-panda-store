@@ -838,8 +838,8 @@ unsafe fn blips(s: &mut State, now: u64) {
     let stride = u32_at(&head, 8) as usize;
     let capacity = u32_at(&head, 0xc) as usize;
     let count = u32_at(&head, 0x10);
-    let flags = u64_at(&head, 0x28) as usize;
-    let mask = u32_at(&head, 0x30);
+    let flags = u64_at(&head, crate::modaddr::POOL_FLAGS) as usize;
+    let mask = u32_at(&head, crate::modaddr::POOL_MASK);
     tracing::info!("shop blips: {:.0} s: pool {pool:#x}: base {base:#x} stride {stride:#x} capacity {capacity} count {count} flags {flags:#x} mask {mask:#x}", now as f64 / 1000.0);
     if stride < 0x150 || stride > 0x1000 || capacity == 0 || capacity > 20_000 || mask == 0 {
         tracing::warn!("shop blips: the pool does not look like the one read from the code; nothing read");

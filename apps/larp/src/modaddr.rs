@@ -16,6 +16,12 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+/// Where a pool's head holds the pointer to its flags, and their mask of a
+/// live entry. The PS5's head lacks 8 bytes the PC's has before them: read so
+/// by the natives of blips and interiors, and everywhere else a pool is used.
+pub(crate) const POOL_FLAGS: usize = if cfg!(feature = "ps5") { 0x20 } else { 0x28 };
+pub(crate) const POOL_MASK: usize = if cfg!(feature = "ps5") { 0x28 } else { 0x30 };
+
 #[path = "modnames.rs"]
 mod names;
 pub use names::{internal, vise};
@@ -181,12 +187,19 @@ pub fn data(at: usize) -> usize {
 /// cannot be read from inside. What is missing is refused where it is used.
 #[cfg(feature = "ps5")]
 pub fn init_ps5() -> Result<(), String> {
-    let rows = concat!(include_str!("../../../ps5/data/ps5-natives.tsv"), include_str!("../../../ps5/data/ps5-internals.tsv"));
+    // Natives: group, name, hash, address. Internals: group, kind, name, address.
+    let mut rows = HashMap::new();
+    for (table, name) in [(include_str!("../../../ps5/data/ps5-natives.tsv"), 1), (include_str!("../../../ps5/data/ps5-internals.tsv"), 2)] {
+        for line in table.lines().skip(1) {
+            let mut c = line.split('\t').skip(name);
+            if let (Some(name), Some(at)) = (c.next(), c.nth(2 - name)) {
+                rows.insert(name, at.trim());
+            }
+        }
+    }
     let mut map = HashMap::new();
     for (i, e) in modsig::table::ENTRIES.iter().enumerate() {
-        let row = rows.lines().map(|l| l.split('\t').collect::<Vec<_>>()).find(|r| r.len() > 3 && r[..2].contains(&e.name) || r.len() > 3 && r[2] == e.name);
-        // Natives: group, name, hash, address. Internals: group, kind, name, address.
-        let Some(text) = row.map(|r| r[3].trim().to_owned()).filter(|t| !t.is_empty()) else { continue };
+        let Some(text) = rows.get(e.name).filter(|t| !t.is_empty()) else { continue };
         let rva = usize::from_str_radix(text.trim_start_matches("0x"), 16).map_err(|_| format!("{}: bad address {text}", e.name))?;
         map.insert(e.legacy as usize, (i, rva));
     }

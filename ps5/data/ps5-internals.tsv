@@ -22,7 +22,7 @@ lot	lot	SHADER_COMPONENT
 lot	lot	STATES		
 lot	lot	VEHICLE_EXTENSION		
 lot	lot	VEHICLE_OF_HANDLE		
-map	global	BLIP_POOL		
+map	global	BLIP_POOL		WAITS for the live check: 0xE769488. REMOVE_BLIP, SET_BLIP_COORDS and 240 other places check a handle on it. Flags at +0x20 and mask at +0x28 (modaddr::POOL_*), a record's own handle at +0x140 as on the PC
 money	func	BANK_FIGURE		The mod only checks its first bytes, never calls it. PS5's own: 0x3BA9430. The byte check in shown_bank() needs a PS5 version
 money	func	BUCKET_COUNT		WAITS for ENTITY_OF: 0x1ADDB30 (entity, item, bucket), called with currency_cash and both of the PC's bank buckets in 0x3BA93F0 and 0x1ADDA40
 money	global	COMMAND_LOCK	0xE6B6F10	argument of LOCK in 359 natives, PLAYER_PED_ID among them
@@ -72,9 +72,9 @@ probe	global	SAVE_SLOT_POINTER1
 probe	global	SAVE_STATE		
 rooms	func	ENTITY_HANDLE		
 rooms	global	GLOBAL_TYPES		
-rooms	global	INTERIOR_POOL		
-rooms	global	OBJECT_POOL		
-rooms	global	PED_POOL		
+rooms	global	INTERIOR_POOL		WAITS for the live check: 0xC57ECE8. All 8 interior natives check a handle on it; same head as BLIP_POOL
+rooms	global	OBJECT_POOL		WAITS for the live check: see PED_POOL
+rooms	global	PED_POOL		WAITS for the live check: one of the pools by handle type in the table 0xE799500, filled at 0x3E9F500 from 0xC31D4D0 (1), 0xD827180 (2), 0xDCECE80 (3), 0xDCEBCB0 (4), 0xC57ECE0 (5)
 rooms	global	SCRIPT_ENTITIES		
 rooms	func	TASK_PIN		
 rooms	func	TASK_UNPIN		
@@ -82,7 +82,7 @@ rooms	vtable	THREAD_VTABLE_BASE
 rooms	vtable	THREAD_VTABLE_POOLED		
 rooms	vtable	THREAD_VTABLE_STORY		
 rooms	global	VEG_MODIFIERS		
-rooms	global	VEHICLE_POOL_OWNER		
+rooms	global	VEHICLE_POOL_OWNER		WAITS for the live check: see PED_POOL
 shop	func	FIND_INVENTORY	0x1C681D0	(manager, id), 143 callers; its table walk was repeated live and gave the right inventories; returns 0 or the inventory, items at +0x10 as on the PC
 shop	func	FIND_REQUEST		NOT FOUND: no function whose result is read at +0xec and +0x14 as on the PC
 shop	global	INVENTORIES	0xDCDBCA8	first argument of FIND_INVENTORY in two inventory natives; live 2026-12-24: 70 inventories, each holds its own id (tools/live.py)
@@ -93,3 +93,5 @@ tools	global	GARAGE_COUNT
 tools	global	GARAGE_LIST		
 tools	global	GARAGE_SAFEHOUSES		
 tools	global	GARAGE_STORED		
+wardrobe_visual	global	LOOK_COLLECTIONS		
+phone_shared	phone	PHONE_SCRIPT_EVENTS		
