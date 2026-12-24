@@ -19,6 +19,8 @@ pub const READ: u32 = 4; // `size` bytes at `at` into `data`
 pub const WRITE: u32 = 5; // and back
 pub const HOLD: u32 = 6; // args[0] into the cell at `at`; until BACK the helper owes it args[1]
 pub const BACK: u32 = 7;
+pub const STAY: u32 = 9; // the hook call does not end before LEAVE: all in between is one moment of one script
+pub const LEAVE: u32 = 10;
 pub const CHANGE: u32 = 8; // `size` / 24 times (at, was, becomes) in `data`: all or none
 
 pub const DATA: usize = 0x4000;

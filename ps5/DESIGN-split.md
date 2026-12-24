@@ -30,6 +30,10 @@ lets the game go on.
 - **What the payload owes the game**: a lock it took, or a cell it changed for a moment (`shop::with_cell`, the script frame). Until that is
   settled the helper stays in the hook call. If the payload ends, panics or is silent for 100 ms, the helper gives everything back
   itself and takes no more requests.
+- **One moment**: a slow tick goes on at the next hook call, maybe in another script. What must happen in one script at one time runs in
+  `shop::in_one_go` (the script frame of `with_program`): the hook call does not end before it.
+- **Shutdown** (to be written with the payload): the supervisor takes the hook out and leaves the process. It must not wait for a mutex of
+  the mod, because a stopped work thread may hold it for good, and it must not unmap the shared memory, where that thread's stack is.
 - **Money**: changes that belong together are one request (`shop::put_all`): all of them or none.
 - **No panic passes through a stub**: on a refusal the work thread stops for good, the rest of the payload lives on and takes the hook out.
 

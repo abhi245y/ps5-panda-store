@@ -121,6 +121,11 @@ fn a_dead_payload_does_not_keep_a_lock() {
     assert!(longest < Duration::from_millis(150) && after < Duration::from_millis(2));
 }
 
+/// The channel's count of hook calls, in [`a_panic_leaves_nothing_behind`].
+fn at_hits() -> usize {
+    SHARED + 4 * 0x100_0000 + std::mem::offset_of!(Channel, hits)
+}
+
 /// It panics in the middle of a tick, with a lock and a changed cell: both are put right.
 fn a_panic_leaves_nothing_behind() {
     static CELL: [AtomicU64; 3] = [const { AtomicU64::new(5) }; 3];
@@ -134,6 +139,17 @@ fn a_panic_leaves_nothing_behind() {
             assert!(!outside::change(&[(cell(1), 5, 6), (cell(2), 4, 9)]) && !outside::change(&[(cell(1), 5, 6), (0x10, 5, 9)]));
             assert!(outside::change(&[(cell(1), 5, 2), (cell(2), 5, 8)]));
             call_there(lock);
+            let hits = || {
+                let mut n = [0u8; 8];
+                assert!(outside::read(at_hits(), &mut n));
+                u64::from_le_bytes(n)
+            };
+            let one = outside::in_one_go(|| {
+                let before = hits();
+                std::thread::sleep(Duration::from_millis(30));
+                hits() == before
+            });
+            assert!(one, "it went on in another call");
             outside::hold(cell(0), 77, 5);
             outside::kept(1)[0] = 1;
             panic!("the test's own");
@@ -246,9 +262,17 @@ fn the_mod_runs_beside_the_game() {
                 calls.push(one.elapsed().as_nanos() as u64 / 1000);
                 std::thread::sleep(Duration::from_millis(4));
             }
-            // SAFETY: ours.
+            // SAFETY: ours. The tick under way is still served, as by the hook in the game.
             let late = unsafe {
                 (*c).stop.store(1, Release);
+                for _ in 0..1000 {
+                    if (*c).turn.load(Acquire) == IDLE || (*c).dead.load(Relaxed) != 0 {
+                        break;
+                    }
+                    helper::tick(c);
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                assert!((*c).turn.load(Acquire) == IDLE && (*c).dead.load(Relaxed) == 0, "the last tick did not end");
                 (*c).late.load(Relaxed)
             };
             calls.sort_unstable();

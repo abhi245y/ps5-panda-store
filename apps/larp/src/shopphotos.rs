@@ -325,6 +325,13 @@ fn import_program(prog: usize, name: u32) -> Option<usize> {
 /// # Safety
 /// On a script thread of the title, inside a native call.
 unsafe fn with_program<R>(image: usize, prog: usize, f: impl FnOnce() -> R) -> Option<R> {
+    // SAFETY: by contract.
+    crate::shop::in_one_go(|| unsafe { with_program_here(image, prog, f) })
+}
+
+/// # Safety
+/// As [`with_program`], which keeps all of it in one call.
+unsafe fn with_program_here<R>(image: usize, prog: usize, f: impl FnOnce() -> R) -> Option<R> {
     let t = script_thread(image)?;
     let h = read(t, 0x98)?;
     let (base, cur, end) = (u64_at(&h, 0x40) as usize, u64_at(&h, 0x48) as usize, u64_at(&h, 0x58) as usize);
@@ -341,7 +348,9 @@ unsafe fn with_program<R>(image: usize, prog: usize, f: impl FnOnce() -> R) -> O
     // in bounds above), unused while this thread is inside a native call;
     // the current frame pointer is put back before returning.
     unsafe {
-        crate::shop::put::<[usize; 7]>(frame, [code, prog, stack, locals, locals, 0, 0]);
+        if !crate::shop::put::<[usize; 7]>(frame, [code, prog, stack, locals, locals, 0, 0]) {
+            return None;
+        }
         Some(crate::shop::with_cell(t + 0x48, frame, cur, f))
     }
 }

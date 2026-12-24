@@ -641,21 +641,33 @@ pub(crate) unsafe fn look<T: Copy>(at: usize) -> T {
     }
 }
 
-/// Writes the number at `at` in the game's memory.
+/// Writes the number at `at` in the game's memory. False if the game, in another process,
+/// has nothing there to write to.
 ///
 /// # Safety
 /// As [`look`], and writable.
-pub(crate) unsafe fn put<T: Copy>(at: usize, v: T) {
+pub(crate) unsafe fn put<T: Copy>(at: usize, v: T) -> bool {
     #[cfg(feature = "split")]
     // SAFETY: the bytes of `v`.
     if !crate::ps5::outside::write(at, unsafe { std::slice::from_raw_parts((&raw const v).cast(), size_of::<T>()) }) {
         tracing::error!("shop: could not write at {at:#x}");
+        return false;
     }
     #[cfg(not(feature = "split"))]
     // SAFETY: by contract.
     unsafe {
         (at as *mut T).write_volatile(v);
     }
+    true
+}
+
+/// Runs `f` within one single call of the title's script thread. In the title's own
+/// process that is always so.
+pub(crate) fn in_one_go<R>(f: impl FnOnce() -> R) -> R {
+    #[cfg(feature = "split")]
+    return crate::ps5::outside::in_one_go(f);
+    #[cfg(not(feature = "split"))]
+    f()
 }
 
 /// `n` of them at `at` (none if they cannot be read).
@@ -3572,8 +3584,16 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
         tracing::info!("shop lend: donor entries car {:x?} house {:x?}", car, house);
         // The longer table first (the old count still finds what it found),
         // then its length.
-        crate::shop::put::<usize>(base + 0x30, ours.as_ptr() as usize);
-        crate::shop::put::<[u16; 2]>(base + 0x38, [n, n]);
+        let at = ours.as_ptr() as usize;
+        #[cfg(not(feature = "split"))]
+        let there = put::<usize>(base + 0x30, at) && put::<[u16; 2]>(base + 0x38, [n, n]);
+        // Both in one request: the payload may end between two.
+        #[cfg(feature = "split")]
+        let there = put::<[u32; 3]>(base + 0x30, [at as u32, (at >> 32) as u32, u32::from(n) << 16 | u32::from(n)]);
+        if !there {
+            crate::shopmoney::not_lent();
+            return false;
+        }
         COSTS_AT.store(ours.as_ptr() as usize, Ordering::Relaxed);
         COSTS_LEN.store(all.len(), Ordering::Relaxed);
         tracing::info!("shop lend: {added} items the title does not sell have a cost entry now (table of {count} -> {n}, in memory only)");
