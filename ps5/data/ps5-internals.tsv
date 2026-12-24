@@ -1,6 +1,6 @@
 group	kind	name	ps5_rva	evidence
 goto	global	DOOR_TABLE	0xB053E48	the door natives' lookup 0x1FBD310 reads it as the mod does. Read in the game 2026-12-24: 128 groups, 1250 records, each with its own id at +0x10; handle +0x2c. Flags +0x34, ratios +0xea and +0xee, mode +0x100 from 0x1FC2CA0 only
-hud	global	HANDLE_POOL		
+hud	global	HANDLE_POOL	0xE758108	_SET_PLAYER_ACTION_PROMPT_LABEL (0x6CA17B0) finds the prompt's object through it with the same steps as the mod: id+1 below 2 is none, id>>8 the slot, flags +0x20, mask +0x28, object at base+0x18+slot*size. Copy of 2026-12-25
 hud	global	HUD_LOG		
 hud	global	HUD_TABLE		
 look	look	LOOK_ATTACH_PED		
@@ -55,9 +55,9 @@ phone	vtable	FOCUS_GAINED
 phone	vtable	FOCUS_LOST		
 phone	func	SCRIPT_NEW		
 phone	func	WIDGET_SEND		
-photos	func	SCRIPT_OWNER		
-piece_boxes	func	BOX_ASK		
-piece_boxes	func	BOX_OF		
+photos	func	SCRIPT_OWNER		Lead: CREATE_CAMERA 0x6B1BC70 builds its request in 0x6E4E4F0, then makes the camera in 0x28D1370; no function (out id) seen there yet. Only a check before a photo camera
+piece_boxes	func	BOX_ASK		Built into its callers on the PS5 (0x4F5D3CF, 0x606D6D6, 0x6075AF9): box = BOX_OF(number); if box and its +0x14 is 0, set +0x14 to 1 and call 0x2E18680(queue, box). The queue: the pointer in the global read at 0x4F5D3ED, its +0x448, then +0xf0. To be written in host.rs as a function of ours
+piece_boxes	func	BOX_OF	0x365190	(number) gives the box; about 20 callers hand it the object's +0x9c and then test the box's +0x14, as on the PC. Copy of 2026-12-25
 probe	func	KIND_CHECK		
 probe	global	PROMPT_TYPES		
 probe	global	SAVE_RING		
@@ -81,7 +81,7 @@ rooms	func	TASK_UNPIN		WAITS for a test in the game, with TASK_PIN: 0x32AC250 (h
 rooms	vtable	THREAD_VTABLE_BASE	0xA3B0C00	Only for a log line. The one vtable that all 25 script machines had in three runs, 2026-12-25
 rooms	vtable	THREAD_VTABLE_POOLED		
 rooms	vtable	THREAD_VTABLE_STORY		
-rooms	global	VEG_MODIFIERS		
+rooms	global	VEG_MODIFIERS	0xD747108	Two u16, used and size (+2), that 0x30A09C0, called by ADD_VEG_MODIFIER_SPHERE (0x6B81DA0), compares before it adds a sphere; the PC's code compares the same two. Copy of 2026-12-25
 rooms	global	VEHICLE_POOL_OWNER	0xD827180	second entry of the table by type at 0xE799500, filled at 0x3E9F500. Read in the game 2026-12-24: 700 of 0x100, 480 live, type byte 2 at +0x30
 shop	func	FIND_INVENTORY	0x1C681D0	(manager, id), 143 callers; its table walk was repeated live and gave the right inventories; returns 0 or the inventory, items at +0x10 as on the PC
 shop	func	FIND_REQUEST		NOT NEEDED: no function of its own on the PS5. The lookup is inside its callers; shop.rs request_record does as 0x6BE3EE0 (_INVENTORY_GET_ALL_KIT_INFO): ring at inventory +0x10, id at record +8, code +0xc, state +0xec (5 and 6 = ended)

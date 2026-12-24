@@ -3,7 +3,7 @@
 Made by `tools/missing.py`; do not edit. An address goes into `data/ps5-internals.tsv` (or `ps5-natives.tsv`) only
 with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr: missing NAME` in its log and goes on.
 
-74 open. Search order: 1 first.
+71 open. Search order: 1 first.
 
 ## 1. shop: Buying: the player's inventory, prices, the check for free room (2)
 
@@ -21,7 +21,7 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 | TEXT_MAKE | func | Lead: _CREATE_LOCALIZED_TEXT 0x8BC6C90 region calls 0x8BC7260 (out, two u32, 0, list): makes a formatted text, not the plain label string. Blips name a label as {u64 0, u32 hash} (0x21FEBF0) | shopnames.rs |
 | TEXT_RELEASE | func | Lead: 0x21F4C60 (holder) releases the pointer a blip text holder has, through 0x3A4CA0 | shopnames.rs |
 
-## 3. rooms: Rooms, staff, guards, pets, rides: finding and holding people, objects and vehicles (5)
+## 3. rooms: Rooms, staff, guards, pets, rides: finding and holding people, objects and vehicles (4)
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
@@ -29,13 +29,11 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 | TASK_UNPIN | func | WAITS for a test in the game, with TASK_PIN: 0x32AC250 (holder), 246 callers: nothing if the first u32 is 0, else drops that id from the same table through 0x11AFE90 and clears it. 0xA4E110 does the same, 64 callers | shopair.rs, shopbribes.rs, shopcruise.rs, shopcruisecrew.rs and 15 more |
 | THREAD_VTABLE_POOLED | vtable | 2 PC patterns | shoprooms.rs |
 | THREAD_VTABLE_STORY | vtable | 1 PC patterns | shoprooms.rs |
-| VEG_MODIFIERS | global | 2 PC patterns | shopgrass.rs |
 
-## 4. hud: Hints and notices on screen (3)
+## 4. hud: Hints and notices on screen (2)
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
-| HANDLE_POOL | global | 1 PC patterns | shophud.rs, shoprooms.rs |
 | HUD_LOG | global | 1 PC patterns | shophud.rs |
 | HUD_TABLE | global | 1 PC patterns | shophudprobe.rs |
 
@@ -61,7 +59,7 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
-| SCRIPT_OWNER | func | 1 PC patterns | shopcruisecar.rs, shopphotos.rs, shoprooms.rs |
+| SCRIPT_OWNER | func | Lead: CREATE_CAMERA 0x6B1BC70 builds its request in 0x6E4E4F0, then makes the camera in 0x28D1370; no function (out id) seen there yet. Only a check before a photo camera | shopcruisecar.rs, shopphotos.rs, shoprooms.rs |
 
 ## 6. look: Changing clothes at home (10)
 
@@ -92,12 +90,11 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 | VEHICLE_EXTENSION | lot | PC address only | shopgallery_cars.rs, shoplotcopy.rs |
 | VEHICLE_OF_HANDLE | lot | PC address only | shopgallery_cars.rs, shoplotcopy.rs, shoplottest.rs |
 
-## 6. piece_boxes: Size of furniture pieces (2)
+## 6. piece_boxes: Size of furniture pieces (1)
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
-| BOX_ASK | func | 2 PC patterns | shoppiecebox.rs |
-| BOX_OF | func | 2 PC patterns | shoppiecebox.rs |
+| BOX_ASK | func | Built into its callers on the PS5 (0x4F5D3CF, 0x606D6D6, 0x6075AF9): box = BOX_OF(number); if box and its +0x14 is 0, set +0x14 to 1 and call 0x2E18680(queue, box). The queue: the pointer in the global read at 0x4F5D3ED, its +0x448, then +0xf0. To be written in host.rs as a function of ours | shoppiecebox.rs |
 
 ## 6. wardrobe_visual: Changing clothes at home (1)
 
