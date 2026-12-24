@@ -3,7 +3,7 @@
 Made by `tools/missing.py`; do not edit. An address goes into `data/ps5-internals.tsv` (or `ps5-natives.tsv`) only
 with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr: missing NAME` in its log and goes on.
 
-67 open. Search order: 1 first.
+63 open. Search order: 1 first.
 
 ## 1. shop: Buying: the player's inventory, prices, the check for free room (2)
 
@@ -11,15 +11,6 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 |---|---|---|---|
 | ROOM_CHECK | func | WAITS for a hook test: 0x56BA040 (op, result, ..). Holds the refusal code 0x18f226cb, starts with the PC's test of bit 0x40 at arg2+0x58, reads the count at op+0x20 and the item at op+0x38 as our hook does. The only other function with the code, 0x20CF530, calls it | shop.rs, shopmoney.rs |
 | UNLOCK_GATE | func | NOT FOUND: the unlock list is 0xDCECD00 (UNLOCK natives). 0x24A9240 and 0x56C02C0 use it in the add path but do not take (key, mask*, result); it may be built into its caller | shop.rs |
-
-## 2. names: Item names in the game's own words (4)
-
-| Place | Kind | So far, or the way on PC | Used in |
-|---|---|---|---|
-| LABEL_VTABLE | vtable | 2 PC patterns | shopnames.rs |
-| TEXT_GET | func | 1 PC patterns | shopnames.rs |
-| TEXT_MAKE | func | Lead: _CREATE_LOCALIZED_TEXT 0x8BC6C90 region calls 0x8BC7260 (out, two u32, 0, list): makes a formatted text, not the plain label string. Blips name a label as {u64 0, u32 hash} (0x21FEBF0) | shopnames.rs |
-| TEXT_RELEASE | func | Lead: 0x21F4C60 (holder) releases the pointer a blip text holder has, through 0x3A4CA0 | shopnames.rs |
 
 ## 3. rooms: Rooms, staff, guards, pets, rides: finding and holding people, objects and vehicles (4)
 

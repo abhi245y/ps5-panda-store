@@ -46,6 +46,8 @@ const MAKE: Addr = internal::TEXT_MAKE;
 const GET_TEXT: Addr = internal::TEXT_GET;
 const RELEASE: Addr = internal::TEXT_RELEASE;
 const LABEL_VTABLE: Addr = internal::LABEL_VTABLE;
+/// The longest text taken, with its closing 0.
+const TEXT: usize = 192;
 /// A text-block hint that names no block: every loaded block is searched.
 const NO_HINT: u64 = 0xffff_ffff_0000_0000;
 /// The PE time stamp of build 1794606036.
@@ -251,7 +253,11 @@ pub(crate) unsafe fn text_of(image: usize, label: u32) -> Option<Vec<u8>> {
     can_name(image).ok()?;
     type Lock = unsafe extern "C" fn(usize);
     type Make = unsafe extern "C" fn(*mut u64, u64, u32, *const u8, u8, i32, *const u8) -> u8;
+    #[cfg(not(feature = "ps5"))]
     type GetText = unsafe extern "C" fn(usize, u8) -> usize;
+    /// The PS5's copies the text (string, to, room, 0) and writes "" when there is none.
+    #[cfg(feature = "ps5")]
+    type GetText = unsafe extern "C" fn(usize, *mut u8, i32, u8);
     type Release = unsafe extern "C" fn(usize);
     // SAFETY: functions of this build with these shapes (build_check).
     let (lock, unlock, make, get_text, release) = unsafe {
@@ -263,16 +269,18 @@ pub(crate) unsafe fn text_of(image: usize, label: u32) -> Option<Vec<u8>> {
             std::mem::transmute::<usize, Release>(crate::modaddr::function(image + RELEASE)),
         )
     };
+    /// The holder's cell with the string: a counted pointer is just that pointer on the PS5.
+    const STRING: usize = if cfg!(feature = "ps5") { 0 } else { 1 };
     let mut holder = [0u64; 2];
     // SAFETY: what native 0x37589b0 does on a script thread: the command
-    // lock, the pooled label string made into holder+8 (only that cell is
+    // lock, the pooled label string made into holder+8 (on the PS5 holder+0; only that cell is
     // read and written), the lock given back.
     unsafe {
         lock(image + COMMAND_LOCK);
         make(holder.as_mut_ptr(), NO_HINT, label, std::ptr::null(), 0, 0, std::ptr::null());
         unlock(image + COMMAND_LOCK);
     }
-    let string = holder[1] as usize;
+    let string = holder[STRING] as usize;
     if string == 0 {
         return None;
     }
@@ -285,8 +293,17 @@ pub(crate) unsafe fn text_of(image: usize, label: u32) -> Option<Vec<u8>> {
     // SAFETY: a label string of this build, counted for us: its text (null
     // when there is none), then our count given back.
     unsafe {
-        let text = get_text(string, 0);
-        let bytes = if text == 0 { None } else { c_string(text, 192) };
+        #[cfg(not(feature = "ps5"))]
+        let bytes = match get_text(string, 0) {
+            0 => None,
+            text => c_string(text, TEXT),
+        };
+        #[cfg(feature = "ps5")]
+        let bytes = {
+            let mut text = [0u8; TEXT];
+            get_text(string, text.as_mut_ptr(), TEXT as i32, 0);
+            text.split(|&b| b == 0).next().map(<[u8]>::to_vec)
+        };
         release(string);
         bytes.filter(|b| !b.is_empty())
     }
