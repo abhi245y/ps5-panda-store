@@ -6,5 +6,6 @@ typedef struct {
     uint64_t original, shared;
     uint32_t stop, inside, state, error;
     char file[64]; /* the shared memory's path, ended by a 0: each run of the payload has its own */
+    uint64_t free_before, free_now; /* the game's flexible memory left: before the helper took anything, and lately */
 } Control;
-_Static_assert(offsetof(Control, stop) == 16 && offsetof(Control, state) == 24 && offsetof(Control, file) == 32 && sizeof(Control) == 96, "control layout");
+_Static_assert(offsetof(Control, stop) == 16 && offsetof(Control, state) == 24 && offsetof(Control, file) == 32 && offsetof(Control, free_before) == 96 && sizeof(Control) == 112, "control layout");
