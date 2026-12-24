@@ -636,6 +636,9 @@ pub(crate) unsafe fn shown_bank(image: usize) -> Option<[i64; 2]> {
     type Lock = unsafe extern "C" fn(usize);
     static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let ok = *OK.get_or_init(|| {
+        #[cfg(feature = "ps5")]
+        let bad: Vec<String> = if crate::modaddr::present(&[PLAYER_INFO, ENTITY_OF, BUCKET_COUNT, LOCK, UNLOCK, COMMAND_LOCK]) { Vec::new() } else { vec!["no address".into()] };
+        #[cfg(not(feature = "ps5"))]
         let bad: Vec<String> = PROLOGUES.iter().filter(|(at, b)| read(image + *at, b.len()).as_deref() != Some(*b)).map(|(at, _)| format!("{at:#x}")).collect();
         if !bad.is_empty() {
             tracing::warn!("money: the bank figure is not read: this build differs at {bad:?}");
@@ -659,6 +662,9 @@ pub(crate) unsafe fn shown_bank(image: usize) -> Option<[i64; 2]> {
         let unlock: Lock = std::mem::transmute(crate::modaddr::function(image + UNLOCK));
         lock(image + COMMAND_LOCK);
         let entity = entity_of(handle);
+        // The PS5's gives the entity's holder (0x3BA9446 onwards: the bank's own sum).
+        #[cfg(feature = "ps5")]
+        let entity = if entity == 0 { 0 } else { read_u64(entity + 0x18).unwrap_or(0) as usize };
         let r = (entity != 0).then(|| [count(entity, CASH, BUCKETS[0]), count(entity, CASH, BUCKETS[1])]);
         unlock(image + COMMAND_LOCK);
         r
@@ -1367,6 +1373,9 @@ fn checked(image: usize) -> bool {
     static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *OK.get_or_init(|| {
         let names = crate::shopnames::build_check(image);
+        #[cfg(feature = "ps5")]
+        let find = crate::modaddr::present(&[INVENTORIES, FIND_INVENTORY, FIND_ITEM, LOCK, UNLOCK, COMMAND_LOCK]);
+        #[cfg(not(feature = "ps5"))]
         let find = read(image + FIND_ITEM, FIND_ITEM_PROLOGUE.len()).as_deref() == Some(&FIND_ITEM_PROLOGUE[..]);
         if names.is_err() || !find {
             tracing::warn!("money: the count writes are off: build {names:?}, item lookup as expected {find}");
@@ -1388,6 +1397,11 @@ unsafe fn cash_object(image: usize, inventory: u32, s: &Item) -> Option<usize> {
 /// lock. Only verified account and over-limit wallet changes replace a count.
 unsafe fn cell_for_cash(image: usize, inventory: u32, s: &Item, replacement: Option<i64>) -> Option<usize> {
     type FindInventory = unsafe extern "C" fn(usize, u32) -> usize;
+    // The PS5's takes the two words themselves, as INVENTORY_GET_INVENTORY_ITEM
+    // gives them.
+    #[cfg(feature = "ps5")]
+    type FindItem = unsafe extern "C" fn(usize, u64, u64) -> usize;
+    #[cfg(not(feature = "ps5"))]
     type FindItem = unsafe extern "C" fn(usize, *const u64) -> usize;
     type Lock = unsafe extern "C" fn(usize);
     if !checked(image) {
@@ -1409,6 +1423,9 @@ unsafe fn cell_for_cash(image: usize, inventory: u32, s: &Item, replacement: Opt
         lock(image + COMMAND_LOCK);
         let inv = find_inventory(inventories, inventory);
         let map = if inv == 0 { 0 } else { read_u64(inv + 0x10).unwrap_or(0) as usize };
+        #[cfg(feature = "ps5")]
+        let obj = if map == 0 { 0 } else { find_item(map, key[0], key[1]) };
+        #[cfg(not(feature = "ps5"))]
         let obj = if map == 0 { 0 } else { find_item(map, key.as_ptr()) };
         let ok = obj != 0 && obj.is_multiple_of(8)
             && read_u64(obj + 0x38).and_then(|p| read((p as usize).checked_add(8)?, 4))

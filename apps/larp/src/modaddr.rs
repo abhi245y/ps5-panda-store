@@ -208,6 +208,14 @@ pub fn init_ps5() -> Result<(), String> {
     TABLE.set(Some(Table { map, used })).map_err(|_| "addresses were set before".to_owned())
 }
 
+/// Whether every one of `entries` has an address, without counting it as
+/// used or missed. On the PS5 this is the check of a function called directly:
+/// the loader has seen the game's version, and its code cannot be read here.
+#[cfg(feature = "ps5")]
+pub(crate) fn present(entries: &[Addr]) -> bool {
+    matches!(TABLE.get(), Some(Some(t)) if entries.iter().all(|a| t.map.contains_key(&a.0)))
+}
+
 /// Whether the resolver gives the addresses (and it found every core entry).
 pub fn resolving() -> bool {
     !OFF.load(Ordering::Acquire) && matches!(TABLE.get(), Some(Some(_)))

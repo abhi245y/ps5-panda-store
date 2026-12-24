@@ -2,3 +2,4 @@ target/
 build/
 crash-*/
 program/
+__pycache__/
