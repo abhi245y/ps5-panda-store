@@ -1084,9 +1084,8 @@ unsafe fn crew(image: usize, pos: [f32; 3], maker: super::Maker, w: &mut World, 
             let status = b.get(0x12).copied().unwrap_or(0);
             if status == 5 || status == 6 || status == 7 || now > m.since + 30_000 {
                 let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
-                let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
                 let mut h = m.holder;
-                unpin(h.as_mut_ptr());
+                crate::shop::unpin(image + TASK_UNPIN, &mut h);
                 m.task = 0;
                 if entity[0] != 0 && call(image + DOES_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0 {
                     m.entity = entity;
@@ -1117,7 +1116,7 @@ unsafe fn crew(image: usize, pos: [f32; 3], maker: super::Maker, w: &mut World, 
                 continue;
             }
             if m.entity != [0; 2] {
-                call(image + DELETE_PED, &[m.entity.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_PED, &mut m.entity);
                 tracing::info!("yacht: crew {} let go", ROLES[m.role].name);
             }
         }

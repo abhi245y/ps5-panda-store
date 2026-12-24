@@ -399,7 +399,7 @@ pub(super) unsafe fn compound_tick(image: usize, handler: usize, now: u64) {
                 || call(image + DEAD_OR_DYING, &[ped[0], ped[1], 1])[0] & 255 != 0
                 || !super::unaccompanied_guest(image, me, ped, model) { continue; }
             let mut h = ped;
-            call(image + DELETE_PED, &[h.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + DELETE_PED, &mut h);
             if call(image + DOES_ENTITY_EXIST, &ped)[0] & 255 == 0 {
                 tracing::info!("property: watson cleared compound guard {model:#018x}");
             }
@@ -418,11 +418,11 @@ unsafe fn vacate(image: usize, me: Ped, ped: Ped, model: u64) -> bool {
         call(image + super::SET_ENTITY_AS_MISSION_ENTITY, &[ped[0], ped[1], 1, 0]);
         if call(image + IS_MISSION_ENTITY, &ped)[0] & 255 == 0 { return false; }
         let mut h = ped;
-        call(image + DELETE_PED, &[h.as_mut_ptr() as u64]);
+        crate::shop::call_on(image + DELETE_PED, &mut h);
         let gone = call(image + DOES_ENTITY_EXIST, &ped)[0] & 255 == 0;
         if !gone && call(image + GET_ENTITY_MODEL, &ped)[0] == model {
             let mut left = ped;
-            call(image + RELEASE_PED, &[left.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + RELEASE_PED, &mut left);
         }
         gone
     }

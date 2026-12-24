@@ -1729,9 +1729,8 @@ pub(super) unsafe fn tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64, w
             let status = b.get(0x12).copied().unwrap_or(0);
             if status == 5 || status == 6 || status == 7 || now > m.since + 30_000 {
                 let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
-                let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
                 let mut h = m.holder;
-                unpin(h.as_mut_ptr());
+                crate::shop::unpin(image + TASK_UNPIN, &mut h);
                 m.done = true;
                 let exists = entity[0] != 0 && call(image + DOES_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
                 if exists {
@@ -2091,7 +2090,7 @@ pub(super) unsafe fn tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64, w
                     let mut h = m.entity;
                     if h != me && call(image + DOES_EXIST, &h)[0] & 255 != 0
                         && call(image + super::GET_ENTITY_MODEL, &h)[0] == m.model {
-                        call(image + RELEASE_PED, &[h.as_mut_ptr() as u64]);
+                        crate::shop::call_on(image + RELEASE_PED, &mut h);
                         m.entity = [0; 2];
                         tracing::info!("stretch: {step}: released test ped {}", m.name);
                     }

@@ -698,19 +698,19 @@ unsafe fn release(image: usize, f: &mut Flight) {
             let our_driver = belongs(image, p, PILOT);
             if empty && (driver == NONE || driver == p && our_driver) && (!exists(image, f.client) || !aboard(image, f.client, h)) {
                 if our_driver {
-                    call(image + DELETE_PED, &[p.as_mut_ptr() as u64]);
+                    crate::shop::call_on(image + DELETE_PED, &mut p);
                 }
-                call(image + DELETE_VEHICLE, &[h.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_VEHICLE, &mut h);
             }
             if belongs(image, f.heli, AIRCRAFT) {
                 h = f.heli;
                 call(image + FREEZE_ENTITY_POSITION, &[h[0], h[1], 0]);
-                call(image + VEHICLE_RELEASE, &[h.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + VEHICLE_RELEASE, &mut h);
             }
         }
         if belongs(image, p, PILOT) {
             call(image + BLOCK_EVENTS, &[p[0], p[1], 0]);
-            call(image + PILOT_RELEASE, &[p.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + PILOT_RELEASE, &mut p);
         }
     }
 }

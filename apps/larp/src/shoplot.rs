@@ -1146,7 +1146,7 @@ unsafe fn clear_bay(image: usize, k: usize, keep: [u64; 2]) -> usize {
             }
             call(image + MISSION_ENTITY, &[h[0], h[1], 1, 1]);
             let mut hh = h;
-            call(image + DELETE_VEHICLE, &[hh.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + DELETE_VEHICLE, &mut hh);
             tracing::info!("lot: bay {k}: a street car ({model:#018x}) at ({:.1} {:.1}) removed", at[0], at[1]);
             n += 1;
         }
@@ -1182,7 +1182,7 @@ unsafe fn watch_step(image: usize, inventory: u32, me: [u64; 2], s: &mut State, 
                 let his = call(image + PED_IN_VEHICLE, &[me[0], me[1], c[0], c[1], 1, 0, 0])[0] & 0xff != 0;
                 if !his && dist2(p, at) > 300.0 {
                     let mut cc = c;
-                    call(image + VEHICLE_RELEASE, &[cc.as_mut_ptr() as u64]);
+                    crate::shop::call_on(image + VEHICLE_RELEASE, &mut cc);
                     tracing::info!("lot: the take-out's car for item {} let go ({:.0} m away)", guid(g), dist2(p, at));
                     continue;
                 }
@@ -1244,7 +1244,7 @@ unsafe fn watch_step(image: usize, inventory: u32, me: [u64; 2], s: &mut State, 
                 if alive && !his {
                     call(image + MISSION_ENTITY, &[c[0], c[1], 1, 1]);
                     let mut cc = c;
-                    call(image + DELETE_VEHICLE, &[cc.as_mut_ptr() as u64]);
+                    crate::shop::call_on(image + DELETE_VEHICLE, &mut cc);
                     let gone = call(image + super::DOES_EXIST, &[c[0], c[1]])[0] & 0xff == 0;
                     tracing::info!("lot: the game made its own car for item {}: the take-out's car removed: {gone}", guid(g));
                 } else {
@@ -1514,7 +1514,7 @@ unsafe fn take_start(image: usize, inventory: u32, s: &mut State, car: Car, now:
         let Some(o) = car.own.clone() else {
             // (No item to tell at a load whether the save has it: not kept as out.)
             let mut h = handle;
-            call(image + VEHICLE_RELEASE, &[h.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + VEHICLE_RELEASE, &mut h);
             tracing::info!("lot: taken out of bay {}: not registered, a street car again", car.bay);
             write_now(s, None);
             s.say("Taken out of the parking lot.".into());
@@ -1539,7 +1539,7 @@ unsafe fn take_start(image: usize, inventory: u32, s: &mut State, car: Car, now:
         };
         let Some(target) = target else {
             let mut h = handle;
-            call(image + VEHICLE_RELEASE, &[h.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + VEHICLE_RELEASE, &mut h);
             tracing::warn!("lot: take-out of bay {}: no free garage spot: the car is his but stored nowhere", car.bay);
             write_now(s, None);
             s.say("Taken out. Your garages are full, so it is not stored anywhere. Park it here again or free a garage spot.".into());
@@ -1574,7 +1574,7 @@ unsafe fn take_step(image: usize, s: &mut State, now: u64) {
             tracing::warn!("lot: take-out of bay {}: request {:#x} (step {}) ended {end:?}", t.car.bay, t.request, t.step);
             if t.step == 0 {
                 let mut h = t.handle;
-                call(image + VEHICLE_RELEASE, &[h.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + VEHICLE_RELEASE, &mut h);
                 write_now(s, None);
                 s.say("Taken out, but the game did not register it again. It is not stored anywhere.".into());
                 return;
@@ -1586,7 +1586,7 @@ unsafe fn take_step(image: usize, s: &mut State, now: u64) {
                 let Some(new) = new else {
                     tracing::warn!("lot: take-out of bay {}: the add request {:#x} ended {end:?}, no new item", t.car.bay, t.request);
                     let mut h = t.handle;
-                    call(image + VEHICLE_RELEASE, &[h.as_mut_ptr() as u64]);
+                    crate::shop::call_on(image + VEHICLE_RELEASE, &mut h);
                     write_now(s, None);
                     s.say("Taken out, but the game did not register it again. It is not stored anywhere.".into());
                     return;
@@ -1594,7 +1594,7 @@ unsafe fn take_step(image: usize, s: &mut State, now: u64) {
                 t.new = new.guid;
                 // Its old data with the spot's slot (+0x0c) and property (+0x28),
                 // as buy_next writes a bought car's; +0x14 (its identity) kept.
-                let data: &mut [u64; 14] = Box::leak(Box::new([0u64; 14]));
+                let data = crate::shop::cells(14);
                 let personal = garage == crate::shop::personal_storage();
                 match o.data {
                     Some(d) => data.copy_from_slice(&d),
@@ -1828,7 +1828,7 @@ unsafe fn make_step(image: usize, native: usize, s: &mut State, at: [f32; 3], no
             if let Some(h) = c.made.filter(|_| far || rank >= KEEP_RANK) {
                 let mut hh = h;
                 call(image + MISSION_ENTITY, &[h[0], h[1], 1, 1]);
-                call(image + DELETE_VEHICLE, &[hh.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_VEHICLE, &mut hh);
                 tracing::info!("lot: bay {} removed ({})", c.bay, if far { "he left" } else { "not among the nearest" });
                 c.made = None;
                 c.loose = false;

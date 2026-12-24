@@ -22,17 +22,23 @@ lets the game go on.
   function, read, write, lock, unlock. No heap, no shop logic.
 - `outside.rs` (payload): `shop::call`, the direct function calls (`modaddr::function` hands out stubs), `shop::look` and
   `shop::put` become requests.
-- **Addresses as arguments**: the work thread's stack lies in the shared memory, and so do the structures the mod keeps for the game
-  (`shop::cells`). An address in there means the same to the game. Addresses of anything else (heap, constants) are found by the
-  stand-in test and reported as UNMARKED ADDRESS. It sees arguments only, not addresses inside structures.
+- **Addresses as arguments**: the work thread's stack lies in the shared memory, and so does what the mod keeps for the game
+  (`shop::cells`, `kept`, `kept_bytes`). An address in there means the same to the game. A native that changes something the mod
+  stores elsewhere gets a copy on that stack (`shop::call_on`, `shop::unpin`). **Rule for new code:** never pass the address of a field
+  of a stored structure, of a Vec, or of a constant.
 - **Time**: a hook call waits 3 ms at most, then the mod's tick goes on at the next call.
-- **Locks**: while the payload holds a lock of the game the helper stays. After 100 ms without an end it gives the locks back itself and
-  takes no more requests, so a crashed payload cannot freeze the game.
+- **What the payload owes the game**: a lock it took, or a cell it changed for a moment (`shop::with_cell`, the script frame). Until that is
+  settled the helper stays in the hook call. If the payload ends, panics or is silent for 100 ms, the helper gives everything back
+  itself and takes no more requests.
+- **Money**: changes that belong together are one request (`shop::put_all`): all of them or none.
+- **No panic passes through a stub**: on a refusal the work thread stops for good, the rest of the payload lives on and takes the hook out.
 
 ## Still open
 1. Whether the PS5 lets the game map the payload's memory, and how fast an answer comes: `ingame/`, not run yet.
-2. Structures that hold addresses of other structures: to be read through one by one (`shoplook`, `phonegrid`, `shopmoney`).
-3. Callbacks and hooks that the game itself calls (names, HUD) stay off until the helper has a part for them.
+2. The stand-in gives simple answers, so many paths never run there. Places that hand over addresses were searched by hand and by Codex.
+   If the PS5 allows enough shared memory, putting the payload's whole heap in it removes most of this risk.
+3. `shophud` is off in this design: its text objects bring functions that the game calls. They belong into the helper.
+4. Callbacks and hooks of the names and phone parts: the same. They are refused on the PS5 today anyway (code cannot be read).
 
 ## Order
 1. Measure the channel (test ready). 2. Helper and payload with only the tick, player and position. 3. The whole mod with all parts

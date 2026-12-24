@@ -289,8 +289,8 @@ impl Task {
         }
     }
     unsafe fn release(mut self, image: usize) {
-        let unpin: extern "C" fn(*mut u64) = unsafe { std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN)) };
-        unpin(self.pin.as_mut_ptr());
+        // SAFETY: by contract; our own pin.
+        unsafe { crate::shop::unpin(image + TASK_UNPIN, &mut self.pin) };
     }
 }
 

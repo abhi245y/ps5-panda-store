@@ -1377,7 +1377,7 @@ impl Office {
             old.retries += 1;
             let mut handle = old.entity;
             unsafe {
-                call(image + super::DELETE_OBJECT, &[handle.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + super::DELETE_OBJECT, &mut handle);
             }
             true
         });

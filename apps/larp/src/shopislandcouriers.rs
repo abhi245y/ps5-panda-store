@@ -403,7 +403,7 @@ impl Trip {
                 if self.leg != Leg::Loading {
                     call(image + FREEZE_ENTITY_POSITION, &[a, b, 0]);
                 }
-                call(image + DELETE_PED, &[self.ped.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_PED, &mut self.ped);
             }
         }
     }

@@ -341,18 +341,9 @@ unsafe fn with_program<R>(image: usize, prog: usize, f: impl FnOnce() -> R) -> O
     // in bounds above), unused while this thread is inside a native call;
     // the current frame pointer is put back before returning.
     unsafe {
-        std::ptr::write_bytes(frame as *mut u8, 0, 56);
-        crate::shop::put::<usize>(frame, code);
-        crate::shop::put::<usize>(frame + 0x08, prog);
-        crate::shop::put::<usize>(frame + 0x10, stack);
-        crate::shop::put::<usize>(frame + 0x18, locals);
-        crate::shop::put::<usize>(frame + 0x20, locals);
-        crate::shop::put::<usize>(t + 0x48, frame);
+        crate::shop::put::<[usize; 7]>(frame, [code, prog, stack, locals, locals, 0, 0]);
+        Some(crate::shop::with_cell(t + 0x48, frame, cur, f))
     }
-    let r = f();
-    // SAFETY: as above.
-    unsafe { crate::shop::put::<usize>(t + 0x48, cur) };
-    Some(r)
 }
 
 /// MurmurHash3_x64_128 (seed 0), low 64 bits: the title's 64-bit model keys
@@ -1201,8 +1192,7 @@ unsafe fn vehicles(image: usize, me: [u64; 2], p: &mut Photos, now: u64, native:
                     return;
                 }
                 let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
-                let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
-                unpin(holder.as_mut_ptr());
+                crate::shop::unpin(image + TASK_UNPIN, &mut holder);
                 let car = p.cars[item].clone();
                 let exists = entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
                 if !(status == 5 && exists) {
@@ -1259,7 +1249,7 @@ unsafe fn vehicles(image: usize, me: [u64; 2], p: &mut Photos, now: u64, native:
                 p.again = 0;
                 call(image + SET_ENTITY_AS_MISSION_ENTITY, &[entity[0], entity[1], 1, 1]);
                 let mut handle = entity;
-                call(image + DELETE_VEHICLE, &[handle.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_VEHICLE, &mut handle);
                 p.step = Step::Gone { item, entity, at: now + 1000 };
             }
             Step::Gone { item, entity, at } => {

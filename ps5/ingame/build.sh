@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run on arlp-server, in this folder. See ../std-test/build.sh for the std settings.
 set -eu
-. /mnt/cloud1/ps5-pandamart/env.sh
+. "${PANDA_ENV:-/mnt/cloud1/ps5-pandamart/env.sh}"
 export RUSTC_BOOTSTRAP=1 RUST_LIBC_UNSTABLE_FREEBSD_VERSION=11
 export RUSTFLAGS="-Ztls-model=emulated -Crelocation-model=pic -Ctarget-cpu=x86-64"
 fs=$(rustc --print sysroot)/lib/rustlib/src/rust/library/std/src/sys/fs/unix.rs

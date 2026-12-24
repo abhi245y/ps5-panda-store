@@ -7,9 +7,9 @@ use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering::
 
 /// The longest a hook call keeps the game waiting. The payload's tick then goes on at the next call.
 const WAIT_NS: u64 = 3_000_000;
-/// The same while the payload holds a lock of the game: leaving would freeze the game.
-/// After this the helper gives the locks back itself and takes no more requests.
-const WAIT_LOCKED_NS: u64 = 100_000_000;
+/// The longest it waits for the payload's next move while that holds a lock of the game or
+/// a cell is changed: leaving then would freeze the game or confuse it.
+const WAIT_OWED_NS: u64 = 100_000_000;
 
 #[repr(C)]
 struct Context {
@@ -101,14 +101,67 @@ unsafe fn copy(from: u64, into: u64, n: usize) -> bool {
     true
 }
 
-/// The game's locks the payload holds: how to give each back.
-static HELD: [[AtomicU64; 2]; 4] = [const { [const { AtomicU64::new(0) }; 2] }; 4];
-static LOCKS: AtomicU32 = AtomicU32::new(0);
+/// What the payload owes the game: a lock to give back (function, argument, 0), or a
+/// cell to set back (0, address, value). The last one taken is the first one back.
+static HELD: [[AtomicU64; 3]; 8] = [const { [const { AtomicU64::new(0) }; 3] }; 8];
+static OWED: AtomicU32 = AtomicU32::new(0);
 
-type Function = extern "C" fn(u64, u64, u64, u64, u64, u64) -> u64;
+fn owe(what: [u64; 3]) -> bool {
+    let n = OWED.load(Relaxed) as usize;
+    let Some(held) = HELD.get(n) else { return false };
+    held.iter().zip(what).for_each(|(cell, v)| cell.store(v, Relaxed));
+    OWED.store(n as u32 + 1, Relaxed);
+    true
+}
+
+/// Gives the last one back, if it is the one for `at`.
+fn settle(at: u64) -> bool {
+    let n = OWED.load(Relaxed) as usize;
+    if n == 0 || HELD[n - 1][1].load(Relaxed) != at {
+        return false;
+    }
+    OWED.store(n as u32 - 1, Relaxed);
+    let [f, a, v] = [0, 1, 2].map(|i| HELD[n - 1][i].load(Relaxed));
+    if f != 0 {
+        function(f)(a, 0, 0, 0, 0, 0, 0);
+        return true;
+    }
+    // SAFETY: the kernel checks the address.
+    unsafe { copy((&raw const v) as u64, a, 8) }
+}
+
+type Function = extern "C" fn(u64, u64, u64, u64, u64, u64, u64) -> u64;
+/// The payload sends functions of the game that take up to seven whole numbers;
+/// one that takes fewer does not look at the rest.
 fn function(at: u64) -> Function {
-    // SAFETY: the payload sends functions of the game that take up to six whole numbers.
+    // SAFETY: as above.
     unsafe { core::mem::transmute::<usize, Function>(at as usize) }
+}
+
+/// CHANGE: every number is still what the payload saw, then all are written, or none.
+///
+/// # Safety
+/// `data` holds `n` times (at, was, becomes).
+unsafe fn change(data: *const [u64; 3], n: usize) -> bool {
+    let mut now = 0u64;
+    // SAFETY: by contract; the kernel checks the addresses inside.
+    unsafe {
+        for i in 0..n {
+            let [at, was, _] = *data.add(i);
+            if !copy(at, (&raw mut now) as u64, 8) || (&raw const now).read_volatile() != was {
+                return false;
+            }
+        }
+        for i in 0..n {
+            if !copy((data.add(i) as u64) + 16, (*data.add(i))[0], 8) {
+                for j in 0..i {
+                    copy((data.add(j) as u64) + 8, (*data.add(j))[0], 8);
+                }
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// # Safety
@@ -117,7 +170,8 @@ unsafe fn serve(c: *mut Channel) {
     // SAFETY: by contract nobody else uses the channel now. Fields are used one by
     // one: a native may write to the channel's cells through the addresses it gets.
     unsafe {
-        let (op, at, a) = ((*c).op, (*c).at, (*c).args);
+        let (op, at, size, a) = ((*c).op, (*c).at, (*c).size as usize, (*c).args);
+        let data = (&raw const (*c).data) as u64;
         let mut ok = true;
         match op {
             NATIVE => {
@@ -125,31 +179,37 @@ unsafe fn serve(c: *mut Channel) {
                 let handler: extern "C" fn(*mut Context) = core::mem::transmute(at as usize);
                 handler(&mut context);
             }
-            FUNCTION => (*c).results[0] = function(at)(a[0], a[1], a[2], a[3], a[4], a[5]),
+            FUNCTION => (*c).results[0] = function(at)(a[0], a[1], a[2], a[3], a[4], a[5], a[6]),
             LOCK => {
-                let n = LOCKS.load(Relaxed) as usize;
-                ok = n < HELD.len();
+                ok = owe([(*c).also, a[0], 0]);
                 if ok {
-                    HELD[n][0].store((*c).also, Relaxed);
-                    HELD[n][1].store(a[0], Relaxed);
-                    (*c).results[0] = function(at)(a[0], 0, 0, 0, 0, 0);
-                    LOCKS.store(n as u32 + 1, Relaxed);
+                    (*c).results[0] = function(at)(a[0], 0, 0, 0, 0, 0, 0);
                 }
             }
-            UNLOCK => {
-                // The last one taken, as the mod always does.
-                let n = LOCKS.load(Relaxed) as usize;
-                ok = n > 0 && HELD[n - 1][1].load(Relaxed) == a[0];
-                if ok {
-                    LOCKS.store(n as u32 - 1, Relaxed);
-                    (*c).results[0] = function(at)(a[0], 0, 0, 0, 0, 0);
+            UNLOCK => ok = settle(a[0]),
+            HOLD => {
+                ok = owe([0, at, a[1]]);
+                if ok && !copy((&raw const a) as u64, at, 8) {
+                    OWED.fetch_sub(1, Relaxed);
+                    ok = false;
                 }
             }
-            READ => ok = (*c).size as usize <= DATA && copy(at, (&raw const (*c).data) as u64, (*c).size as usize),
-            WRITE => ok = (*c).size as usize <= DATA && copy((&raw const (*c).data) as u64, at, (*c).size as usize),
+            BACK => ok = settle(at),
+            CHANGE => ok = size <= DATA && size % 24 == 0 && change(data as *const [u64; 3], size / 24),
+            READ => ok = size <= DATA && copy(at, data, size),
+            WRITE => ok = size <= DATA && copy(data, at, size),
             _ => ok = false,
         }
         (*c).ok = u32::from(ok);
+    }
+}
+
+/// The payload is gone or stuck and owes the game something: the helper gives it back
+/// itself and takes no more requests.
+fn give_up(dead: &AtomicU32) {
+    dead.store(1, Release);
+    while OWED.load(Relaxed) > 0 {
+        settle(HELD[OWED.load(Relaxed) as usize - 1][1].load(Relaxed));
     }
 }
 
@@ -172,33 +232,38 @@ pub unsafe fn tick(c: *mut Channel) {
     }
     let _ = if stop.load(Acquire) == 0 { turn.compare_exchange(IDLE, TICK, AcqRel, Relaxed) } else { Ok(0) };
     let began = now();
+    let mut answered = began;
     loop {
         match turn.load(Acquire) {
             IDLE => {
                 LATE.store(false, Relaxed);
+                if OWED.load(Relaxed) > 0 {
+                    give_up(dead); // its tick ended in the middle
+                }
                 break;
             }
             REQUEST => {
                 // SAFETY: our turn.
                 unsafe { serve(c) };
                 LATE.store(false, Relaxed);
+                answered = now();
                 turn.store(ANSWER, Release);
+                if OWED.load(Relaxed) > 0 {
+                    continue; // however long that took: the payload gets its time
+                }
             }
             _ => core::hint::spin_loop(),
         }
-        let (locks, waited) = (LOCKS.load(Relaxed), now() - began);
-        if locks == 0 && (waited > WAIT_NS || LATE.load(Relaxed) || stop.load(Relaxed) != 0) {
+        let now = now();
+        if OWED.load(Relaxed) > 0 {
+            if now - answered > WAIT_OWED_NS {
+                give_up(dead);
+                break;
+            }
+        } else if now - began > WAIT_NS || LATE.load(Relaxed) || stop.load(Relaxed) != 0 {
             if !LATE.swap(true, Relaxed) {
                 late.fetch_add(1, Relaxed);
             }
-            break;
-        }
-        if locks != 0 && waited > WAIT_LOCKED_NS {
-            dead.store(1, Release);
-            for held in HELD[..locks as usize].iter().rev() {
-                function(held[0].load(Relaxed))(held[1].load(Relaxed), 0, 0, 0, 0, 0);
-            }
-            LOCKS.store(0, Relaxed);
             break;
         }
     }
