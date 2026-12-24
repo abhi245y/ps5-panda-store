@@ -557,6 +557,7 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
         .map(|l| strip(l)).filter(|l| l != "s amount 0").collect();
     let held: Vec<String> = owners_lines().iter().map(|l| strip(l)).collect();
     let same = read.iter().collect::<std::collections::BTreeSet<_>>() == held.iter().collect::<std::collections::BTreeSet<_>>();
+    tracing::info!("mod state: first look at inventory {inventory:#x}: {} cash stacks, {}", all.len(), crate::shopmoney::money(cash.unwrap_or(0)));
     tracing::info!("mod state: applied; the owners hold {} lines, {} the lines taken: {}", held.len(), if same { "the same as" } else { "NOT the same as" }, held.join("; "));
     POINTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     SAMPLE_NEXT.store(0, Ordering::Relaxed);
