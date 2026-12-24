@@ -5,6 +5,7 @@ host = sys.argv[2] if len(sys.argv) > 2 else "PS5_ADDRESS"
 data = open(sys.argv[1], "rb").read()
 start = time.time()
 with socket.create_connection((host, 9021), 5) as s:
+    s.settimeout(30)  # for all of it: the whole mod is 14 MB
     s.sendall(data)
     s.shutdown(socket.SHUT_WR)
     s.settimeout(30)
