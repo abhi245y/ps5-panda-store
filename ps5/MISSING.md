@@ -3,15 +3,7 @@
 Made by `tools/missing.py`; do not edit. An address goes into `data/ps5-internals.tsv` (or `ps5-natives.tsv`) only
 with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr: missing NAME` in its log and goes on.
 
-80 open. Search order: 1 first.
-
-## 1. money: Charging and paying money, reading the balance (3)
-
-| Place | Kind | So far, or the way on PC | Used in |
-|---|---|---|---|
-| BUCKET_COUNT | func | WAITS for the balance on screen: 0x1ADDB30 (entity, item, bucket), called with currency_cash and both of the PC's bank buckets in 0x3BA93F0 and 0x1ADDA40 | shopmoney.rs |
-| ENTITY_OF | func | WAITS for BUCKET_COUNT. SHAPE DIFFERS: 0x1ADFF60 (handle) returns a holder; what BUCKET_COUNT takes is at its +0x18. Repeated by reads in the game 2026-12-24: the player's handle 0x460001 gives an inventory (id 0xc0000002) | shopmoney.rs |
-| FIND_ITEM | func | SHAPE DIFFERS: 0x30D2630 (list at inventory +0x10, id as two swapped u64 values), not a pointer to the id | shopmoney.rs |
+75 open. Search order: 1 first.
 
 ## 1. shop: Buying: the player's inventory, prices, the check for free room (2)
 
@@ -29,15 +21,13 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 | TEXT_MAKE | func | Lead: _CREATE_LOCALIZED_TEXT 0x8BC6C90 region calls 0x8BC7260 (out, two u32, 0, list): makes a formatted text, not the plain label string. Blips name a label as {u64 0, u32 hash} (0x21FEBF0) | shopnames.rs |
 | TEXT_RELEASE | func | Lead: 0x21F4C60 (holder) releases the pointer a blip text holder has, through 0x3A4CA0 | shopnames.rs |
 
-## 3. rooms: Rooms, staff, guards, pets, rides: finding and holding people, objects and vehicles (8)
+## 3. rooms: Rooms, staff, guards, pets, rides: finding and holding people, objects and vehicles (6)
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
 | GLOBAL_TYPES | global | 2 PC patterns | shoprooms.rs |
-| SCRIPT_ENTITIES | global | 2 PC patterns | shoprooms.rs |
 | TASK_PIN | func | WAITS for a test in the game: 0x3403770 (holder, task): drops an id the holder has, adds the task to the thread's table (TLS block -0x198, +0x15a0; PC +0x1608) through 0xF797C0 and writes the new id to the holder's first u32 | shopair.rs, shopbribes.rs, shopcruise.rs, shopdealer.rs and 13 more |
 | TASK_UNPIN | func | WAITS for a test in the game, with TASK_PIN: 0x32AC250 (holder), 246 callers: nothing if the first u32 is 0, else drops that id from the same table through 0x11AFE90 and clears it. 0xA4E110 does the same, 64 callers | shopair.rs, shopbribes.rs, shopcruise.rs, shopcruisecrew.rs and 15 more |
-| THREAD_VTABLE_BASE | vtable | 2 PC patterns | shoprooms.rs |
 | THREAD_VTABLE_POOLED | vtable | 2 PC patterns | shoprooms.rs |
 | THREAD_VTABLE_STORY | vtable | 1 PC patterns | shoprooms.rs |
 | VEG_MODIFIERS | global | 2 PC patterns | shopgrass.rs |

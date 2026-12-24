@@ -157,6 +157,26 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
 - **Direction since 2026-12-24: the mod in a payload outside the game, a small helper inside** ([DESIGN-split.md](DESIGN-split.md)).
 - Next in the game: may 16 MB that belong to somebody else be mapped into the game without using its share? Ways, in this order: shared
   memory made by our loader and handed over through a socket, a mapped file, the game's own shared memory, its JIT memory. The mod's own heap needs the same look. After that: `mod.elf` with all parts off, the bank balance, TASK_PIN and TASK_UNPIN.
+- **Night of 2026-12-24 to 25, copies of the running game** (story mode, read only, no crash; kept on the laptop only, git-ignored):
+  `tools/copy_program.py --data|--all|--add|--aux` copies its memory, `tools/copy_files.py` its files, and `tools/emulate.py` runs a
+  function of the game on such a copy. That way the balance (5,077, as the phone showed), the inventory by number and all 705 items by
+  id came out right, so BUCKET_COUNT, ENTITY_OF and FIND_ITEM are filled in.
+- **Script threads on the PS5**: count at rva 0xE546310, table of (id, thread) at 0xE546318, lock at 0xE546360. A thread has its name
+  hash at +0x2b8, its id at +0x350 and its machine at +0x390 (vtable rva 0xA3B0C00). The running machine is at [fs:-0x180], the script
+  context at [fs:-0x198]. The machine's fields and its 56-byte frames are as on the PC (+0x40 base, +0x48 current, +0x58 end). Between
+  ticks a thread has no frames.
+- **Script programs**: version 111, name +0x10, code +0xe8, imports +0x144 and +0x148, as on the PC. All 25 threads seen run program
+  0xb407af85 while the player stands still. Script 0x5b5eeffe, the PC's maker, is loaded and imports the "Native" module 0x48391b87 as on
+  the PC, with the three task types (object, person, vehicle) in it. So the mod's own search for its maker needs no change.
+- **Tests in the game that night** (all without a crash, the hook out again each time):
+  1. Memory (`ingame/`, aa875af4710b): the game may map a 16 MB file of /data/pandamart, use it and run code in it, at no cost to its
+     own 2 MB. A socket file in /data, shared memory of its own and JIT memory are refused.
+  2. Lookups (`ingame/ calls`, b0ddc84db4ce): the balance 5,077 as on the phone, 88 of 88 items by id.
+- **Payload** (`payload/`, 4a7f0660e379): self test on the PS5 passed, the whole mod in its own process for 12 s with the helper in a
+  stand-in game: 2,636 ticks, slowest 170 us. Not run with the real game yet.
+- **Next in the game, one at a time, each in a fresh game**: the payload with all parts off for 60 s; then `LARP_PARTS=modsave,shopmoney`
+  in /data/pandamart/phonemod.ini (reads only); then buying, with a save backup. After a payload that died: close the game normally, do
+  not start the payload again before that.
 - Upstream's "Windows checks" on GitHub for #1: every test that ran passed, then `larp`'s tests did not compile, because
   `shopmansioninspect_tests.rs` uses `tracing_subscriber` and larp's Cargo.toml does not name it. Both files are as in v8.
   The steps after that did not run.

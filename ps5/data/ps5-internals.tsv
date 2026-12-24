@@ -24,10 +24,10 @@ lot	lot	VEHICLE_EXTENSION
 lot	lot	VEHICLE_OF_HANDLE		
 map	global	BLIP_POOL	0xE769488	REMOVE_BLIP, SET_BLIP_COORDS and 240 other places check a handle on it. Read in the game 2026-12-24: 3300 of 0x150, 425 live, a record's handle at +0x140 is slot << 8 | generation as on the PC
 money	func	BANK_FIGURE		NOT NEEDED: the mod only checks its first bytes on the PC. PS5's own: 0x3BA9430
-money	func	BUCKET_COUNT		WAITS for the balance on screen: 0x1ADDB30 (entity, item, bucket), called with currency_cash and both of the PC's bank buckets in 0x3BA93F0 and 0x1ADDA40
+money	func	BUCKET_COUNT	0x1ADDB30	(entity, item, bucket). Run on a copy of the game's memory 2026-12-25 (tools/emulate.py): currency_cash in bucket 0x545aa73a gives 5077, the checking account the phone showed then; bucket 0x3cc9bcdc gives 0. Not called in the game yet
 money	global	COMMAND_LOCK	0xE6B6F10	argument of LOCK in 359 natives, PLAYER_PED_ID among them
-money	func	ENTITY_OF		WAITS for BUCKET_COUNT. SHAPE DIFFERS: 0x1ADFF60 (handle) returns a holder; what BUCKET_COUNT takes is at its +0x18. Repeated by reads in the game 2026-12-24: the player's handle 0x460001 gives an inventory (id 0xc0000002)
-money	func	FIND_ITEM		SHAPE DIFFERS: 0x30D2630 (list at inventory +0x10, id as two swapped u64 values), not a pointer to the id
+money	func	ENTITY_OF	0x1ADFF60	SHAPE DIFFERS: (handle) returns a holder; the entity BUCKET_COUNT takes is at its +0x18, and the mod reads it there. Run on the copy 2026-12-25: the player's handle gives the inventory whose bank sum is right
+money	func	FIND_ITEM	0x30D2630	SHAPE DIFFERS: (list at inventory +0x10, the id as two u64), and the mod calls it so. Run on the copy 2026-12-25: finds all 705 items of the player's inventory by their ids, and 0 for an unknown one. Cash objects have the count at +0x18 and the item's id at [+0x38]+8 as on the PC
 money	func	LOCK	0x1050	all 443 checked natives that lock call it; our hook has called it in the game (run 2)
 money	global	PLAYER_INFO	0xDCDBCB0	bank code reads its +0x9c as on the PC; live 2026-12-24: +0x9c is 0x460001, which passes the entity check in 0x1ADFF60
 money	func	UNLOCK	0x1000	tail call of the same natives with the same argument; undoes what 0x1050 counts at +0x18
@@ -75,10 +75,10 @@ rooms	global	GLOBAL_TYPES
 rooms	global	INTERIOR_POOL	0xC57ECE8	all 8 interior natives check a handle on it. Read in the game 2026-12-24: 3200 of 0x150, 2590 in use. Fields inside a record are not checked yet
 rooms	global	OBJECT_POOL	0xDCEBCB0	0x6B11960 looks a door's object handle up on it. Read in the game 2026-12-24: 27,500 of 0x110, type byte 4 at +0x30; all 58 doors with an object match it in slot and generation
 rooms	global	PED_POOL	0xDCECE80	14 PED natives use it. Read in the game 2026-12-24: 600 of 0x100, 218 live, type byte 3 at +0x30; the player (PLAYER_INFO) is its record 1
-rooms	global	SCRIPT_ENTITIES		
+rooms	global	SCRIPT_ENTITIES	0xC3534B0	The table SET_ENTITY_AS_MISSION_ENTITY (0x6B6B500) takes a new entry from, at 0x3FD4408, for entities that belong to a script: entry size +8 (0x78), capacity +0xc (400), in use +0x10 (18 while standing in story mode), as on the PC. An empty list (0x1fffe) goes to the stop at 0x3FD4C4C, as the PC's trap. Copy of 2026-12-25
 rooms	func	TASK_PIN		WAITS for a test in the game: 0x3403770 (holder, task): drops an id the holder has, adds the task to the thread's table (TLS block -0x198, +0x15a0; PC +0x1608) through 0xF797C0 and writes the new id to the holder's first u32
 rooms	func	TASK_UNPIN		WAITS for a test in the game, with TASK_PIN: 0x32AC250 (holder), 246 callers: nothing if the first u32 is 0, else drops that id from the same table through 0x11AFE90 and clears it. 0xA4E110 does the same, 64 callers
-rooms	vtable	THREAD_VTABLE_BASE		
+rooms	vtable	THREAD_VTABLE_BASE	0xA3B0C00	Only for a log line. The one vtable that all 25 script machines had in three runs, 2026-12-25
 rooms	vtable	THREAD_VTABLE_POOLED		
 rooms	vtable	THREAD_VTABLE_STORY		
 rooms	global	VEG_MODIFIERS		
