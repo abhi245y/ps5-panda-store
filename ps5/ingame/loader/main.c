@@ -13,7 +13,29 @@
 #define ROOM_BYTES (16 << 20)
 #define ROOM_SOCKET "/data/pandamart/room.sock"
 #define ROOM_FILE "/data/pandamart/room.bin"
+#define ECHO(at) ((_Atomic uint64_t *)(echo_page + (at)))
 static int room_fd = -1, room_door = -1;
+static char *echo_page; /* the last one */
+static _Atomic bool echo_over;
+/* Answers what the image asks in the shared memory, for its measurement. */
+static void *echo(void *unused) {
+    (void)unused;
+    while (!echo_over) {
+        uint64_t n = *ECHO(64);
+        if (n != *ECHO(128)) *ECHO(128) = n; else __builtin_ia32_pause();
+    }
+    return 0;
+}
+/* How long this process takes to read 8 bytes of the target, past the debug tool. */
+static void time_reads(void) {
+    struct timespec a, b;
+    uint64_t got;
+    int bad = 0;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    for (int i = 0; i < 1000; ++i) bad += mdbg_copyout(pid, (intptr_t)AT(hits), &got, 8) != 0;
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    say("reading the target from outside: %lld ns each, %d of 1000 failed", (long long)((b.tv_sec - a.tv_sec) * 1000000000 + b.tv_nsec - a.tv_nsec) / 1000, bad);
+}
 static void *hand_over(void *unused) {
     (void)unused;
     for (;;) {
@@ -31,10 +53,11 @@ static void *hand_over(void *unused) {
         close(s);
     }
 }
-static void close_room(void) { unlink(ROOM_SOCKET); unlink(ROOM_FILE); }
+static void close_room(void) { echo_over = true; unlink(ROOM_SOCKET); unlink(ROOM_FILE); }
 /* What fails here is only said: the image then finds nothing and tries its next way. */
 static void open_room(void) {
-    close_room(); /* what a run that was cut off may have left */
+    unlink(ROOM_SOCKET); /* what a run that was cut off may have left */
+    unlink(ROOM_FILE);
     room_fd = shm_open(SHM_ANON, O_RDWR, 0600);
     bool ok = room_fd >= 0 && !ftruncate(room_fd, ROOM_BYTES);
     char *p = ok ? mmap(0, ROOM_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED, room_fd, 0) : MAP_FAILED;
@@ -48,11 +71,12 @@ static void open_room(void) {
     }
     if (f >= 0) close(f);
     if (!ok) { say("no file for the room: %s", strerror(errno)); unlink(ROOM_FILE); }
-    munmap(p, ROOM_BYTES);
+    munmap(p, ROOM_BYTES - 0x4000);
+    echo_page = p + ROOM_BYTES - 0x4000;
     struct sockaddr_un a = {.sun_family = AF_UNIX, .sun_path = ROOM_SOCKET};
     pthread_t t;
     room_door = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (room_door < 0 || bind(room_door, (void *)&a, sizeof(a)) || chmod(ROOM_SOCKET, 0777) || listen(room_door, 1) || (errno = pthread_create(&t, 0, hand_over, 0)))
+    if (room_door < 0 || bind(room_door, (void *)&a, sizeof(a)) || chmod(ROOM_SOCKET, 0777) || listen(room_door, 1) || (errno = pthread_create(&t, 0, hand_over, 0)) || (errno = pthread_create(&t, 0, echo, 0)))
         say("no socket for the room: %s", strerror(errno));
 }
 
@@ -71,6 +95,7 @@ static bool show_log(void) {
 
 /* Until the image has no more to do. False when the target cannot be read any more. */
 static bool watch(void) {
+    time_reads();
     uint64_t mapped = 0;
     uint32_t done = 0, stop = 0;
     uint64_t hits = 0;

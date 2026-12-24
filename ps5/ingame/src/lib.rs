@@ -8,7 +8,7 @@ use std::ffi::{c_char, c_int, c_void};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
 use std::time::{Duration, Instant};
 
 mod control;
@@ -126,6 +126,31 @@ fn try_room(fd: Result<c_int, String>, filled: bool) -> Check {
     Ok(())
 }
 
+/// In the last page, away from what `try_room` writes. ECHO in ../loader/main.c
+const ASK: usize = SIZE - PAGE + 64;
+const ANSWER: usize = SIZE - PAGE + 128;
+
+/// How long a question to the loader and its answer take. 20 ms in all at most.
+fn round_trips(at: usize) {
+    // SAFETY: aligned cells inside our mapping, used only as atomics after `try_room`.
+    let (ask, answer) = unsafe { (AtomicU64::from_ptr((at + ASK) as *mut u64), AtomicU64::from_ptr((at + ANSWER) as *mut u64)) };
+    let (start, mut slowest, mut n) = (Instant::now(), Duration::ZERO, 0);
+    while n < 2000 {
+        let one = Instant::now();
+        ask.store(n + 1, Release);
+        while answer.load(Acquire) != n + 1 {
+            if start.elapsed() > Duration::from_millis(20) {
+                say!("round trips: only {n} in 20 ms, slowest {} us", slowest.as_micros());
+                return;
+            }
+            std::hint::spin_loop();
+        }
+        slowest = slowest.max(one.elapsed());
+        n += 1;
+    }
+    say!("round trips: {n}, {} ns each on average, slowest {} us", start.elapsed().as_nanos() / u128::from(n), slowest.as_micros());
+}
+
 /// The loader has had time to make it executable.
 fn run_code() -> Check {
     let Some(at) = MAPPED.lock().unwrap_or_else(|e| e.into_inner()).take() else { return Err("nothing to run, that way gave no memory".into()) };
@@ -137,6 +162,7 @@ fn run_code() -> Check {
         }
         s => Err(format!("the loader did not make it executable (state {s})")),
     };
+    round_trips(at);
     // SAFETY: ours, no longer used.
     let gone = unsafe { munmap(at as *mut c_void, SIZE) };
     r?;
