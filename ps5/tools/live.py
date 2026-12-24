@@ -39,6 +39,16 @@ if info:
         holder = q(pool + 0x260) + i * q(pool + 0x268); entity = q(holder + 0x18)
         print(f"  holder {holder:#x}, entity {entity:#x}: +8 {d(entity + 8) or 0:#x}, +0xc {d(entity + 0xc) or 0:#x} (0xa1212100 as in an inventory?)")
     else: print("  no holder")
+# places inside a record, as shoprooms.rs entity_place() and vehicles_near() read them on the PC
+if info:
+    def place(e):
+        b = read(e, 0x90)
+        if not b: return "unreadable"
+        x, y, z = struct.unpack_from("<fff", b, 0x70); i, j = struct.unpack_from("<hh", b, 0x7c)
+        return f"at ({x + i * 32:.2f} {y + j * 32:.2f} {z:.2f}), model key {q(struct.unpack_from('<Q', b, 0x20)[0] + 0x60):#x}, handle +0x9c {d(e + 0x9c) or 0:#x}"
+    print("player:", place(info), "(compare with where he stands)")
+    b = read(q(BASE + 0xd827180), 0x30); storage, stride, room = struct.unpack_from("<QII", b); f = read(struct.unpack_from("<Q", b, 0x20)[0], 4 * room) or b""
+    for i in [i for i in range(len(f) // 4) if struct.unpack_from("<I", f, 4 * i)[0] & 0x1ffff == 0x1ffff][:5]: print(f"vehicle {i}:", place(storage + i * stride))
 inv = q(BASE + 0xdcdbca8)
 if inv:
     n, table = d(inv + 0x77c8), q(inv + 0x77d0)
@@ -112,13 +122,3 @@ if head:
             if handle & 0x1ffff != 0x1ffff:
                 held += 1; sample.append(f"  door {ident:#x}: handle {handle:#x} slot {handle & 0x1ffff}, flags {struct.unpack_from('<I', r, 0x34)[0]:#x}, ratios {r[0xea:0xf2].hex()}, mode {r[0x100]}")
     print(f"  records with their own id: {good}, without: {bad}, with an object: {held}"); print("\n".join(sample[:5]))
-# places inside a record, as shoprooms.rs entity_place() and vehicles_near() read them on the PC
-if info:
-    def place(e):
-        b = read(e, 0x90)
-        if not b: return "unreadable"
-        x, y, z = struct.unpack_from("<fff", b, 0x70); i, j = struct.unpack_from("<hh", b, 0x7c)
-        return f"at ({x + i * 32:.2f} {y + j * 32:.2f} {z:.2f}), model key {q(struct.unpack_from('<Q', b, 0x20)[0] + 0x60):#x}, handle +0x9c {d(e + 0x9c) or 0:#x}"
-    print("player:", place(info), "(compare with where he stands)")
-    b = read(q(BASE + 0xd827180), 0x30); storage, stride, room = struct.unpack_from("<QII", b); f = read(struct.unpack_from("<Q", b, 0x20)[0], 4 * room) or b""
-    for i in [i for i in range(len(f) // 4) if struct.unpack_from("<I", f, 4 * i)[0] & 0x1ffff == 0x1ffff][:5]: print(f"vehicle {i}:", place(storage + i * stride))
