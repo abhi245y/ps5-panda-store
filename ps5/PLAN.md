@@ -11,10 +11,10 @@ Keep the Rust gameplay code and add PS5 as a third host, next to Windows (VISE) 
 Why this can work:
 - All game calls go through `shop::call(image + Addr, args)` (apps/larp/src/shop.rs:605).
 - Every feature ticks from one hook, `shop::work()` (shop.rs:657).
-- 443 of the 449 script natives have a known PS5 handler (`data/ps5-natives.tsv`). 383 of those are unnamed in our
-  database and most are untested: an address is not proof of behaviour.
+- All 449 script natives have a PS5 handler (`data/ps5-natives.tsv`), and each holds its own hash in the program copy.
+  Most are untested: an address is not proof of behaviour.
 - An address that is not resolved gives 0 and the call is refused (apps/larp/src/modaddr.rs:115), so parts stay off
-  until they are proven. The 94 PC internals (`data/ps5-internals.tsv`) start that way.
+  until they are proven. The 96 PC internals (`data/ps5-internals.tsv`) start that way.
 
 ## Parts
 
@@ -114,4 +114,23 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
 - `tools/convert.sh` repeats the mechanical changes after a merge. The PengVIn (Linux) build of this branch no longer fits the
   PC game; the Windows one is not affected by the calling convention.
 - Upstream's test `a_full_folder_or_a_bad_one_is_an_error` fails on Linux because it expects `C:/` to be a full path.
-- `tools/copy_program.py` (not run yet) copies the program from the running game for the search in MISSING.md.
+- `tools/copy_program.py` copied the program from the running game on 2026-12-24 for the search in MISSING.md. The copy and the
+  105 game files beside it stay on the laptop (`program/`, not in git, never sent anywhere).
+
+## Loader and self test, 2026-12-24
+
+- `mod/loader/main.c` loads the whole mod; `loader/common.h` is shared with the in-game test. `mod/build.sh` makes `mod.elf` (the
+  game) and `mod-selftest.elf` (outside any game). `mod.elf` has never been run.
+- Self test on the PS5 outside a game, build d4118fc: the mod started (153 ms), 2776 hook calls, slowest 91 us, no crash, exited by
+  itself. It ended in **FAILED**: the world rule did not begin, because the stand-in clock moved once a second and every
+  second check (500 ms apart) saw it stand still. The stand-in clock is changed; the new build has to pass before `mod.elf` is considered.
+- A pool's flags and mask lie 8 bytes earlier than on the PC (`modaddr::POOL_FLAGS`, `POOL_MASK`).
+- Checks that compare the PC's code bytes cannot work here (code is execute-only). On the PS5 they ask whether every address they
+  need is in the table (`modaddr::present`), so money and names stay off until those are filled in.
+- Money lookups have the PS5's own shapes: the item lookup takes the id as two values, the bank's entity is at its holder's +0x18.
+  Compared with the game's code only, never run.
+- Codex reviewed the porting code: fixed are the safe read's leftovers, a null item table in a log, the quadratic table read and the
+  LARP_PARTS warning. Left: the refusing stand-ins have another signature (harmless in this calling convention), the installers run
+  with all parts off (they only fill memory), the ring log can mix lines when it wraps. The loader part is not reviewed: Codex
+  declines it, agy is out of quota until about 2026-12-28.
+- Upstream's own tests on Linux: 1,132 passed, 1 failed (`C:/`, above), the rest did not run within 40 minutes.

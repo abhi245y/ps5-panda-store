@@ -769,7 +769,7 @@ unsafe fn homes(s: &mut State, me: [u64; 2]) {
             }
             2 => {
                 if s.names_ok.is_none() {
-                    let check = crate::shopnames::build_check(s.image);
+                    let check = crate::shopnames::can_name(s.image);
                     if let Err(e) = &check {
                         tracing::warn!("shop homes: no names: {e}");
                     }
@@ -847,7 +847,7 @@ unsafe fn blips(s: &mut State, now: u64) {
     }
     let Some(f) = read(flags, capacity * 4) else { return };
     if s.names_ok.is_none() {
-        s.names_ok = Some(crate::shopnames::build_check(s.image).is_ok());
+        s.names_ok = Some(crate::shopnames::can_name(s.image).is_ok());
     }
     let mut texts: HashMap<u32, String> = HashMap::new();
     let mut live = 0;

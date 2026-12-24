@@ -3210,8 +3210,7 @@ fn cats_probe(now: u64) {
                     .collect()
             };
             let base = *(crate::modaddr::data(image + internal::ITEM_DB) as *const usize);
-            let table = *((base + 0x18) as *const usize);
-            let count = usize::from(*((base + 0x20) as *const u16));
+            let (table, count) = if base == 0 { (0, 0) } else { (*((base + 0x18) as *const usize), usize::from(*((base + 0x20) as *const u16))) };
             if let Some(entry) = (0..count).map(|i| table + i * 0x40).find(|e| *(*e as *const u32) == key) {
                 let a = *((entry + 0x20) as *const usize);
                 tracing::info!("shop cats: {name} entry {entry:#x}: at +0x20 {a:#x}: {}", peek(a, 0xa0));

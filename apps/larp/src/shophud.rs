@@ -87,6 +87,14 @@ fn read_u32(at: usize) -> Option<u32> {
 }
 
 /// Why this image is not the one the offsets are for, if it is not.
+#[cfg(feature = "ps5")]
+fn build_check(_image: usize) -> Result<(), String> {
+    // The loader has checked the version; the table holds each native by its id.
+    if crate::modaddr::present(&NATIVES.map(|n| n.0)) { Ok(()) } else { Err("a text native has no PS5 address".into()) }
+}
+
+/// Why this image is not the one the offsets are for, if it is not.
+#[cfg(not(feature = "ps5"))]
 fn build_check(image: usize) -> Result<(), String> {
     if read(image, 2).as_deref() != Some(b"MZ") {
         return Err("no image header".into());

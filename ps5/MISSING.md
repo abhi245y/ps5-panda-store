@@ -3,7 +3,7 @@
 Made by `tools/missing.py`; do not edit. An address goes into `data/ps5-internals.tsv` (or `ps5-natives.tsv`) only
 with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr: missing NAME` in its log and goes on.
 
-90 open. Search order: 1 first.
+89 open. Search order: 1 first.
 
 ## 1. money: Charging and paying money, reading the balance (4)
 
@@ -35,14 +35,13 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 |---|---|---|---|
 | LABEL_VTABLE | vtable | 2 PC patterns | shopnames.rs |
 | TEXT_GET | func | 1 PC patterns | shopnames.rs |
-| TEXT_MAKE | func | 2 PC patterns | shopnames.rs |
-| TEXT_RELEASE | func | 2 PC patterns | shopnames.rs |
+| TEXT_MAKE | func | Lead: _CREATE_LOCALIZED_TEXT 0x8BC6C90 region calls 0x8BC7260 (out, two u32, 0, list): makes a formatted text, not the plain label string. Blips name a label as {u64 0, u32 hash} (0x21FEBF0) | shopnames.rs |
+| TEXT_RELEASE | func | Lead: 0x21F4C60 (holder) releases the pointer a blip text holder has, through 0x3A4CA0 | shopnames.rs |
 
-## 3. rooms: Rooms, staff, guards, pets, rides: finding and holding people, objects and vehicles (13)
+## 3. rooms: Rooms, staff, guards, pets, rides: finding and holding people, objects and vehicles (12)
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
-| ENTITY_HANDLE | func | 2 PC patterns | shopbribes.rs, shoppalmer.rs, shoppiecesize.rs, shoprescue.rs and 4 more |
 | GLOBAL_TYPES | global | 2 PC patterns | shoprooms.rs |
 | INTERIOR_POOL | global | WAITS for the live check: 0xC57ECE8. All 8 interior natives check a handle on it; same head as BLIP_POOL | shoprooms.rs |
 | OBJECT_POOL | global | WAITS for the live check: see PED_POOL | shopdoors.rs, shoppiecesize.rs, shoprooms.rs |

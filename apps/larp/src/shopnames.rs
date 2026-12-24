@@ -149,6 +149,26 @@ fn c_string(at: usize, cap: usize) -> Option<Vec<u8>> {
 
 /// Why this build is not the one the offsets are for, if it is not.
 pub(crate) fn build_check(image: usize) -> Result<(), String> {
+    // The loader has checked the version. What only names and labels need is
+    // asked by `can_name`.
+    #[cfg(feature = "ps5")]
+    return if image != 0 && crate::modaddr::resolving() { Ok(()) } else { Err("no PS5 addresses".into()) };
+    #[cfg(not(feature = "ps5"))]
+    build_check_pc(image)
+}
+
+/// Whether the text functions may be called.
+pub(crate) fn can_name(image: usize) -> Result<(), String> {
+    build_check(image)?;
+    #[cfg(feature = "ps5")]
+    if !crate::modaddr::present(&[LOCK, UNLOCK, COMMAND_LOCK, MAKE, GET_TEXT, RELEASE, LABEL_VTABLE]) {
+        return Err("the game's text functions have no PS5 address yet".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "ps5"))]
+fn build_check_pc(image: usize) -> Result<(), String> {
     if read(image, 2).as_deref() != Some(b"MZ") {
         return Err("no image header".into());
     }
@@ -519,7 +539,7 @@ pub(crate) fn tick(image: usize) {
         // First call: the list, the switches, the build.
         let list = menu::catalog();
         let off = std::env::var("LARP_SHOP_NAMES").as_deref() == Ok("0");
-        let check = build_check(image);
+        let check = can_name(image);
         if list.is_empty() || off || check.is_err() {
             if let Err(why) = check {
                 tracing::warn!("shop names summary: off: {why}");
