@@ -123,7 +123,9 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
   game) and `mod-selftest.elf` (outside any game). `mod.elf` has never been run.
 - Self test on the PS5 outside a game, build d4118fc: the mod started (153 ms), 2776 hook calls, slowest 91 us, no crash, exited by
   itself. It ended in **FAILED**: the world rule did not begin, because the stand-in clock moved once a second and every
-  second check (500 ms apart) saw it stand still. The stand-in clock is changed; the new build has to pass before `mod.elf` is considered.
+  second check (500 ms apart) saw it stand still.
+- Self test again with the clock changed, build 2ead3cf (sha256 e4608eac), one run on 2026-12-24: **PASSED**. Start 32 ms, world began
+  after 1 s, 2822 hook calls, slowest 211 us, exited by itself. All parts were off, and the natives were stand-ins.
 - A pool's flags and mask lie 8 bytes earlier than on the PC (`modaddr::POOL_FLAGS`, `POOL_MASK`).
 - Checks that compare the PC's code bytes cannot work here (code is execute-only). On the PS5 they ask whether every address they
   need is in the table (`modaddr::present`), so money and names stay off until those are filled in.
