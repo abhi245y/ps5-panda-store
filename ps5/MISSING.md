@@ -3,29 +3,22 @@
 Made by `tools/missing.py`; do not edit. An address goes into `data/ps5-internals.tsv` (or `ps5-natives.tsv`) only
 with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr: missing NAME` in its log and goes on.
 
-87 open. Search order: 1 first.
+80 open. Search order: 1 first.
 
 ## 1. money: Charging and paying money, reading the balance (3)
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
-| BUCKET_COUNT | func | WAITS for ENTITY_OF: 0x1ADDB30 (entity, item, bucket), called with currency_cash and both of the PC's bank buckets in 0x3BA93F0 and 0x1ADDA40 | shopmoney.rs |
-| ENTITY_OF | func | SHAPE DIFFERS: 0x1ADFF60 (handle) returns a holder; the entity BUCKET_COUNT takes is at its +0x18. tools/live.py repeats the lookup | shopmoney.rs |
+| BUCKET_COUNT | func | WAITS for the balance on screen: 0x1ADDB30 (entity, item, bucket), called with currency_cash and both of the PC's bank buckets in 0x3BA93F0 and 0x1ADDA40 | shopmoney.rs |
+| ENTITY_OF | func | WAITS for BUCKET_COUNT. SHAPE DIFFERS: 0x1ADFF60 (handle) returns a holder; what BUCKET_COUNT takes is at its +0x18. Repeated by reads in the game 2026-12-24: the player's handle 0x460001 gives an inventory (id 0xc0000002) | shopmoney.rs |
 | FIND_ITEM | func | SHAPE DIFFERS: 0x30D2630 (list at inventory +0x10, id as two swapped u64 values), not a pointer to the id | shopmoney.rs |
 
-## 1. shop: Buying: the player's inventory, prices, the check for free room (3)
+## 1. shop: Buying: the player's inventory, prices, the check for free room (2)
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
-| ITEM_DB | global | WAITS for the live check: 0xDCF0030. The price natives and the game's other readers use the PC's three tables on it: +0x18/+0x20 rows 0x40, +0x30/+0x38 rows 0x28, +0x48/+0x50. Not 0xDCEDB10: that is another list (rows 0x68 at +0x58), used by FILLOUT_ITEM_INFO | garages.rs, shop.rs, shopgoto.rs, shopphone.rs |
 | ROOM_CHECK | func | WAITS for a hook test: 0x56BA040 (op, result, ..). Holds the refusal code 0x18f226cb, starts with the PC's test of bit 0x40 at arg2+0x58, reads the count at op+0x20 and the item at op+0x38 as our hook does. The only other function with the code, 0x20CF530, calls it | shop.rs, shopmoney.rs |
 | UNLOCK_GATE | func | NOT FOUND: the unlock list is 0xDCECD00 (UNLOCK natives). 0x24A9240 and 0x56C02C0 use it in the add path but do not take (key, mask*, result); it may be built into its caller | shop.rs |
-
-## 2. map: Map markers (1)
-
-| Place | Kind | So far, or the way on PC | Used in |
-|---|---|---|---|
-| BLIP_POOL | global | WAITS for the live check: 0xE769488. REMOVE_BLIP, SET_BLIP_COORDS and 240 other places check a handle on it. Flags at +0x20 and mask at +0x28 (modaddr::POOL_*), a record's own handle at +0x140 as on the PC | shopgoto.rs, shophudprobe.rs, shopmap.rs |
 
 ## 2. names: Item names in the game's own words (4)
 
@@ -36,14 +29,11 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 | TEXT_MAKE | func | Lead: _CREATE_LOCALIZED_TEXT 0x8BC6C90 region calls 0x8BC7260 (out, two u32, 0, list): makes a formatted text, not the plain label string. Blips name a label as {u64 0, u32 hash} (0x21FEBF0) | shopnames.rs |
 | TEXT_RELEASE | func | Lead: 0x21F4C60 (holder) releases the pointer a blip text holder has, through 0x3A4CA0 | shopnames.rs |
 
-## 3. rooms: Rooms, staff, guards, pets, rides: finding and holding people, objects and vehicles (12)
+## 3. rooms: Rooms, staff, guards, pets, rides: finding and holding people, objects and vehicles (8)
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
 | GLOBAL_TYPES | global | 2 PC patterns | shoprooms.rs |
-| INTERIOR_POOL | global | WAITS for the live check: 0xC57ECE8. All 8 interior natives check a handle on it; same head as BLIP_POOL | shoprooms.rs |
-| OBJECT_POOL | global | WAITS for the live check: 0xDCEBCB0 (type 4). 0x6B11960 looks a door's object handle up on it, flags +0x20, mask +0x28, stride +8 | shopdoors.rs, shoppiecesize.rs, shoprooms.rs |
-| PED_POOL | global | WAITS for the live check: 0xDCECE80 (type 3, as the type bits of the player's handle 0x460001). 14 PED natives use it. Table by type 0xE799500, filled at 0x3E9F500 | shophangar_pickup.rs, shoplook.rs, shoppalmer.rs, shoprescue.rs and 1 more |
 | SCRIPT_ENTITIES | global | 2 PC patterns | shoprooms.rs |
 | TASK_PIN | func | WAITS for a test in the game: 0x3403770 (holder, task): drops an id the holder has, adds the task to the thread's table (TLS block -0x198, +0x15a0; PC +0x1608) through 0xF797C0 and writes the new id to the holder's first u32 | shopair.rs, shopbribes.rs, shopcruise.rs, shopdealer.rs and 13 more |
 | TASK_UNPIN | func | WAITS for a test in the game, with TASK_PIN: 0x32AC250 (holder), 246 callers: nothing if the first u32 is 0, else drops that id from the same table through 0x11AFE90 and clears it. 0xA4E110 does the same, 64 callers | shopair.rs, shopbribes.rs, shopcruise.rs, shopcruisecrew.rs and 15 more |
@@ -51,7 +41,6 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 | THREAD_VTABLE_POOLED | vtable | 2 PC patterns | shoprooms.rs |
 | THREAD_VTABLE_STORY | vtable | 1 PC patterns | shoprooms.rs |
 | VEG_MODIFIERS | global | 2 PC patterns | shopgrass.rs |
-| VEHICLE_POOL_OWNER | global | WAITS for the live check: 0xD827180 (type 2 of the same table, see PED_POOL). An entity's type byte is at its +0x30 | shophangar_pickup.rs, shoplottest.rs, shoprides.rs, shoprooms.rs |
 
 ## 4. hud: Hints and notices on screen (3)
 
@@ -78,12 +67,6 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
 | PHONE_SCRIPT_EVENTS | phone | PC address only | shoprooms.rs |
-
-## 5. goto: Door states (1)
-
-| Place | Kind | So far, or the way on PC | Used in |
-|---|---|---|---|
-| DOOR_TABLE | global | WAITS for the live check: 0xB053E48. The door natives' lookup 0x1FBD310 reads it as the mod does: mask +0, table +8, groups of 0x110 with 16 tags, id and record pairs from +0x10. A record's handle +0x2c, flags +0x34, ratios +0xea and +0xee, mode +0x100 (0x1FC2CA0) as on the PC | shopdoors.rs, shopgoto.rs |
 
 ## 5. photos: Photos of homes and cars (1)
 

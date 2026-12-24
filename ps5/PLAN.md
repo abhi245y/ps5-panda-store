@@ -137,7 +137,9 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
   declines it, agy is out of quota until about 2026-12-28.
 - The PS5 has no FIND_REQUEST: that lookup is compiled into its callers. `shop::request_record` does the same walk. When it cannot
   look, the answer is "not ended yet", never "ended".
-- Next in the game, read-only first: `tools/live.py` (item table, pools, doors), then a test of TASK_PIN and TASK_UNPIN.
+- `tools/live.py` in the game, 2026-12-24, read only: item table, five pools and the doors are where the program copy said. They are
+  filled in. Bits 17 and up of a pool handle are the slot's generation. Not checked yet: places inside records (position, model).
+- Next in the game: positions and models by reading, the bank balance against the screen, TASK_PIN and TASK_UNPIN.
 - Upstream's "Windows checks" on GitHub for #1: every test that ran passed, then `larp`'s tests did not compile, because
   `shopmansioninspect_tests.rs` uses `tracing_subscriber` and larp's Cargo.toml does not name it. Both files are as in v8.
   The steps after that did not run.

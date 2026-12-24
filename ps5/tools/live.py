@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Compares addresses found in the copied program with the running game: read only, a few KB.
 Usage: live.py [host]. GTA VI 01.002.001 in story mode, ps5debug on port 744."""
-import socket, struct, sys
+import socket, struct, sys, time
+sys.stdout.reconfigure(line_buffering=True)
+END = time.time() + 45  # stops between two reads, never inside one
 BASE = 0x400000
 s = socket.create_connection((sys.argv[1] if len(sys.argv) > 1 else "192.168.1.22", 744), 5); s.settimeout(10)
 def rx(n):
     b = bytearray()
     while len(b) < n:
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_QUICKACK, 1)  # the answer comes in two parts; without this each read waits 40 ms
         c = s.recv(n - len(b))
         if not c: sys.exit("ps5debug closed the connection")
         b += c
@@ -19,6 +22,7 @@ ps = [(rx(32).split(b"\0")[0], struct.unpack("<I", rx(4))[0]) for _ in range(str
 game = [p for n, p in ps if n == b"eboot.bin"]
 if len(game) != 1: sys.exit(f"GTA VI is not running, or not alone: {game}")
 def read(a, n):
+    if time.time() > END: sys.exit("stopped after 45 s, the rest is not read")
     if not 0x10000 <= a < 1 << 47: return None
     return rx(n) if cmd(0xbdaa0002, struct.pack("<IQI", game[0], a, n)) else None
 def q(a): b = read(a, 8); return struct.unpack("<Q", b)[0] if b else 0
@@ -76,7 +80,7 @@ if db:
             found = bool(row) and struct.unpack_from("<I", row)[0] == key
             print(f"    {name}: {'row ' + str(lo) + ': ' + row.hex(' ', 8) if found else 'not in it'}")
             if found and size == 0x40: r = q(table + lo * size + 0x20); print(f"      record {r:#x}: {(read(r, 0x40) or b'').hex(' ', 8)}")
-# the pools: flags at +0x20, mask at +0x28. Which entity type is which shows in the sizes and counts.
+# the pools: flags at +0x20, mask at +0x28. Bits 17 and up of a flag are the generation of the slot.
 owners = {"blips": 0xe769488, "interiors": 0xc57ece8, **{f"type {i}": 0xe799500 + 8 * i for i in (1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 13, 14)}}
 for name, at in owners.items():
     b = read(q(BASE + at), 0x30)
@@ -96,13 +100,25 @@ head = read(BASE + 0xb053e48, 16)
 if head:
     groups, table = struct.unpack("<I4xQ", head); good = bad = held = 0; sample = []
     print(f"doors: {groups} groups at {table:#x}")
-    for g in range(min(groups, 256) if groups <= 4096 else 0):
-        row = read(table + g * 0x110, 0x110)
-        for i in range(16) if row else ():
-            if row[i] & 0x80: continue
+    n = min(groups, 256) if groups <= 4096 else 0
+    rows = (read(table, n * 0x110) if n else None) or b""
+    for g in range(len(rows) // 0x110):
+        row = rows[g * 0x110:][:0x110]
+        for i in range(16):
+            if row[i] & 0x80 or good + bad >= 40: continue
             ident, record = struct.unpack_from("<QQ", row, 0x10 + 16 * i); r = read(record, 0x101)
             if not r or struct.unpack_from("<Q", r, 0x10)[0] != ident: bad += 1; continue
             good += 1; handle = struct.unpack_from("<I", r, 0x2c)[0]
             if handle & 0x1ffff != 0x1ffff:
-                held += 1; sample.append(f"  door {ident:#x}: handle {handle:#x} type {handle >> 17 & 31}, flags {struct.unpack_from('<I', r, 0x34)[0]:#x}, ratios {r[0xea:0xf2].hex()}, mode {r[0x100]}")
+                held += 1; sample.append(f"  door {ident:#x}: handle {handle:#x} slot {handle & 0x1ffff}, flags {struct.unpack_from('<I', r, 0x34)[0]:#x}, ratios {r[0xea:0xf2].hex()}, mode {r[0x100]}")
     print(f"  records with their own id: {good}, without: {bad}, with an object: {held}"); print("\n".join(sample[:5]))
+# places inside a record, as shoprooms.rs entity_place() and vehicles_near() read them on the PC
+if info:
+    def place(e):
+        b = read(e, 0x90)
+        if not b: return "unreadable"
+        x, y, z = struct.unpack_from("<fff", b, 0x70); i, j = struct.unpack_from("<hh", b, 0x7c)
+        return f"at ({x + i * 32:.2f} {y + j * 32:.2f} {z:.2f}), model key {q(struct.unpack_from('<Q', b, 0x20)[0] + 0x60):#x}, handle +0x9c {d(e + 0x9c) or 0:#x}"
+    print("player:", place(info), "(compare with where he stands)")
+    b = read(q(BASE + 0xd827180), 0x30); storage, stride, room = struct.unpack_from("<QII", b); f = read(struct.unpack_from("<Q", b, 0x20)[0], 4 * room) or b""
+    for i in [i for i in range(len(f) // 4) if struct.unpack_from("<I", f, 4 * i)[0] & 0x1ffff == 0x1ffff][:5]: print(f"vehicle {i}:", place(storage + i * stride))
