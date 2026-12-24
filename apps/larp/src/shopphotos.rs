@@ -342,16 +342,16 @@ unsafe fn with_program<R>(image: usize, prog: usize, f: impl FnOnce() -> R) -> O
     // the current frame pointer is put back before returning.
     unsafe {
         std::ptr::write_bytes(frame as *mut u8, 0, 56);
-        *(frame as *mut usize) = code;
-        *((frame + 0x08) as *mut usize) = prog;
-        *((frame + 0x10) as *mut usize) = stack;
-        *((frame + 0x18) as *mut usize) = locals;
-        *((frame + 0x20) as *mut usize) = locals;
-        *((t + 0x48) as *mut usize) = frame;
+        crate::shop::put::<usize>(frame, code);
+        crate::shop::put::<usize>(frame + 0x08, prog);
+        crate::shop::put::<usize>(frame + 0x10, stack);
+        crate::shop::put::<usize>(frame + 0x18, locals);
+        crate::shop::put::<usize>(frame + 0x20, locals);
+        crate::shop::put::<usize>(t + 0x48, frame);
     }
     let r = f();
     // SAFETY: as above.
-    unsafe { *((t + 0x48) as *mut usize) = cur };
+    unsafe { crate::shop::put::<usize>(t + 0x48, cur) };
     Some(r)
 }
 

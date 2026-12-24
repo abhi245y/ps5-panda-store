@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 const SIZE: usize = 0x1400_0000;
-const BASE: usize = 0x2_0000_0000;
+pub const BASE: usize = 0x2_0000_0000;
 
 #[repr(C)]
 struct Context {
@@ -23,7 +23,7 @@ unsafe extern "C" {
     fn mmap(at: *mut c_void, n: usize, prot: c_int, flags: c_int, fd: c_int, off: i64) -> *mut c_void;
 }
 
-fn names() -> Vec<(&'static str, usize)> {
+pub fn names() -> Vec<(&'static str, usize)> {
     include_str!("../../data/ps5-natives.tsv").lines().skip(1).filter_map(|l| {
         let mut c = l.split('\t').skip(1);
         let (name, _, at) = (c.next()?, c.next()?, c.next()?);
@@ -41,7 +41,12 @@ unsafe extern "C" fn native(c: *mut Context, which: u32) {
     let r = unsafe { std::slice::from_raw_parts_mut((*c).results, 4) };
     match NAMES.get_or_init(names)[which as usize].0 {
         "PLAYER::PLAYER_PED_ID" => {
-            enter("/nowhere"); // the hook lies inside this native
+            // the hook lies inside this native
+            #[cfg(not(feature = "split"))]
+            enter("/nowhere");
+            #[cfg(feature = "split")]
+            // SAFETY: mapped by the test before the title.
+            unsafe { helper::tick(fakesplit::MAPPED.load(Relaxed) as *mut channel::Channel) };
             r[..2].copy_from_slice(&[0x1234, 7]);
         }
         "ENTITY::GET_ENTITY_COORDS" => r[..2].copy_from_slice(&[u64::from(10.5f32.to_bits()) | u64::from((-20.25f32).to_bits()) << 32, u64::from(3f32.to_bits())]),
@@ -52,7 +57,7 @@ unsafe extern "C" fn native(c: *mut Context, which: u32) {
     }
 }
 
-fn title() {
+pub fn title() {
     // SAFETY: a fixed new mapping at an address free in a test process; run and
     // written because this stands in for the title's code and data at once.
     let at = unsafe { mmap(BASE as *mut c_void, SIZE, 7, 0x10_0000 | 0x4000 | 0x22, -1, 0) };
@@ -71,7 +76,13 @@ fn title() {
     }
 }
 
-fn log() -> String {
+/// The natives called so far, with how often.
+pub fn called() -> Vec<(&'static str, u32)> {
+    let names = names();
+    CALLS.lock().unwrap().iter().map(|(i, n)| (names[*i as usize].0, *n)).collect()
+}
+
+pub fn log() -> String {
     let len = CONTROL.log_len.load(Acquire) as usize;
     let bytes: Vec<u8> = (len.saturating_sub(LOG_BYTES)..len).map(|i| CONTROL.log[i % LOG_BYTES].load(Relaxed)).collect();
     String::from_utf8_lossy(&bytes).into_owned()
@@ -109,8 +120,7 @@ fn the_mod_runs_in_a_stand_in_game() {
     }).unwrap().join().unwrap();
     let log = log();
     println!("{log}");
-    let names = names();
-    println!("natives called: {:?}", CALLS.lock().unwrap().iter().map(|(i, n)| (names[*i as usize].0, *n)).collect::<Vec<_>>());
+    println!("natives called: {:?}", called());
     println!("slowest tick: {} us", CONTROL.slowest.load(Relaxed));
     let _ = std::fs::remove_dir_all(&folder);
     assert_eq!(CONTROL.state.load(Relaxed), RUNNING, "0 never started, 2 refused to start, 3 panicked");

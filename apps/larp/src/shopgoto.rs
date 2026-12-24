@@ -735,7 +735,7 @@ unsafe fn homes(s: &mut State, me: [u64; 2]) {
                 s.homes.step = 1;
             }
             1 => {
-                let base = *(crate::modaddr::data(s.image + ITEM_DB) as *const usize);
+                let base = crate::shop::look::<usize>(crate::modaddr::data(s.image + ITEM_DB));
                 let Some(head) = read(base, 0x28) else {
                     s.homes.step = 9;
                     return;
@@ -744,7 +744,7 @@ unsafe fn homes(s: &mut State, me: [u64; 2]) {
                 let count = usize::from(u32_at(&head, 0x20) as u16);
                 let end = (s.homes.cursor + 3000).min(count);
                 for i in s.homes.cursor..end {
-                    let key = *((table + i * 0x40) as *const u32);
+                    let key = crate::shop::look::<u32>(table + i * 0x40);
                     let (cat, _) = info(s, key);
                     let e = s.homes.categories.entry(cat).or_default();
                     e.0 += 1;

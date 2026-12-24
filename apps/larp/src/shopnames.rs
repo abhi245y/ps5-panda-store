@@ -224,15 +224,6 @@ fn the_build_check_takes_a_hook_on_the_lock_only() {
     assert!(build_check(t.0).is_err());
 }
 
-/// What a native handler is given (as in `shop.rs`).
-#[repr(C)]
-struct Context {
-    args: *mut u64,
-    results: *mut u64,
-    argc: i32,
-    reserved: u32,
-}
-
 /// The first result cell of the native handler at `at` called with `args`
 /// (at most 8).
 ///
@@ -240,17 +231,8 @@ struct Context {
 /// On a script thread of the title, inside a native call; `at` is a native
 /// handler of this build and `args` are what it takes.
 unsafe fn native(at: usize, args: &[u64]) -> u64 {
-    if at < 0x1_0000 {
-        return 0;
-    }
-    let mut cells = [0u64; 8];
-    cells[..args.len()].copy_from_slice(args);
-    let mut results = [0u64; 4];
-    let mut context = Context { args: cells.as_mut_ptr(), results: results.as_mut_ptr(), argc: args.len() as i32, reserved: 0 };
     // SAFETY: by contract.
-    let handler: extern "C" fn(*mut Context) = unsafe { std::mem::transmute(at) };
-    handler(&mut context);
-    results[0]
+    unsafe { crate::shop::call(at, args)[0] }
 }
 
 /// Set when a label string was not what this build makes: no more calls.

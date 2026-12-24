@@ -1,0 +1,245 @@
+//! The mod and the stand-in game of fakegame.rs in two processes, as on the PS5: only the
+//! helper runs beside the title, and the title's memory does not exist on the mod's side,
+//! so whatever still reaches for it directly ends this test.
+use super::channel::*;
+use super::{CONTROL, FOLDER_HERE, RUNNING, helper, outside, say, tell_panics};
+use std::collections::BTreeMap;
+use std::ffi::{c_int, c_void};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
+use std::time::{Duration, Instant};
+
+unsafe extern "C" {
+    fn mmap(at: *mut c_void, n: usize, prot: c_int, flags: c_int, fd: c_int, off: i64) -> *mut c_void;
+    fn mincore(at: *mut c_void, n: usize, out: *mut u8) -> c_int;
+    fn fork() -> c_int;
+    fn waitpid(pid: c_int, status: *mut c_int, options: c_int) -> c_int;
+    fn _exit(code: c_int) -> !;
+}
+
+const SHARED: usize = 0x3_0000_0000;
+pub static MAPPED: AtomicUsize = AtomicUsize::new(0);
+
+/// New zeroed shared memory number `n`, at the same address in a later fork.
+fn shared(n: usize) -> *mut u8 {
+    let at = SHARED + n * 0x100_0000;
+    // SAFETY: a fixed new mapping (SHARED | FIXED_NOREPLACE | ANONYMOUS) at an address free in a test process.
+    let p = unsafe { mmap(at as *mut c_void, SHARED_BYTES, 3, 0x10_0000 | 0x21, -1, 0) };
+    assert_eq!(p as usize, at, "no room for the shared memory");
+    MAPPED.store(at, Relaxed);
+    p.cast()
+}
+
+/// Where a native was given an address that means nothing to the game.
+static UNMARKED: Mutex<BTreeMap<(usize, usize), u32>> = Mutex::new(BTreeMap::new());
+pub fn only_shared(at: usize, args: &[u64]) {
+    let base = MAPPED.load(Relaxed);
+    for (i, &v) in args.iter().enumerate() {
+        let v = v as usize;
+        let mut out = 0u8;
+        // SAFETY: only asks whether that page exists.
+        let here = v >= 0x1_0000 && v >> 47 == 0 && unsafe { mincore((v & !0xfff) as *mut c_void, 1, &mut out) } == 0;
+        if here && !(base..base + SHARED_BYTES).contains(&v) {
+            *UNMARKED.lock().unwrap().entry((at, i)).or_default() += 1;
+        }
+    }
+}
+
+/// Runs `payload` in a new process and the hook here for `seconds`: the longest hook call,
+/// and the longest in the second half.
+fn beside(c: *mut Channel, seconds: f32, payload: impl FnOnce()) -> (Duration, Duration) {
+    // SAFETY: this process has one thread, so the child is whole.
+    let child = unsafe { fork() };
+    if child == 0 {
+        payload();
+        // SAFETY: no destructors wanted.
+        unsafe { _exit(0) };
+    }
+    let (start, all) = (Instant::now(), Duration::from_secs_f32(seconds));
+    let (mut longest, mut late) = (Duration::ZERO, Duration::ZERO);
+    while start.elapsed() < all {
+        let one = Instant::now();
+        // SAFETY: the channel is mapped.
+        unsafe { helper::tick(c) };
+        longest = longest.max(one.elapsed());
+        if start.elapsed() > all / 2 {
+            late = late.max(one.elapsed());
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // SAFETY: ours.
+    unsafe {
+        (*c).stop.store(1, Release);
+        let mut status = 0;
+        assert_eq!(waitpid(child, &mut status, 0), child);
+    }
+    (longest, late)
+}
+
+static LOCKED: AtomicU64 = AtomicU64::new(0);
+extern "C" fn lock(n: u64) -> u64 {
+    LOCKED.fetch_add(n, Relaxed)
+}
+extern "C" fn unlock(n: u64) -> u64 {
+    LOCKED.fetch_sub(n, Relaxed)
+}
+fn locks_known() {
+    // In these small tests the "game" is this program itself.
+    CONTROL.code_start.store(1, Relaxed);
+    CONTROL.code_end.store(u64::MAX, Relaxed);
+    outside::LOCK_AT.store(lock as *const () as usize, Relaxed);
+    outside::UNLOCK_AT.store(unlock as *const () as usize, Relaxed);
+}
+fn call_there(f: extern "C" fn(u64) -> u64) {
+    // SAFETY: a stub for a function of this shape.
+    let f: extern "C" fn(u64) -> u64 = unsafe { std::mem::transmute(outside::function(f as *const () as usize)) };
+    f(5);
+}
+fn start(at: *mut u8, tick: fn() -> bool) {
+    // SAFETY: from `shared`.
+    unsafe { outside::run(at, tick) }.unwrap();
+}
+
+/// The payload ends while it holds a lock: the game must get it back and go on.
+fn a_dead_payload_does_not_keep_a_lock() {
+    let at = shared(1);
+    let c: *mut Channel = at.cast();
+    let (longest, after) = beside(c, 0.6, || {
+        locks_known();
+        start(at, || {
+            call_there(lock);
+            // SAFETY: that is the test.
+            unsafe { _exit(7) }
+        });
+        std::thread::sleep(Duration::from_secs(5));
+    });
+    // SAFETY: ours.
+    let dead = unsafe { (*c).dead.load(Relaxed) };
+    println!("dead with a lock: dead {dead}, locks left {}, longest call {longest:?}, later {after:?}", LOCKED.load(Relaxed));
+    assert!(dead == 1 && LOCKED.load(Relaxed) == 0);
+    assert!(longest < Duration::from_millis(150) && after < Duration::from_millis(2));
+}
+
+/// The payload is slow, then ends without a lock: the game waits its share and no more.
+fn a_slow_or_ended_payload_does_not_stop_the_game() {
+    let at = shared(2);
+    let c: *mut Channel = at.cast();
+    let (longest, after) = beside(c, 1.0, || {
+        locks_known();
+        start(at, || {
+            call_there(lock);
+            call_there(unlock);
+            std::thread::sleep(Duration::from_millis(20));
+            outside::TICKS.load(Relaxed) < 5
+        });
+        std::thread::sleep(Duration::from_millis(400));
+    });
+    // SAFETY: ours.
+    let (late, hits) = unsafe { ((*c).late.load(Relaxed), (*c).hits.load(Relaxed)) };
+    println!("slow payload: went on without it {late} times in {hits} calls, longest call {longest:?}, after its end {after:?}, locks left {}", LOCKED.load(Relaxed));
+    assert!((5..=8).contains(&late) && LOCKED.load(Relaxed) == 0);
+    assert!(longest < Duration::from_millis(12) && after < Duration::from_millis(2));
+}
+
+/// Memory is copied both ways, and what is not there is refused.
+fn memory_goes_both_ways() {
+    static THERE: [AtomicU64; 3000] = [const { AtomicU64::new(7) }; 3000];
+    static ANSWER: AtomicU32 = AtomicU32::new(0);
+    let at = shared(3);
+    let c: *mut Channel = at.cast();
+    beside(c, 0.4, || {
+        start(at, || {
+            let there = THERE.as_ptr() as usize;
+            let mut got = vec![0u8; 24000];
+            let new: Vec<u8> = (0..20001u32).map(|i| i as u8).collect();
+            let ok = outside::read(there, &mut got)
+                && got.chunks(8).all(|c| c == 7u64.to_le_bytes())
+                && outside::write(there + 3, &new)
+                && outside::read(there + 3, &mut got[..20001])
+                && got[..20001] == new
+                && THERE[0].load(Relaxed) == 7 // this process has its own
+                && !outside::read(0x10, &mut got[..8])
+                && !outside::write(0x10, &new[..8])
+                && outside::read(there, &mut got[..8]);
+            ANSWER.store(if ok { 42 } else { 1 }, Relaxed);
+            outside::kept(1)[0] = u64::from(ANSWER.load(Relaxed));
+            false
+        });
+        std::thread::sleep(Duration::from_millis(200));
+    });
+    // SAFETY: the first kept cell.
+    assert_eq!(unsafe { *(at.add(CHANNEL_BYTES) as *const u64) }, 42, "a copy was wrong");
+    println!("memory goes both ways: ok");
+}
+
+/// As fakegame's: PS5_PARTS and PS5_SECONDS.
+fn the_mod_runs_beside_the_game() {
+    let parts = std::env::var("PS5_PARTS").unwrap_or_default();
+    let seconds: f32 = std::env::var("PS5_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(5.0);
+    let folder = std::env::temp_dir().join(format!("pandamart-split-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("phonemod.ini"), format!("LARP_PARTS={parts}\n")).unwrap();
+    let at = shared(0);
+    // SAFETY: one thread so far.
+    let game = unsafe { fork() };
+    if game == 0 {
+        std::thread::Builder::new().stack_size(330 << 10).spawn(move || {
+            super::fakegame::title();
+            let c = MAPPED.load(Relaxed) as *mut Channel;
+            let (end, mut calls) = (Instant::now() + Duration::from_secs_f32(seconds), Vec::new());
+            while Instant::now() < end {
+                let one = Instant::now();
+                // SAFETY: the channel is mapped, the title's natives are there.
+                unsafe { helper::tick(c) };
+                calls.push(one.elapsed().as_nanos() as u64 / 1000);
+                std::thread::sleep(Duration::from_millis(4));
+            }
+            // SAFETY: ours.
+            let late = unsafe {
+                (*c).stop.store(1, Release);
+                (*c).late.load(Relaxed)
+            };
+            calls.sort_unstable();
+            println!("natives called: {:?}", super::fakegame::called());
+            println!("game side: {} hook calls, in the middle {} us, 99 of 100 under {} us, longest {} us, went on without the mod {late} times",
+                calls.len(), calls[calls.len() / 2], calls[calls.len() * 99 / 100], calls[calls.len() - 1]);
+        }).unwrap().join().unwrap();
+        // SAFETY: done.
+        unsafe { _exit(0) };
+    }
+    CONTROL.title.store(super::fakegame::BASE as u64, Relaxed);
+    CONTROL.code_start.store(super::fakegame::BASE as u64, Relaxed);
+    CONTROL.code_end.store((super::fakegame::BASE + 0x8f6_c000) as u64, Relaxed);
+    FOLDER_HERE.set(folder.to_str().unwrap().to_owned().leak()).unwrap();
+    tell_panics();
+    // SAFETY: from `shared`.
+    unsafe { outside::run(at, super::outside_tick) }.unwrap();
+    let mut status = -1;
+    // SAFETY: our child.
+    assert_eq!(unsafe { waitpid(game, &mut status, 0) }, game);
+    say("the game has ended");
+    let log = super::fakegame::log();
+    println!("{log}");
+    let unmarked = UNMARKED.lock().unwrap();
+    let names = super::fakegame::names();
+    for ((at, arg), n) in unmarked.iter() {
+        let name = names.iter().find(|n| n.1 + super::fakegame::BASE == *at).map_or("?", |n| n.0);
+        println!("UNMARKED ADDRESS: {name} argument {arg}, {n} times");
+    }
+    println!("ticks: {}, slowest tick: {} us", outside::TICKS.load(Relaxed), CONTROL.slowest.load(Relaxed));
+    let _ = std::fs::remove_dir_all(&folder);
+    let _ = std::panic::take_hook(); // the mod's own writes to the log printed above
+    assert_eq!(status, 0, "the game's side ended badly");
+    assert_eq!(CONTROL.state.load(Relaxed), RUNNING, "0 never started, 2 refused to start, 3 panicked");
+    assert!(log.contains("world: began"), "the world never began");
+    assert!(!log.contains("a missing function was called") && !log.contains("away from the work thread"));
+    assert!(unmarked.is_empty(), "the game was given addresses of this process");
+}
+
+pub fn main() {
+    a_dead_payload_does_not_keep_a_lock();
+    a_slow_or_ended_payload_does_not_stop_the_game();
+    memory_goes_both_ways();
+    the_mod_runs_beside_the_game();
+    println!("PASSED");
+}

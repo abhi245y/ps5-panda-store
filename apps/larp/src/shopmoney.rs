@@ -1294,7 +1294,7 @@ unsafe fn charge_request(image: usize, inventory: u32, price: u32, into: Option<
     }
     // SAFETY: our leaked entry; the title reads it while processing this request.
     unsafe {
-        *(at as *mut u32) = price + 1;
+        crate::shop::put::<u32>(at, price + 1);
         cash_request(image, inventory, 1, CHARGE_KEY, into, &[payer])
     }
 }
@@ -1317,7 +1317,7 @@ pub(crate) unsafe fn raw_request(image: usize, inventory: u32, count: u32, charg
                 if at == 0 {
                     return Err("no charge record".into());
                 }
-                *(at as *mut u32) = price + 1;
+                crate::shop::put::<u32>(at, price + 1);
                 CHARGE_KEY
             }
             None => INCOME_KEY,
@@ -1335,7 +1335,7 @@ pub(crate) unsafe fn request_end(image: usize, inventory: u32, id: u64) -> Optio
     // SAFETY: the title's two lookups, which only read; on a script thread.
     unsafe {
         let Ok(record) = crate::shop::request_record(image, inventory, id as u32) else { return crate::shop::NOT_KNOWN.map(|s| (s, 0)) };
-        (record != 0).then(|| (*((record + 0xec) as *const i32), *((record + 0xc) as *const u32)))
+        (record != 0).then(|| (crate::shop::look::<i32>(record + 0xec), crate::shop::look::<u32>(record + 0xc)))
     }
 }
 
@@ -1427,7 +1427,7 @@ unsafe fn cell_for_cash(image: usize, inventory: u32, s: &Item, replacement: Opt
                 .is_some_and(|b| u32_at(&b, 0) == CASH)
             && read_u64(obj + 0x18) == Some(s.count as u64);
         if ok && let Some(value) = replacement {
-            ((obj + 0x18) as *mut i64).write_volatile(value);
+            crate::shop::put::<i64>(obj + 0x18, value);
         }
         unlock(image + COMMAND_LOCK);
         ok.then_some(obj)
@@ -1478,12 +1478,12 @@ unsafe fn move_value(image: usize, inventory: u32, to: &Item, cap: i64, from: &[
         let lock: Lock = std::mem::transmute(crate::modaddr::function(image + LOCK));
         let unlock: Lock = std::mem::transmute(crate::modaddr::function(image + UNLOCK));
         lock(image + COMMAND_LOCK);
-        let cell = (target + 0x18) as *mut i64;
-        if cell.read_volatile() == to.count && plan.iter().all(|p| ((p.0 + 0x18) as *const i64).read_volatile() == p.1) {
+        let cell = target + 0x18;
+        if crate::shop::look::<i64>(cell) == to.count && plan.iter().all(|p| crate::shop::look::<i64>(p.0 + 0x18) == p.1) {
             for &(obj, _, becomes, _) in &plan {
-                ((obj + 0x18) as *mut i64).write_volatile(becomes);
+                crate::shop::put::<i64>(obj + 0x18, becomes);
             }
-            cell.write_volatile(to.count + moved);
+            crate::shop::put::<i64>(cell, to.count + moved);
             done = true;
         }
         unlock(image + COMMAND_LOCK);
@@ -1777,7 +1777,7 @@ unsafe fn next_part(image: usize, inventory: u32, remaining: i64, tries: &mut u3
             if p.pocket - 2 >= remaining && !skip.contains(&p.wallet.unwrap_or_default()) {
                 let w = p.mine.iter().copied().find(|c| Some(c.guid) == p.wallet).expect("the wallet is among his stacks");
                 let at = CHARGE_AMOUNT_AT.load(Ordering::Relaxed);
-                *(at as *mut u32) = remaining as u32 + 1;
+                crate::shop::put::<u32>(at, remaining as u32 + 1);
                 let r = cash_request(image, inventory, 1, CHARGE_KEY, Some(into), &[])?;
                 return Ok((r, w, remaining, place));
             }

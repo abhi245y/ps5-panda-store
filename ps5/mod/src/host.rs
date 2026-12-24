@@ -105,6 +105,10 @@ fn safe_read(at: usize, into: &mut [u8]) -> bool {
     if at < CONTROL.code_end.load(Relaxed) as usize && end > CONTROL.code_start.load(Relaxed) as usize {
         return false;
     }
+    #[cfg(feature = "split")]
+    if !cfg!(feature = "fakegame") || FOLDER_HERE.get().is_some() {
+        return outside::read(at, into);
+    }
     let mut held = PIPE.lock().unwrap_or_else(|e| e.into_inner());
     if held.is_none() {
         let mut fds = [0; 2];
@@ -255,3 +259,34 @@ pub extern "C" fn script_hook(lock: *mut c_void) -> usize {
 #[cfg(feature = "fakegame")]
 #[path = "fakegame.rs"]
 pub mod fakegame;
+
+// The mod in a payload of its own. ../../DESIGN-split.md
+#[cfg(feature = "split")]
+#[path = "../../split/channel.rs"]
+pub mod channel;
+#[cfg(feature = "split")]
+#[path = "../../split/outside.rs"]
+pub mod outside;
+#[cfg(all(feature = "split", feature = "fakegame"))]
+#[path = "../../split/helper.rs"]
+pub mod helper;
+#[cfg(all(feature = "split", feature = "fakegame"))]
+#[path = "fakesplit.rs"]
+pub mod fakesplit;
+
+/// The settings' folder, once known.
+#[cfg(feature = "split")]
+static FOLDER_HERE: OnceLock<&'static str> = OnceLock::new();
+
+/// One tick on the payload's work thread; false when the mod is off.
+#[cfg(feature = "split")]
+fn outside_tick() -> bool {
+    static LOCKS: std::sync::Once = std::sync::Once::new();
+    LOCKS.call_once(|| {
+        let title = CONTROL.title.load(Relaxed) as usize;
+        outside::LOCK_AT.store(title + 0x1050, Relaxed);
+        outside::UNLOCK_AT.store(title + 0x1000, Relaxed);
+    });
+    enter(FOLDER_HERE.get().copied().unwrap_or("/nowhere"));
+    CONTROL.state.load(Relaxed) <= RUNNING
+}

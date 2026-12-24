@@ -655,16 +655,16 @@ unsafe fn with_program<R>(image: usize, prog: usize, f: impl FnOnce() -> R) -> O
     // the current frame pointer is put back before returning.
     unsafe {
         std::ptr::write_bytes(frame as *mut u8, 0, 56);
-        *(frame as *mut usize) = code;
-        *((frame + 0x08) as *mut usize) = prog;
-        *((frame + 0x10) as *mut usize) = stack;
-        *((frame + 0x18) as *mut usize) = locals;
-        *((frame + 0x20) as *mut usize) = locals;
-        *((t + 0x48) as *mut usize) = frame;
+        crate::shop::put::<usize>(frame, code);
+        crate::shop::put::<usize>(frame + 0x08, prog);
+        crate::shop::put::<usize>(frame + 0x10, stack);
+        crate::shop::put::<usize>(frame + 0x18, locals);
+        crate::shop::put::<usize>(frame + 0x20, locals);
+        crate::shop::put::<usize>(t + 0x48, frame);
     }
     let r = f();
     // SAFETY: as above.
-    unsafe { *((t + 0x48) as *mut usize) = cur };
+    unsafe { crate::shop::put::<usize>(t + 0x48, cur) };
     Some(r)
 }
 
@@ -1350,19 +1350,19 @@ fn script_hash_fast(image: usize) -> u32 {
     unsafe {
         let t: usize;
         std::arch::asm!("mov {}, gs:[0x58]", out(reg) t, options(nostack, readonly, preserves_flags));
-        let block = *((t + slot * 8) as *const usize);
+        let block = crate::shop::look::<usize>(t + slot * 8);
         if block < 0x1_0000 {
             return 0;
         }
-        let c = *((block + 0x1478) as *const usize);
+        let c = crate::shop::look::<usize>(block + 0x1478);
         if c < 0x1_0000 || c >> 47 != 0 {
             return 0;
         }
-        let th = *((c + 8) as *const usize);
+        let th = crate::shop::look::<usize>(c + 8);
         if th < 0x1_0000 || th >> 47 != 0 {
             return 0;
         }
-        *((th + 0x2b8) as *const u32)
+        crate::shop::look::<u32>(th + 0x2b8)
     }
 }
 

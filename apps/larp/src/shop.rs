@@ -45,6 +45,9 @@ const CONTROL_ITEM: u32 = 0x2077_09b7;
 
 /// Zeroed memory that lives as long as the process, as 8-byte cells.
 pub(crate) fn cells(n: usize) -> &'static mut [u64] {
+    #[cfg(feature = "split")]
+    return crate::ps5::outside::kept(n);
+    #[cfg(not(feature = "split"))]
     Box::leak(vec![0u64; n].into_boxed_slice())
 }
 
@@ -597,12 +600,68 @@ struct Context {
     reserved: u32,
 }
 
+/// The number at `at` in the game's memory (0 if the game runs in another process
+/// and has nothing there).
+///
+/// # Safety
+/// `at` is mapped and aligned for `T`, a plain number or an array of them.
+pub(crate) unsafe fn look<T: Copy>(at: usize) -> T {
+    #[cfg(feature = "split")]
+    {
+        let mut v = std::mem::MaybeUninit::<T>::zeroed();
+        // SAFETY: the bytes of `v`; every pattern is a number.
+        unsafe {
+            if !crate::ps5::outside::read(at, std::slice::from_raw_parts_mut(v.as_mut_ptr().cast(), size_of::<T>())) {
+                tracing::warn!("shop: nothing to read at {at:#x}");
+                v = std::mem::MaybeUninit::zeroed();
+            }
+            v.assume_init()
+        }
+    }
+    #[cfg(not(feature = "split"))]
+    // SAFETY: by contract.
+    unsafe {
+        (at as *const T).read_volatile()
+    }
+}
+
+/// Writes the number at `at` in the game's memory.
+///
+/// # Safety
+/// As [`look`], and writable.
+pub(crate) unsafe fn put<T: Copy>(at: usize, v: T) {
+    #[cfg(feature = "split")]
+    // SAFETY: the bytes of `v`.
+    if !crate::ps5::outside::write(at, unsafe { std::slice::from_raw_parts((&raw const v).cast(), size_of::<T>()) }) {
+        tracing::error!("shop: could not write at {at:#x}");
+    }
+    #[cfg(not(feature = "split"))]
+    // SAFETY: by contract.
+    unsafe {
+        (at as *mut T).write_volatile(v);
+    }
+}
+
 /// Calls the native handler at `at` with `args`; its four result cells.
 ///
 /// # Safety
 /// On a script thread of the title, inside a native call; `at` is a native
 /// handler and `args` are what it takes.
 pub(crate) unsafe fn call(at: usize, args: &[u64]) -> [u64; 4] {
+    #[cfg(feature = "split")]
+    if crate::ps5::outside::in_game(at) {
+        return crate::ps5::outside::native(at, args);
+    }
+    // SAFETY: by contract.
+    unsafe { call_here(at, args) }
+}
+
+/// [`call`] in this process: with the game in another one, only our own
+/// [`host_player_adapter`].
+///
+/// # Safety
+/// As [`call`].
+unsafe fn call_here(at: usize, args: &[u64]) -> [u64; 4] {
     if at < 0x1_0000 {
         return [0; 4];
     }
@@ -901,7 +960,7 @@ fn work(original: usize) {
                         if record != 0 {
                             let bytes = std::slice::from_raw_parts(record as *const u8, 0x140);
                             let hex: String = bytes.chunks(8).map(|c| c.iter().map(|b| format!("{b:02x}")).collect::<String>() + " ").collect();
-                            tracing::info!("shop test: request {sent:#x} record state {} bytes {hex}", *((record + 0xec) as *const i32));
+                            tracing::info!("shop test: request {sent:#x} record state {} bytes {hex}", crate::shop::look::<i32>(record + 0xec));
                         }
                     }
                 }
@@ -1091,7 +1150,7 @@ fn watch_request() {
             tracing::info!("shop test: request {sent:#x} record gone");
             return;
         }
-        let state = i64::from(*((record + 0xec) as *const i32));
+        let state = i64::from(crate::shop::look::<i32>(record + 0xec));
         if STATE.swap(state, Ordering::Relaxed) != state {
             let bytes = std::slice::from_raw_parts(record as *const u8, 0x180);
             let hex: String = bytes.chunks(8).map(|c| c.iter().map(|b| format!("{b:02x}")).collect::<String>() + " ").collect();
@@ -1358,11 +1417,11 @@ pub(crate) const NOT_KNOWN: Option<i32> = if cfg!(feature = "ps5") { Some(0) } e
 pub(crate) unsafe fn request_record(image: usize, inventory: u32, id: u32) -> Result<usize, ()> {
     // SAFETY: the title's two lookups, which only read; on a script thread.
     unsafe {
-        let inventories = *(crate::modaddr::data(image + internal::INVENTORIES) as *const usize);
+        let inventories = crate::shop::look::<usize>(crate::modaddr::data(image + internal::INVENTORIES));
         let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_INVENTORY));
         let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_REQUEST));
         let inv = find_inventory(inventories, inventory);
-        if inv == 0 { Err(()) } else { Ok(find_request(*((inv + 0x10) as *const usize), id)) }
+        if inv == 0 { Err(()) } else { Ok(find_request(crate::shop::look::<usize>(inv + 0x10), id)) }
     }
 }
 
@@ -1431,15 +1490,15 @@ unsafe fn request_state(image: usize, inventory: u32, sent: u64) -> Option<i32> 
     // SAFETY: the title's two lookups, which only read; on a script thread.
     unsafe {
         let Ok(record) = request_record(image, inventory, sent as u32) else { return NOT_KNOWN };
-        if record != 0 && matches!(*((record + 0xec) as *const i32), 5 | 6) {
-            let key = (record, *((record + 0xec) as *const i32));
+        if record != 0 && matches!(crate::shop::look::<i32>(record + 0xec), 5 | 6) {
+            let key = (record, crate::shop::look::<i32>(record + 0xec));
             let mut seen = RECORDS_SEEN.lock().unwrap();
             if !seen.contains(&key) {
                 seen.push(key);
                 tracing::info!("shop record: request {sent:#x} state {}: {}", key.1, peek(record, 0x180));
             }
         }
-        (record != 0).then(|| *((record + 0xec) as *const i32))
+        (record != 0).then(|| crate::shop::look::<i32>(record + 0xec))
     }
 }
 
@@ -2821,13 +2880,13 @@ fn property_probe(now: u64) {
         match PROPS.load(Ordering::Relaxed) {
             0 if now > first + 90_000 => {
                 PROPS.store(1, Ordering::Relaxed);
-                let base = *(crate::modaddr::data(image + internal::ITEM_DB) as *const usize);
+                let base = crate::shop::look::<usize>(crate::modaddr::data(image + internal::ITEM_DB));
                 if base == 0 {
                     tracing::warn!("shop props: no item database");
                     return;
                 }
-                let table = *((base + 0x18) as *const usize);
-                let count = usize::from(*((base + 0x20) as *const u16));
+                let table = crate::shop::look::<usize>(base + 0x18);
+                let count = usize::from(crate::shop::look::<u16>(base + 0x20));
                 let mut found = Vec::new();
                 // The item info of two owned properties, a garage and a
                 // bike: the cells the properties share and the others do
@@ -2851,7 +2910,7 @@ fn property_probe(now: u64) {
                 tracing::info!("shop props: marking cells {marks:?}");
                 if !marks.is_empty() {
                     for i in 0..count {
-                        let key = *((table + i * 0x40) as *const u32);
+                        let key = crate::shop::look::<u32>(table + i * 0x40);
                         let Some(o) = info(key, third) else { continue };
                         if marks.iter().all(|&c| o[c] == known[0][c]) {
                             let owned = call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(key), 0])[0] as i64;
@@ -3190,7 +3249,7 @@ fn kinds_probe(now: u64) {
             }
         } else {
             let at = image + KIND_CHECK;
-            let old: [u8; 3] = *(at as *const [u8; 3]);
+            let old: [u8; 3] = crate::shop::look::<[u8; 3]>(at);
             match larp_loader::patch(at, &old, &[0xb0, 0x01, 0xc3]) {
                 Ok(()) => tracing::info!("shop kinds: the kind check at title+{KIND_CHECK:#x} allows every kind now (was {old:x?})"),
                 Err(e) => {
@@ -3239,10 +3298,10 @@ fn cats_probe(now: u64) {
         // SAFETY: the database is loaded 100 s in; reads.
         unsafe {
             let Some(r) = record(image, key) else { continue };
-            let l1 = *((r + 0x18) as *const usize);
-            let n1 = *((r + 0x10) as *const u32) as usize;
-            let l2 = *((r + 0x28) as *const usize);
-            let n2 = *((r + 0x20) as *const u32) as usize;
+            let l1 = crate::shop::look::<usize>(r + 0x18);
+            let n1 = crate::shop::look::<u32>(r + 0x10) as usize;
+            let l2 = crate::shop::look::<usize>(r + 0x28);
+            let n2 = crate::shop::look::<u32>(r + 0x20) as usize;
             let mut out = [0u64; 96];
             call(image + ITEM_INFO, &[u64::from(key), out.as_mut_ptr() as u64, 0]);
             tracing::info!("shop cats: house {key:08x} info {:x?} lists {n1} {n2}: A {} | B {}", &out[..8], peek(l1, (n1 * 0x20).min(0x80)), peek(l2, (n2 * 0x20).min(0x60)));
@@ -3269,12 +3328,12 @@ fn cats_probe(now: u64) {
                     })
                     .collect()
             };
-            let base = *(crate::modaddr::data(image + internal::ITEM_DB) as *const usize);
-            let (table, count) = if base == 0 { (0, 0) } else { (*((base + 0x18) as *const usize), usize::from(*((base + 0x20) as *const u16))) };
-            if let Some(entry) = (0..count).map(|i| table + i * 0x40).find(|e| *(*e as *const u32) == key) {
-                let a = *((entry + 0x20) as *const usize);
+            let base = crate::shop::look::<usize>(crate::modaddr::data(image + internal::ITEM_DB));
+            let (table, count) = if base == 0 { (0, 0) } else { (crate::shop::look::<usize>(base + 0x18), usize::from(crate::shop::look::<u16>(base + 0x20))) };
+            if let Some(entry) = (0..count).map(|i| table + i * 0x40).find(|e| crate::shop::look::<u32>(*e) == key) {
+                let a = crate::shop::look::<usize>(entry + 0x20);
                 tracing::info!("shop cats: {name} entry {entry:#x}: at +0x20 {a:#x}: {}", peek(a, 0xa0));
-                let list = *((a + 0x18) as *const usize);
+                let list = crate::shop::look::<usize>(a + 0x18);
                 tracing::info!("shop cats: {name} list at +0x18 {list:#x}: {}", peek(list, 0x1c0));
             }
             tracing::info!("shop cats: {name} {key:#010x} ok {ok} category {cat:#010x} cells {:x?}; fits {:?}; has {:?}", &out[..5], list(FITS_SLOT_COUNT, FITS_SLOT_INFO), list(HAS_SLOT_COUNT, HAS_SLOT_INFO));
@@ -3292,13 +3351,13 @@ pub(crate) const HOUSE_DONOR: u32 = 0x01c6_75fb;
 unsafe fn record(image: usize, key: u32) -> Option<usize> {
     // SAFETY: by contract; the table's layout is phone-mod\FINDINGS.md's.
     unsafe {
-        let base = *(crate::modaddr::data(image + internal::ITEM_DB) as *const usize);
+        let base = crate::shop::look::<usize>(crate::modaddr::data(image + internal::ITEM_DB));
         if base == 0 {
             return None;
         }
-        let table = *((base + 0x18) as *const usize);
-        let count = usize::from(*((base + 0x20) as *const u16));
-        (0..count).map(|i| table + i * 0x40).find(|e| *(*e as *const u32) == key).map(|e| *((e + 0x20) as *const usize)).filter(|r| *r != 0)
+        let table = crate::shop::look::<usize>(base + 0x18);
+        let count = usize::from(crate::shop::look::<u16>(base + 0x20));
+        (0..count).map(|i| table + i * 0x40).find(|e| crate::shop::look::<u32>(*e) == key).map(|e| crate::shop::look::<usize>(e + 0x20)).filter(|r| *r != 0)
     }
 }
 
@@ -3350,12 +3409,12 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
     }
     // SAFETY: by contract.
     unsafe {
-        let base = *(crate::modaddr::data(image + internal::ITEM_DB) as *const usize);
+        let base = crate::shop::look::<usize>(crate::modaddr::data(image + internal::ITEM_DB));
         if base == 0 {
             return false;
         }
-        let table = *((base + 0x30) as *const usize);
-        let count = usize::from(*((base + 0x38) as *const u16));
+        let table = crate::shop::look::<usize>(base + 0x30);
+        let count = usize::from(crate::shop::look::<u16>(base + 0x38));
         let old = std::slice::from_raw_parts(table as *const [u8; 0x28], count);
         let key_of = |e: &[u8; 0x28]| u32::from_le_bytes([e[0], e[1], e[2], e[3]]);
         let find = |k: u32| old.binary_search_by_key(&k, key_of).ok().map(|i| old[i]);
@@ -3404,8 +3463,8 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
         tracing::info!("shop lend: donor entries car {:x?} house {:x?}", car, house);
         // The longer table first (the old count still finds what it found),
         // then its length.
-        *((base + 0x30) as *mut usize) = ours.as_ptr() as usize;
-        *((base + 0x38) as *mut [u16; 2]) = [n, n];
+        crate::shop::put::<usize>(base + 0x30, ours.as_ptr() as usize);
+        crate::shop::put::<[u16; 2]>(base + 0x38, [n, n]);
         COSTS_AT.store(ours.as_ptr() as usize, Ordering::Relaxed);
         COSTS_LEN.store(ours.len(), Ordering::Relaxed);
         tracing::info!("shop lend: {added} items the title does not sell have a cost entry now (table of {count} -> {n}, in memory only)");
@@ -3619,7 +3678,7 @@ extern "C" fn room_check(op: usize, result: usize, allow_full: u8) -> u8 {
     let sent = ADD_SENT.load(Ordering::Relaxed);
     let now = STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64;
     // SAFETY: the operation the title passed: +0x20 count change, +0x38 item id.
-    if key != 0 && sent != 0 && now < sent + 3000 && unsafe { *((op + 0x38) as *const u32) == key && *((op + 0x20) as *const i64) > 0 } {
+    if key != 0 && sent != 0 && now < sent + 3000 && unsafe { crate::shop::look::<u32>(op + 0x38) == key && crate::shop::look::<i64>(op + 0x20) > 0 } {
         tracing::info!("shop slot: no slot had room; item {key:08x} is let in");
         return 1;
     }

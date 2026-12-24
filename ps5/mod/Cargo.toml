@@ -20,10 +20,18 @@ name = "fakegame"
 path = "src/main.rs"
 required-features = ["fakegame"]
 
+# The same with the mod and the stand-in game in two processes.
+[[bin]]
+name = "fakesplit"
+path = "src/split.rs"
+required-features = ["fakegame", "split"]
+
 [features]
 default = ["ps5"]
 ps5 = []
 fakegame = ["ps5"]
+# The mod in a payload of its own, with only ../split/helper.rs in the game.
+split = ["ps5"]
 
 [dependencies]
 larp-i18n.workspace = true
