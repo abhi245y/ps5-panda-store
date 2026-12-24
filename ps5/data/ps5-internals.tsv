@@ -1,0 +1,95 @@
+group	kind	name	ps5_rva	evidence
+goto	global	DOOR_TABLE		
+hud	global	HANDLE_POOL		
+hud	global	HUD_LOG		
+hud	global	HUD_TABLE		
+look	look	LOOK_ATTACH_PED		
+look	look	LOOK_COPY20		
+look	look	LOOK_COPY4		
+look	look	LOOK_DESTROY_NOP		
+look	look	LOOK_FILL_ITEM		
+look	look	LOOK_NEW_INV		
+look	look	LOOK_ON_BUILT		
+look	look	LOOK_ON_FAILED_FREE		
+look	look	OUTFIT_COLLECTION_REQUEST		
+look	look	PED_RESOLVE		
+lot	lot	MOD_COMPONENT		
+lot	lot	PLATE_APPLY		
+lot	lot	PLATE_DATA		
+lot	lot	PLATE_GET		
+lot	lot	PLATE_SET		
+lot	lot	SHADER_COMPONENT		
+lot	lot	STATES		
+lot	lot	VEHICLE_EXTENSION		
+lot	lot	VEHICLE_OF_HANDLE		
+map	global	BLIP_POOL		
+money	func	BANK_FIGURE		The mod only checks its first bytes, never calls it. PS5's own: 0x3BA9430. The byte check in shown_bank() needs a PS5 version
+money	func	BUCKET_COUNT		WAITS for ENTITY_OF: 0x1ADDB30 (entity, item, bucket), called with currency_cash and both of the PC's bank buckets in 0x3BA93F0 and 0x1ADDA40
+money	global	COMMAND_LOCK	0xE6B6F10	argument of LOCK in 359 natives, PLAYER_PED_ID among them
+money	func	ENTITY_OF		SHAPE DIFFERS: 0x1ADFF60 (handle) returns a holder; the entity BUCKET_COUNT takes is at its +0x18. tools/live.py repeats the lookup
+money	func	FIND_ITEM		SHAPE DIFFERS: 0x30D2630 (list at inventory +0x10, id as two swapped u64 values), not a pointer to the id
+money	func	LOCK	0x1050	all 443 checked natives that lock call it; our hook has called it in the game (run 2)
+money	global	PLAYER_INFO	0xDCDBCB0	bank code reads its +0x9c as on the PC; live 2026-12-24: +0x9c is 0x460001, which passes the entity check in 0x1ADFF60
+money	func	UNLOCK	0x1000	tail call of the same natives with the same argument; undoes what 0x1050 counts at +0x18
+names	vtable	LABEL_VTABLE		
+names	func	TEXT_GET		
+names	func	TEXT_MAKE		
+names	func	TEXT_RELEASE		
+one_model	one_model	ARCHETYPE_KEYS		
+one_model	one_model	ARCHETYPE_STORE		
+one_model	one_model	CLASS_SIGNATURES		
+one_model	one_model	DRAWABLE_STORE		
+one_model	one_model	DRAWABLE_VTABLE		
+one_model	one_model	EFFECTS_BY_NAME		
+one_model	one_model	EFFECT_BASE		
+one_model	one_model	FRAGMENT_STORE		
+one_model	one_model	RAY_FRAME_RECORDS		
+one_model	one_model	STREAMING_TASKS		
+one_model	one_model	STREAMING_TASKS_START		
+one_model	one_model	TYPE_FILE_STORE		
+one_model	one_model	UPDATE_TASKS		
+phone	func	APPENDED_NOTIFY		
+phone	func	ARRAY_STORE		
+phone	func	FIELD_NOTIFY		
+phone	vtable	FOCUS_GAINED		
+phone	vtable	FOCUS_LOST		
+phone	func	SCRIPT_NEW		
+phone	func	WIDGET_SEND		
+photos	func	SCRIPT_OWNER		
+piece_boxes	func	BOX_ASK		
+piece_boxes	func	BOX_OF		
+probe	func	KIND_CHECK		
+probe	global	PROMPT_TYPES		
+probe	global	SAVE_RING		
+probe	global	SAVE_RING_COUNT		
+probe	global	SAVE_RING_INDEX		
+probe	global	SAVE_SLOT0		
+probe	global	SAVE_SLOT1		
+probe	global	SAVE_SLOT2		
+probe	global	SAVE_SLOT3		
+probe	global	SAVE_SLOT_POINTER0		
+probe	global	SAVE_SLOT_POINTER1		
+probe	global	SAVE_STATE		
+rooms	func	ENTITY_HANDLE		
+rooms	global	GLOBAL_TYPES		
+rooms	global	INTERIOR_POOL		
+rooms	global	OBJECT_POOL		
+rooms	global	PED_POOL		
+rooms	global	SCRIPT_ENTITIES		
+rooms	func	TASK_PIN		
+rooms	func	TASK_UNPIN		
+rooms	vtable	THREAD_VTABLE_BASE		
+rooms	vtable	THREAD_VTABLE_POOLED		
+rooms	vtable	THREAD_VTABLE_STORY		
+rooms	global	VEG_MODIFIERS		
+rooms	global	VEHICLE_POOL_OWNER		
+shop	func	FIND_INVENTORY	0x1C681D0	(manager, id), 143 callers; its table walk was repeated live and gave the right inventories; returns 0 or the inventory, items at +0x10 as on the PC
+shop	func	FIND_REQUEST		NOT FOUND: no function whose result is read at +0xec and +0x14 as on the PC
+shop	global	INVENTORIES	0xDCDBCA8	first argument of FIND_INVENTORY in two inventory natives; live 2026-12-24: 70 inventories, each holds its own id (tools/live.py)
+shop	global	ITEM_DB		WAITS for the live check: 0xDCF0030. The price natives and the game's other readers use the PC's three tables on it: +0x18/+0x20 rows 0x40, +0x30/+0x38 rows 0x28, +0x48/+0x50. Not 0xDCEDB10: that is another list (rows 0x68 at +0x58), used by FILLOUT_ITEM_INFO
+shop	func	ROOM_CHECK		WAITS for a hook test: 0x56BA040 (op, result, ..). Holds the refusal code 0x18f226cb, starts with the PC's test of bit 0x40 at arg2+0x58, reads the count at op+0x20 and the item at op+0x38 as our hook does. The only other function with the code, 0x20CF530, calls it
+shop	func	UNLOCK_GATE		NOT FOUND: the unlock list is 0xDCECD00 (UNLOCK natives). 0x24A9240 and 0x56C02C0 use it in the add path but do not take (key, mask*, result); it may be built into its caller
+tools	global	GARAGE_COUNT		
+tools	global	GARAGE_LIST		
+tools	global	GARAGE_SAFEHOUSES		
+tools	global	GARAGE_STORED		

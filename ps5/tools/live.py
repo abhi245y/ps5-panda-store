@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Compares addresses found in the copied program with the running game: read only, a few KB.
+Usage: live.py [host]. GTA VI 01.002.001 in story mode, ps5debug on port 744."""
+import socket, struct, sys
+BASE = 0x400000
+s = socket.create_connection((sys.argv[1] if len(sys.argv) > 1 else "192.168.1.22", 744), 5); s.settimeout(10)
+def rx(n):
+    b = bytearray()
+    while len(b) < n:
+        c = s.recv(n - len(b))
+        if not c: sys.exit("ps5debug closed the connection")
+        b += c
+    return bytes(b)
+def cmd(i, b=b""):
+    s.sendall(struct.pack("<III", 0xffaabbcc, i, len(b)) + b)
+    return struct.unpack("<I", rx(4))[0] == 0x80000000
+if not cmd(0xbdaa0001): sys.exit("no process list")
+ps = [(rx(32).split(b"\0")[0], struct.unpack("<I", rx(4))[0]) for _ in range(struct.unpack("<I", rx(4))[0])]
+game = [p for n, p in ps if n == b"eboot.bin"]
+if len(game) != 1: sys.exit(f"GTA VI is not running, or not alone: {game}")
+def read(a, n):
+    if not 0x10000 <= a < 1 << 47: return None
+    return rx(n) if cmd(0xbdaa0002, struct.pack("<IQI", game[0], a, n)) else None
+def q(a): b = read(a, 8); return struct.unpack("<Q", b)[0] if b else 0
+def d(a): b = read(a, 4); return struct.unpack("<I", b)[0] if b else None
+if (read(BASE + 0x6c7c1d0, 4) or b"") != b"\x55\x48\x89\xe5": sys.exit("not GTA VI 01.002.001")
+info = q(BASE + 0xdcdbcb0)
+print(f"PLAYER_INFO {info:#x}, handle at +0x9c {d(info + 0x9c):#x}" if info else "PLAYER_INFO null")
+if info:
+    # 0x1ADFF60 repeated: the player's handle to its holder, whose +0x18 is the entity the money functions take
+    h = d(info + 0x9c) or 0
+    b = read(q(BASE + 0xdcece58) + ((h & 0x1ffff) * d(BASE + 0xdcece4c) + 0x26) * 2, 2)
+    i, pool = struct.unpack("<H", b)[0] if b else 0xffff, q(BASE + 0xdcece68)
+    if h & 0x3e0000 == 0x60000 and i != 0xffff and pool:
+        holder = q(pool + 0x260) + i * q(pool + 0x268); entity = q(holder + 0x18)
+        print(f"  holder {holder:#x}, entity {entity:#x}: +8 {d(entity + 8) or 0:#x}, +0xc {d(entity + 0xc) or 0:#x} (0xa1212100 as in an inventory?)")
+    else: print("  no holder")
+inv = q(BASE + 0xdcdbca8)
+if inv:
+    n, table = d(inv + 0x77c8), q(inv + 0x77d0)
+    ids = []
+    for g in range(min(n or 0, 16)):
+        b = read(table + g * 0x110, 0x110) or bytes(0x110)
+        ids += [(struct.unpack_from("<I", b, 16 + i * 16)[0], struct.unpack_from("<Q", b, 24 + i * 16)[0]) for i in range(16) if table and b[i] < 0x80]
+    print(f"INVENTORIES {inv:#x}: {n} groups, {len(ids)} inventories")
+    for k, ptr in ids:
+        if ptr and k == 1 or ptr and k >> 24 == 0xb0: print(f"  id {k:#x} at {ptr:#x}, its own id fields {[hex(d(ptr + o) or 0) for o in (8, 12)]}, items at {q(ptr + 0x10):#x}")
+db = q(BASE + 0xdcedb10)
+if db:
+    # as the game's own lookup 0x5704A80 reads it: rows of 0x68 bytes, sorted by key
+    table, count = q(db + 0x58), struct.unpack("<H", read(db + 0x60, 2))[0]
+    print(f"ITEM_DB {db:#x}: table {table:#x}, count {count}")
+    for name, key in (("currency_cash", 0x7c407083), ("known vehicle", 0x6b73f22b), ("house donor", 0x01c675fb)):
+        lo, hi = 0, count
+        while lo < hi:
+            mid = (lo + hi) // 2; k = d(table + mid * 0x68)
+            if k is None: sys.exit("  a row cannot be read")
+            lo, hi = (mid + 1, hi) if k < key else (lo, mid)
+        row = read(table + lo * 0x68, 0x68) if lo < count else None
+        found = bool(row) and struct.unpack_from("<I", row)[0] == key
+        print(f"  {name} {key:#x}: {'found at row ' + str(lo) if found else 'NOT found'}", row.hex(" ", 8) if found else "")
+db = q(BASE + 0xdcf0030)
+if db:
+    # the mod's own way (shop.rs record() and lend_costs): the PC's offsets and row sizes
+    print(f"ITEM_DB {db:#x}")
+    for at, size in ((0x18, 0x40), (0x30, 0x28), (0x48, 0x28)):
+        table, count = q(db + at), struct.unpack("<H", read(db + at + 8, 2))[0]
+        print(f"  +{at:#x}: {count} rows of {size:#x} at {table:#x}")
+        for name, key in (("currency_cash", 0x7c407083), ("known vehicle", 0x6b73f22b), ("house donor", 0x01c675fb)):
+            lo, hi = 0, count
+            while lo < hi:
+                mid = (lo + hi) // 2; k = d(table + mid * size)
+                if k is None: sys.exit("  a row cannot be read")
+                lo, hi = (mid + 1, hi) if k < key else (lo, mid)
+            row = read(table + lo * size, size) if lo < count else None
+            found = bool(row) and struct.unpack_from("<I", row)[0] == key
+            print(f"    {name}: {'row ' + str(lo) + ': ' + row.hex(' ', 8) if found else 'not in it'}")
+            if found and size == 0x40: r = q(table + lo * size + 0x20); print(f"      record {r:#x}: {(read(r, 0x40) or b'').hex(' ', 8)}")
