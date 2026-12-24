@@ -1,0 +1,43 @@
+#!/bin/sh
+# After the PS5 build of the mod's library with --features split: the helper's image, then the payload around both.
+# Usage: build.sh LIBRARY BUILD-NAME [seconds in the game]. ../docker/build.sh sets the Rust flags.
+set -eu
+. "${PANDA_ENV:-/mnt/cloud1/ps5-pandamart/env.sh}"
+here=$(cd "$(dirname "$0")" && pwd); rust=$1; name=$2; lib=$PS5_PAYLOAD_SDK/target/lib
+[ "$rust" -nt "$here/../split/channel.rs" ] || { echo "the library is older than split/channel.rs"; exit 1; }
+sdk() { "$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -Wall -Wextra -Werror "$@"; }
+cd "$here/../helper"
+CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$here/target-cargo}/helper; export CARGO_TARGET_DIR
+cargo build -j2 --release --target x86_64-unknown-freebsd -Zbuild-std=core
+cd "$here"; rm -rf target; mkdir target; cd target
+llvm-ar x "$CARGO_TARGET_DIR/x86_64-unknown-freebsd/release/libhelper.a"
+sdk -fPIC -ffunction-sections -c ../../mod/shim.c -o shim.o
+# pandamart_setspecific is not used here: the loader wants that import, to find its way through libkernel.
+echo '{ global: script_hook; CONTROL; libkernel_ret; pandamart_setspecific; local: *; };' > exports
+ld.lld -shared --no-dependent-libraries -Bsymbolic --gc-sections --hash-style=sysv -z norelro -T ../../mod/image.ld \
+    --version-script=exports --unresolved-symbols=ignore-all -e script_hook -Map=image.map -o image.elf shim.o ./*.rcgu.o
+llvm-strip --strip-debug image.elf
+llvm-nm -D --defined-only image.elf | awk '{print "#define IMAGE_" $3 " 0x" $1 "ull"}' > image_symbols.h
+for l in libkernel libSceLibcInternal; do llvm-nm -D --defined-only "$lib/$l.so" | cut -d' ' -f3; done | sort -u > have
+llvm-nm -D --undefined-only image.elf | sed 's/^ *[Uw] //' | sort -u > need
+# A tool that failed leaves these empty.
+grep -q pthread_setspecific need
+grep -q '^mmap$' need
+grep -q '^mmap$' have
+[ "$(grep -c IMAGE_ image_symbols.h)" = 4 ]
+echo "helper: $(wc -c < image.elf) bytes, imports: $(tr '\n' ' ' < need)"
+comm -23 need have > missing
+if [ -s missing ]; then cat missing; echo "^ the PS5 does not have these"; exit 1; fi
+{ echo '#define NATIVES \'; awk -F'\t' 'NR > 1 && $4 != "" {print $4, $2}' ../../data/ps5-natives.tsv | sort | awk '{print "NATIVE(" $1 ", \"" $2 "\") \\"}'; echo; } > natives.h
+[ "$(grep -c "^NATIVE(" natives.h)" -gt 400 ]
+# The mod as an ordinary program: PS5 libraries export plain names, stat@FBSD_1.0 becomes stat.
+llvm-nm --undefined-only "$rust" 2>/dev/null | awk '$2 ~ /@FBSD/ {n=$2; sub(/@.*/, "", n); print $2, n}' | sort -u > rename
+echo "clock_nanosleep pandamart_clock_nanosleep" >> rename
+llvm-objcopy --redefine-syms=rename "$rust" mod.a
+cd ..
+sdk -c ../std-test/shim.c -o target/std.o
+program() { out=$1; shift; sdk -Wl,--gc-sections -Wl,--eh-frame-hdr -I../helper -Itarget -DBUILD="\"$name\"" "$@" -o "target/$out" main.c target/std.o target/mod.a "$lib/libunwind.a"; }
+program ps5-panda-store-selftest.elf -DSELFTEST -DSECONDS=12
+program ps5-panda-store.elf -DSECONDS="${3:-60}"
+llvm-strip --strip-debug target/*store*.elf
+ls -l target/*.elf; sha256sum target/ps5-panda-store-selftest.elf target/ps5-panda-store.elf

@@ -29,8 +29,11 @@ fn channel() -> Option<*mut Channel> {
 /// (this thread may hold some for good) and ends by leaving the process, not by unmapping.
 fn end_here(c: *mut Channel, why: &str) -> ! {
     tracing::error!("outside: {why}: the mod is off");
-    // SAFETY: an atomic in the mapped channel.
-    unsafe { (*c).stop.store(1, Release) };
+    // SAFETY: atomics in the mapped channel. It is our turn, or the helper has given us up and looks no more.
+    unsafe {
+        (*c).stop.store(1, Release);
+        (*c).turn.store(STOPPED, Release);
+    }
     loop {
         std::thread::sleep(Duration::from_secs(1));
     }
@@ -48,7 +51,7 @@ fn wait_for(c: *mut Channel, state: u32) -> bool {
             end_here(c, "the helper gave this program up while it owed the game something");
         }
         // SAFETY: as above.
-        if state == TICK && unsafe { (*c).stop.load(Acquire) } != 0 {
+        if state == TICK && unsafe { (*c).stop.load(Acquire) } != 0 && stopped(c) {
             return false;
         }
         spins = spins.saturating_add(1);
@@ -81,6 +84,12 @@ fn ask(c: *mut Channel, op: u32, at: usize, args: &[u64]) -> (bool, [u64; 4]) {
 /// Whether `at` is code of the game. Nothing else may be sent there to be called.
 pub fn in_game(at: usize) -> bool {
     (super::CONTROL.code_start.load(Relaxed)..super::CONTROL.code_end.load(Relaxed)).contains(&(at as u64))
+}
+
+/// The thread block of the script thread whose hook call this tick runs in; 0 away from the work thread.
+pub fn script_thread_block() -> usize {
+    // SAFETY: an atomic in the mapped channel.
+    channel().map_or(0, |c| unsafe { (*c).thread.load(Acquire) } as usize)
 }
 
 /// The game's native handler at `at`, called there. Its four result cells.
@@ -137,6 +146,12 @@ pub fn in_one_go<R>(f: impl FnOnce() -> R) -> R {
     let r = f();
     ask_for(LEAVE);
     r
+}
+
+/// Whether this tick is still in the script it began in. Sure only within [`in_one_go`].
+pub fn same_script() -> bool {
+    // SAFETY: an atomic in the mapped channel.
+    channel().is_none_or(|c| unsafe { (*c).strayed.load(Acquire) } == 0)
 }
 
 /// The cell at `at` becomes `with`, until [`back`] makes it `was` again. If this program
@@ -254,7 +269,7 @@ pub unsafe fn run(shared: *mut u8, tick: fn() -> bool) -> Result<(), String> {
                 if !matches!(on, Ok(true)) {
                     (*c).stop.store(1, Release);
                 }
-                (*c).turn.store(IDLE, Release);
+                (*c).turn.store(if matches!(on, Ok(true)) { IDLE } else { STOPPED }, Release);
             }
             if !matches!(on, Ok(true)) {
                 return std::ptr::null_mut();
@@ -272,4 +287,31 @@ pub unsafe fn run(shared: *mut u8, tick: fn() -> bool) -> Result<(), String> {
         if r == 0 { pthread_create(&mut thread, a, worker, tick as *mut c_void) } else { r }
     };
     if r == 0 { Ok(()) } else { Err(format!("the work thread: {}", std::io::Error::from_raw_os_error(r))) }
+}
+
+/// STOPPED instead of IDLE: either this or the next tick, never both. True once it is so.
+fn stopped(c: *mut Channel) -> bool {
+    // SAFETY: an atomic in the mapped channel.
+    let turn = unsafe { &(*c).turn };
+    turn.compare_exchange(IDLE, STOPPED, AcqRel, Acquire).unwrap_or_else(|now| if now == STOPPED { IDLE } else { now }) == IDLE
+}
+
+/// Ends the ticks, from any thread. True once the last one is over.
+pub fn stop() -> bool {
+    let c = CHANNEL.load(Acquire);
+    // SAFETY: atomics in the mapped channel.
+    c.is_null() || unsafe {
+        (*c).stop.store(1, Release);
+        stopped(c)
+    }
+}
+
+/// Hook calls, ticks, calls that went on without the mod, and 1 when there will be no more ticks.
+pub fn figures() -> [u64; 4] {
+    let c = CHANNEL.load(Acquire);
+    if c.is_null() {
+        return [0; 4];
+    }
+    // SAFETY: atomics in the mapped channel.
+    unsafe { [(*c).hits.load(Relaxed), TICKS.load(Relaxed), (*c).late.load(Relaxed).into(), u64::from((*c).stop.load(Relaxed) != 0 || (*c).dead.load(Relaxed) != 0)] }
 }

@@ -22,6 +22,27 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 pub(crate) const POOL_FLAGS: usize = if cfg!(feature = "ps5") { 0x20 } else { 0x28 };
 pub(crate) const POOL_MASK: usize = if cfg!(feature = "ps5") { 0x28 } else { 0x30 };
 
+/// Where a script thread's block holds the running script thread and the script context.
+/// On the PC the block is a TLS slot. On the PS5 both are thread-locals below the thread's own
+/// block ([fs:0] - 0x180, which GET_ID_OF_THIS_THREAD reads, and - 0x198, which TASK_PIN reads);
+/// the host's `title_tls_block` gives that place less SCRIPT_BLOCK_BELOW.
+pub(crate) const SCRIPT_BLOCK_BELOW: usize = 0x2000;
+pub(crate) const SCRIPT_THREAD: usize = if cfg!(feature = "ps5") { SCRIPT_BLOCK_BELOW - 0x180 } else { 0x1478 };
+pub(crate) const SCRIPT_CONTEXT: usize = if cfg!(feature = "ps5") { SCRIPT_BLOCK_BELOW - 0x198 } else { 0x1470 };
+/// The running script thread's block as the PS5's host gives it, if it names a script thread.
+#[cfg(feature = "ps5")]
+pub(crate) fn script_block(image: usize) -> Option<usize> {
+    let host = larp_loader::host::get()?;
+    let b = host.title_tls_block();
+    let word = |at: usize| {
+        let mut v = [0; 8];
+        host.read(at, &mut v).then(|| usize::from_le_bytes(v))
+    };
+    let thread = word(b.checked_add(SCRIPT_THREAD).filter(|_| b != 0)?)?;
+    let vt = word(thread)?;
+    (image..image + 0xb20_0000).contains(&vt).then_some(b)
+}
+
 #[path = "modnames.rs"]
 mod names;
 pub use names::{internal, vise};

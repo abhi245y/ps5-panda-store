@@ -116,12 +116,14 @@ fn owe(what: [u64; 3]) -> bool {
 
 /// Gives the last one back, if it is the one for `at`.
 fn settle(at: u64) -> bool {
-    let n = OWED.load(Relaxed) as usize;
-    if n == 0 || HELD[n - 1][1].load(Relaxed) != at {
+    let n = OWED.load(Relaxed).wrapping_sub(1);
+    // No index that could panic: in the game there is nobody to catch it.
+    let Some([f, a, v]) = HELD.get(n as usize) else { return false };
+    let (f, a, v) = (f.load(Relaxed), a.load(Relaxed), v.load(Relaxed));
+    if a != at {
         return false;
     }
-    OWED.store(n as u32 - 1, Relaxed);
-    let [f, a, v] = [0, 1, 2].map(|i| HELD[n - 1][i].load(Relaxed));
+    OWED.store(n, Relaxed);
     if f != 0 {
         function(f)(a, 0, 0, 0, 0, 0, 0);
     } else if a != 0 {
@@ -225,10 +227,42 @@ unsafe fn serve(c: *mut Channel) {
 /// itself and takes no more requests.
 fn give_up(dead: &AtomicU32) {
     dead.store(1, Release);
-    while OWED.load(Relaxed) > 0 {
-        settle(HELD[OWED.load(Relaxed) as usize - 1][1].load(Relaxed));
+    while let Some([_, at, _]) = HELD.get(OWED.load(Relaxed).wrapping_sub(1) as usize) {
+        settle(at.load(Relaxed));
     }
 }
+
+/// This thread's own block. Its first cell holds its address, on the PS5 as on Linux.
+fn thread_block() -> u64 {
+    let at: u64;
+    // SAFETY: a read of that cell; every thread has it.
+    unsafe { core::arch::asm!("mov {}, fs:[0]", out(reg) at, options(nostack, readonly, preserves_flags)) };
+    at
+}
+
+/// Which script runs on this thread now: the game keeps it 0x180 below the block.
+#[cfg(not(target_os = "linux"))]
+fn running_script(block: u64) -> u64 {
+    // A thread of a program without thread-locals has none (the self test, 2026-12-25).
+    if block == 0 {
+        return 0;
+    }
+    // SAFETY: a thread-local of the game's program, which GET_ID_OF_THIS_THREAD reads the same way.
+    unsafe { ((block - 0x180) as *const u64).read() }
+}
+/// The stand-in game's.
+#[cfg(target_os = "linux")]
+pub static SCRIPT: AtomicU64 = AtomicU64::new(1);
+#[cfg(target_os = "linux")]
+fn running_script(_: u64) -> u64 {
+    SCRIPT.load(Relaxed)
+}
+
+/// The script the tick under way began in, and when: a slow one goes on only there. What it makes belongs to
+/// that script. Should the script have ended, any other may finish the tick after this long.
+static OWNER: AtomicU64 = AtomicU64::new(0);
+static BEGAN: AtomicU64 = AtomicU64::new(0);
+pub const OWNER_GONE_NS: u64 = 2_000_000_000;
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 /// The payload did not answer in time: look again at each call, but do not wait.
@@ -244,7 +278,7 @@ pub unsafe fn tick(c: *mut Channel) {
     let (turn, stop, dead, late) = unsafe { (&(*c).turn, &(*c).stop, &(*c).dead, &(*c).late) };
     // SAFETY: as above.
     unsafe { (*c).hits.fetch_add(1, Relaxed) };
-    if dead.load(Relaxed) != 0 || BUSY.swap(true, AcqRel) {
+    if dead.load(Relaxed) != 0 || turn.load(Relaxed) == STOPPED || BUSY.swap(true, AcqRel) {
         return;
     }
     if dead.load(Acquire) != 0 {
@@ -252,12 +286,37 @@ pub unsafe fn tick(c: *mut Channel) {
         BUSY.store(false, Release);
         return;
     }
-    let _ = if stop.load(Acquire) == 0 { turn.compare_exchange(IDLE, TICK, AcqRel, Relaxed) } else { Ok(0) };
-    let began = now();
+    let (block, began) = (thread_block(), now());
+    let script = running_script(block);
+    // SAFETY: as above. Before the turn is given: a tick reads the block of the call it runs in.
+    let here = || unsafe { (*c).thread.store(block, Release) };
+    if turn.load(Acquire) == IDLE {
+        OWNER.store(script, Relaxed);
+        BEGAN.store(began, Relaxed);
+        LATE.store(false, Relaxed);
+        // SAFETY: as above.
+        unsafe { (*c).strayed.store(0, Relaxed) };
+        here();
+        // Only here, where the tick got its script. The payload may stop at this moment: then there is no tick.
+        if stop.load(Acquire) != 0 || turn.compare_exchange(IDLE, TICK, AcqRel, Relaxed).is_err() {
+            BUSY.store(false, Release);
+            return;
+        }
+    } else if OWNER.load(Relaxed) != script {
+        if began - BEGAN.load(Relaxed) < OWNER_GONE_NS {
+            BUSY.store(false, Release);
+            return;
+        }
+        // SAFETY: as above.
+        unsafe { (*c).strayed.store(1, Release) };
+        here();
+    } else {
+        here();
+    }
     let mut answered = began;
     loop {
         match turn.load(Acquire) {
-            IDLE => {
+            IDLE | STOPPED => {
                 LATE.store(false, Relaxed);
                 if OWED.load(Relaxed) > 0 {
                     give_up(dead); // its tick ended in the middle
@@ -282,7 +341,7 @@ pub unsafe fn tick(c: *mut Channel) {
                 give_up(dead);
                 break;
             }
-        } else if now - began > WAIT_NS || LATE.load(Relaxed) || stop.load(Relaxed) != 0 {
+        } else if now - began > WAIT_NS || LATE.load(Relaxed) {
             if !LATE.swap(true, Relaxed) {
                 late.fetch_add(1, Relaxed);
             }

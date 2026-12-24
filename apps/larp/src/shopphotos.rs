@@ -240,8 +240,11 @@ fn facing(h: f32) -> (f32, f32) {
 // ---------------------------------------------------------------------------
 // The script runtime (the interiors engineer's reads, shoprooms.rs).
 
+#[cfg(feature = "ps5")]
+use crate::modaddr::script_block;
 /// The calling thread's script block: the TLS slot whose +0x1478 holds a
 /// script thread.
+#[cfg(not(feature = "ps5"))]
 fn script_block(image: usize) -> Option<usize> {
     #[cfg(not(windows))]
     if !larp_loader::win::title_thread() {
@@ -262,7 +265,7 @@ fn script_block(image: usize) -> Option<usize> {
 
 fn script_thread(image: usize) -> Option<usize> {
     let b = script_block(image)?;
-    read_u64(b + 0x1478).map(|t| t as usize).filter(|&t| t != 0)
+    read_u64(b + crate::modaddr::SCRIPT_THREAD).map(|t| t as usize).filter(|&t| t != 0)
 }
 
 /// The program of the calling thread's innermost script frame (reads only).
@@ -325,8 +328,8 @@ fn import_program(prog: usize, name: u32) -> Option<usize> {
 /// # Safety
 /// On a script thread of the title, inside a native call.
 unsafe fn with_program<R>(image: usize, prog: usize, f: impl FnOnce() -> R) -> Option<R> {
-    // SAFETY: by contract.
-    crate::shop::in_one_go(|| unsafe { with_program_here(image, prog, f) })
+    // SAFETY: by contract. Not in another script than the one meant: what `f` makes would belong to it.
+    crate::shop::in_one_go(|| unsafe { if crate::shop::same_script() { with_program_here(image, prog, f) } else { None } })
 }
 
 /// # Safety
@@ -747,9 +750,9 @@ unsafe fn step(image: usize, handler: usize, p: &mut Photos, now: u64) -> bool {
             return false;
         }
         let me = [me[0], me[1]];
-        let thread = call(image + THREAD_ID, &[])[0] as u32;
+        let (thread, prog) = crate::shop::in_one_go(|| (call(image + THREAD_ID, &[])[0] as u32, program(image)));
         if p.maker.is_none() && !p.bad_threads.contains(&thread) {
-            if let Some(prog) = program(image) {
+            if let Some(prog) = prog {
                 let native = if program_name(prog) == NATIVE_MODULE { Some(prog) } else { import_program(prog, NATIVE_MODULE) };
                 if let Some((native, token)) = native.and_then(|n| token_of(n, VEHICLE_TASK).map(|t| (n, t))) {
                     let script = call(image + SCRIPT_HASH, &[])[0] as u32;

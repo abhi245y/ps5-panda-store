@@ -9,6 +9,7 @@ pub const IDLE: u32 = 0; // the helper's: the next hook call starts a tick
 pub const TICK: u32 = 1; // the payload's
 pub const REQUEST: u32 = 2; // the helper's: do `op`
 pub const ANSWER: u32 = 3; // the payload's: it is done
+pub const STOPPED: u32 = 4; // nobody's, for good: the payload has ended its last tick
 
 /// [`Channel::op`]
 pub const NATIVE: u32 = 0; // the native handler at `at` with `args`
@@ -28,7 +29,7 @@ pub const DATA: usize = 0x4000;
 #[repr(C)]
 pub struct Channel {
     pub turn: AtomicU32,
-    /// Set by the payload: from now on every hook call only passes through.
+    /// Set by the payload: no new tick. The one under way is still served, then `turn` becomes STOPPED.
     pub stop: AtomicU32,
     /// Set by the helper: it gave the payload up.
     pub dead: AtomicU32,
@@ -43,7 +44,11 @@ pub struct Channel {
     /// Bytes of READ and WRITE.
     pub size: u32,
     pub ok: u32,
-    pub reserved: u32,
+    /// Written by the helper: this tick had to go on in another script than the one it began in.
+    pub strayed: AtomicU32,
+    /// Written by the helper at each hook call it uses: the thread block (fs:0) of the script thread that is
+    /// in it. The game keeps the running script there, at fixed places below it.
+    pub thread: AtomicU64,
     pub args: [u64; 32],
     pub results: [u64; 4],
     pub data: [u8; DATA],

@@ -670,6 +670,15 @@ pub(crate) fn in_one_go<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Whether this tick is still in the script it began in: in the title's own process always.
+/// Ask within [`in_one_go`].
+pub(crate) fn same_script() -> bool {
+    #[cfg(feature = "split")]
+    return crate::ps5::outside::same_script();
+    #[cfg(not(feature = "split"))]
+    true
+}
+
 /// `n` of them at `at` (none if they cannot be read).
 ///
 /// # Safety
@@ -704,7 +713,7 @@ pub(crate) unsafe fn put_all(changes: &[(usize, i64, i64)]) -> bool {
     unsafe {
         let same = changes.iter().all(|c| look::<i64>(c.0) == c.1);
         if same {
-            changes.iter().for_each(|c| put::<i64>(c.0, c.2));
+            changes.iter().for_each(|c| _ = put::<i64>(c.0, c.2));
         }
         same
     }

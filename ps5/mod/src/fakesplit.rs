@@ -45,6 +45,9 @@ pub fn only_shared(at: usize, args: &[u64]) {
     }
 }
 
+/// Which scripts of the game call the hook in [`beside`]: 0 always the same one, 1 two in turns, 2 one that is gone after 50 ms.
+static SCRIPTS: AtomicU32 = AtomicU32::new(0);
+
 /// Runs `payload` in a new process and the hook here for `seconds`: the longest hook call,
 /// and the longest in the second half.
 fn beside(c: *mut Channel, seconds: f32, payload: impl FnOnce()) -> (Duration, Duration) {
@@ -59,6 +62,11 @@ fn beside(c: *mut Channel, seconds: f32, payload: impl FnOnce()) -> (Duration, D
     let (mut longest, mut late) = (Duration::ZERO, Duration::ZERO);
     while start.elapsed() < all {
         let one = Instant::now();
+        match SCRIPTS.load(Relaxed) {
+            1 => _ = helper::SCRIPT.fetch_xor(3, Relaxed),
+            2 if start.elapsed() > Duration::from_millis(50) => helper::SCRIPT.store(8, Relaxed),
+            _ => {}
+        }
         // SAFETY: the channel is mapped.
         unsafe { helper::tick(c) };
         longest = longest.max(one.elapsed());
@@ -240,6 +248,76 @@ fn memory_goes_both_ways() {
     println!("memory goes both ways: ok");
 }
 
+/// A slow tick goes on only in hook calls of the script it began in, though another one calls in between.
+fn a_slow_tick_stays_with_its_script() {
+    static KEPT: AtomicUsize = AtomicUsize::new(0);
+    let at = shared(6);
+    let c: *mut Channel = at.cast();
+    SCRIPTS.store(1, Relaxed);
+    beside(c, 0.6, || {
+        start(at, || {
+            let script = || {
+                let mut v = [0u8; 8];
+                assert!(outside::read(helper::SCRIPT.as_ptr() as usize, &mut v));
+                u64::from_le_bytes(v)
+            };
+            let first = script();
+            let same = (0..5).all(|_| {
+                std::thread::sleep(Duration::from_millis(7));
+                script() == first
+            });
+            // The same three cells at every tick: `kept` gives new ones each time.
+            if KEPT.load(Relaxed) == 0 {
+                KEPT.store(outside::kept(3).as_ptr() as usize, Relaxed);
+            }
+            // SAFETY: those cells, which only this thread uses.
+            let kept = unsafe { &mut *(KEPT.load(Relaxed) as *mut [u64; 3]) };
+            kept[usize::from(!same)] += 1;
+            kept[2] |= first;
+            true
+        });
+        std::thread::sleep(Duration::from_millis(500));
+    });
+    SCRIPTS.store(0, Relaxed);
+    helper::SCRIPT.store(1, Relaxed);
+    // SAFETY: the first kept cells.
+    let [same, mixed, scripts] = unsafe { *(at.add(CHANNEL_BYTES) as *const [u64; 3]) };
+    println!("two scripts: {same} slow ticks stayed with theirs, {mixed} did not, scripts seen {scripts:#b}");
+    assert!(same > 3 && mixed == 0 && scripts == 3);
+}
+
+/// The script ends in the middle of its tick: after a while another one finishes it, and the mod can tell.
+fn a_tick_outlives_its_script() {
+    let at = shared(7);
+    let c: *mut Channel = at.cast();
+    SCRIPTS.store(2, Relaxed);
+    beside(c, 2.5, || {
+        start(at, || {
+            let kept = outside::kept(3);
+            let now = || {
+                outside::in_one_go(|| {
+                    let mut v = [0u8; 8];
+                    assert!(outside::read(helper::SCRIPT.as_ptr() as usize, &mut v));
+                    u64::from_le_bytes(v) * 10 + u64::from(outside::same_script())
+                })
+            };
+            kept[0] = now();
+            let start = Instant::now();
+            std::thread::sleep(Duration::from_millis(100));
+            kept[1] = now();
+            kept[2] = start.elapsed().as_millis() as u64;
+            false
+        });
+        std::thread::sleep(Duration::from_millis(2400));
+    });
+    SCRIPTS.store(0, Relaxed);
+    helper::SCRIPT.store(1, Relaxed);
+    // SAFETY: the first kept cells.
+    let [before, after, ms] = unsafe { *(at.add(CHANNEL_BYTES) as *const [u64; 3]) };
+    println!("a script ended in its tick: another one went on after {ms} ms");
+    assert!(before == 11 && after == 80 && (1500..2400).contains(&ms));
+}
+
 /// As fakegame's: PS5_PARTS and PS5_SECONDS.
 fn the_mod_runs_beside_the_game() {
     let parts = std::env::var("PS5_PARTS").unwrap_or_default();
@@ -266,13 +344,13 @@ fn the_mod_runs_beside_the_game() {
             let late = unsafe {
                 (*c).stop.store(1, Release);
                 for _ in 0..1000 {
-                    if (*c).turn.load(Acquire) == IDLE || (*c).dead.load(Relaxed) != 0 {
+                    if (*c).turn.load(Acquire) == STOPPED || (*c).dead.load(Relaxed) != 0 {
                         break;
                     }
                     helper::tick(c);
                     std::thread::sleep(Duration::from_millis(1));
                 }
-                assert!((*c).turn.load(Acquire) == IDLE && (*c).dead.load(Relaxed) == 0, "the last tick did not end");
+                assert!((*c).turn.load(Acquire) == STOPPED && (*c).dead.load(Relaxed) == 0, "the last tick did not end");
                 (*c).late.load(Relaxed)
             };
             calls.sort_unstable();
@@ -318,6 +396,8 @@ pub fn main() {
     memory_goes_both_ways();
     a_panic_leaves_nothing_behind();
     a_refused_call_ends_only_the_mod();
+    a_slow_tick_stays_with_its_script();
+    a_tick_outlives_its_script();
     the_mod_runs_beside_the_game();
     println!("PASSED");
 }

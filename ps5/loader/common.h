@@ -79,7 +79,8 @@ static bool alive(void) {
     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
     static union { struct kinfo_proc p; char room[8192]; } u;
     size_t n = sizeof(u);
-    return !sysctl(mib, 4, &u, &n, 0, 0) && n && u.p.ki_pid == pid && !strcmp(u.p.ki_comm, "eboot.bin");
+    if (sysctl(mib, 4, &u, &n, 0, 0)) return errno != ESRCH; /* Not known: the next read or write tells. */
+    return n && u.p.ki_pid == pid && !strcmp(u.p.ki_comm, "eboot.bin");
 }
 static bool write_game(uint64_t at, const void *in, uint32_t n) {
     Request r = {(uint32_t)pid, at, n};
@@ -325,30 +326,38 @@ static bool place(const unsigned char *image, uint32_t size) {
     if (ok && !protect_game(base, size, 7)) { say("refused: the image cannot be made executable"); ok = false; }
     return ok;
 }
+static bool hooked; /* or tried to: then the place is ours to put right */
+static uint8_t ours[5] = {0xe8}; /* and as we have it */
 static bool hook_in(void) {
     int32_t to_us = (int32_t)((int64_t)(base + IMAGE_script_hook) - (int64_t)(GAME + EVENT + 5));
-    uint8_t ours[5] = {0xe8};
     memcpy(ours + 1, &to_us, 4);
     if (!same(EVENT, stock, 5)) { say("refused: the place changed meanwhile"); return false; }
     say("placed at %#llx, hooking", (unsigned long long)base);
+    hooked = true;
     if (write_game(GAME + EVENT + 1, ours + 1, 4) && same(EVENT, ours, 5)) return true;
     say("the hook did not go in");
     return false;
 }
-static bool unhook(void) { return write_game(GAME + EVENT + 1, stock + 1, 4) && same(EVENT, stock, 5); }
+/* Only what is ours: another mod may have come after us. */
+static bool unhook(void) {
+    if (same(EVENT, stock, 5)) return true;
+    if (!same(EVENT, ours, 5)) return false;
+    return write_game(GAME + EVENT + 1, stock + 1, 4) && same(EVENT, stock, 5);
+}
 /* Always after hook_in, also when that failed: the hook out first, then nobody inside. The image
  * stays mapped: a game thread may still end later and run its thread-local cleanup there. */
 static bool take_out(void) {
+    if (!hooked) return false; /* What is there now is somebody else's. */
     if (!alive()) { say("the game has ended. Nothing to take out"); return false; }
     bool out = unhook();
     if (!out) out = connect_debug() && unhook(); /* The failure may have been the connection's. */
     uint32_t inside = 1;
     bool told = set(AT(stop), 1); /* Even with the hook still in: then it only passes calls on. */
     if (out && told)
-        for (int i = 0; i < 50 && inside; ++i) { usleep(40000); if (!get(AT(inside), &inside)) break; }
+        for (time_t end = seconds() + 3; inside && seconds() < end;) { usleep(40000); if (!get(AT(inside), &inside)) break; }
     show_log();
     if (!alive()) say("the game has ended");
-    else if (!out) say("ERROR: the hook is still in. Restart the game");
+    else if (!out) say("ERROR: the hook is still in, or another mod has taken the place. Close the game normally, do not start this again before");
     else say("hook removed, %s. The game goes on as before", inside ? "but a call is still inside" : "nobody inside");
     return out && !inside;
 }

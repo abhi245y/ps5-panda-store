@@ -3,7 +3,7 @@
 Made by `tools/missing.py`; do not edit. An address goes into `data/ps5-internals.tsv` (or `ps5-natives.tsv`) only
 with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr: missing NAME` in its log and goes on.
 
-75 open. Search order: 1 first.
+74 open. Search order: 1 first.
 
 ## 1. shop: Buying: the player's inventory, prices, the check for free room (2)
 
@@ -21,11 +21,10 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 | TEXT_MAKE | func | Lead: _CREATE_LOCALIZED_TEXT 0x8BC6C90 region calls 0x8BC7260 (out, two u32, 0, list): makes a formatted text, not the plain label string. Blips name a label as {u64 0, u32 hash} (0x21FEBF0) | shopnames.rs |
 | TEXT_RELEASE | func | Lead: 0x21F4C60 (holder) releases the pointer a blip text holder has, through 0x3A4CA0 | shopnames.rs |
 
-## 3. rooms: Rooms, staff, guards, pets, rides: finding and holding people, objects and vehicles (6)
+## 3. rooms: Rooms, staff, guards, pets, rides: finding and holding people, objects and vehicles (5)
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
-| GLOBAL_TYPES | global | 2 PC patterns | shoprooms.rs |
 | TASK_PIN | func | WAITS for a test in the game: 0x3403770 (holder, task): drops an id the holder has, adds the task to the thread's table (TLS block -0x198, +0x15a0; PC +0x1608) through 0xF797C0 and writes the new id to the holder's first u32 | shopair.rs, shopbribes.rs, shopcruise.rs, shopdealer.rs and 13 more |
 | TASK_UNPIN | func | WAITS for a test in the game, with TASK_PIN: 0x32AC250 (holder), 246 callers: nothing if the first u32 is 0, else drops that id from the same table through 0x11AFE90 and clears it. 0xA4E110 does the same, 64 callers | shopair.rs, shopbribes.rs, shopcruise.rs, shopcruisecrew.rs and 15 more |
 | THREAD_VTABLE_POOLED | vtable | 2 PC patterns | shoprooms.rs |
