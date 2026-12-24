@@ -334,7 +334,7 @@ impl Watch {
                 if active != (car.property == 0) || !crate::modsave::ready() || crate::modsave::generation() != generation {
                     continue;
                 }
-                let block = Box::leak(Box::new(updated));
+                let block = crate::shop::kept(&updated);
                 let req = super::equip_struct(g, active, block.as_ptr() as u64);
                 let sent = call(image + super::EQUIP_REQUEST, &[u64::from(inv), req as u64])[0] & 0xffff_ffff;
                 self.attempted.push(g);

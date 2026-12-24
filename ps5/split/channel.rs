@@ -12,11 +12,14 @@ pub const ANSWER: u32 = 3; // the payload's: it is done
 
 /// [`Channel::op`]
 pub const NATIVE: u32 = 0; // the native handler at `at` with `args`
-pub const FUNCTION: u32 = 1; // the function at `at` with the first six `args`
+pub const FUNCTION: u32 = 1; // the function at `at` with the first seven `args`
 pub const LOCK: u32 = 2; // as FUNCTION, and `also` undoes it
 pub const UNLOCK: u32 = 3;
 pub const READ: u32 = 4; // `size` bytes at `at` into `data`
 pub const WRITE: u32 = 5; // and back
+pub const HOLD: u32 = 6; // args[0] into the cell at `at`; until BACK the helper owes it args[1]
+pub const BACK: u32 = 7;
+pub const CHANGE: u32 = 8; // `size` / 24 times (at, was, becomes) in `data`: all or none
 
 pub const DATA: usize = 0x4000;
 
@@ -25,7 +28,7 @@ pub struct Channel {
     pub turn: AtomicU32,
     /// Set by the payload: from now on every hook call only passes through.
     pub stop: AtomicU32,
-    /// Set by the helper: it gave the payload up while a game lock was held.
+    /// Set by the helper: it gave the payload up.
     pub dead: AtomicU32,
     /// How often the game went on before the payload was done.
     pub late: AtomicU32,
@@ -46,7 +49,7 @@ pub struct Channel {
 
 /// The channel, then room for structures that outlive a tick, then the work thread's stack.
 pub const CHANNEL_BYTES: usize = 0x8000;
-pub const KEPT_BYTES: usize = 0x78000;
+pub const KEPT_BYTES: usize = 0x37_8000;
 pub const STACK_BYTES: usize = 0x80000;
 pub const SHARED_BYTES: usize = CHANNEL_BYTES + KEPT_BYTES + STACK_BYTES;
 const _: () = assert!(size_of::<Channel>() <= CHANNEL_BYTES);

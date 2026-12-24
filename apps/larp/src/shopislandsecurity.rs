@@ -340,7 +340,7 @@ pub(super) unsafe fn tick(image: usize, me: Handle, pos: Point, rooms: &Rooms, n
 unsafe fn remove(image: usize, ped: &mut Handle) {
     unsafe {
         call(image + SET_ENTITY_AS_MISSION_ENTITY, &[ped[0], ped[1], 1, 1]);
-        call(image + DELETE_PED, &[ped.as_mut_ptr() as u64]);
+        crate::shop::call_on(image + DELETE_PED, ped);
     }
 }
 

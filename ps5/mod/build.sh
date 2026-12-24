@@ -2,7 +2,7 @@
 # On build-server, in this folder, after the PS5 build of the library: links the image and makes the two payloads.
 # Usage: build.sh LIBRARY BUILD-NAME [seconds in the game]
 set -eu
-. /srv/ps5-pandamart/env.sh
+. "${PANDA_ENV:-/srv/ps5-pandamart/env.sh}"
 cd "$(dirname "$0")"
 rm -rf target && mkdir target
 ./link.sh "$1" script_hook

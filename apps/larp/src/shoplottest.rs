@@ -471,8 +471,7 @@ pub(super) unsafe fn poll(image: usize, task: usize, holder: &mut [u64; 4], sinc
     let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
     // SAFETY: by contract.
     unsafe {
-        let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
-        unpin(holder.as_mut_ptr());
+        crate::shop::unpin(image + TASK_UNPIN, holder);
         let exists = entity[0] != 0 && call(image + DOES_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
         Some((if exists { entity } else { [0; 2] }, status))
     }
@@ -706,7 +705,7 @@ pub(super) unsafe fn tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64, w
                         let e = c.entity;
                         call(image + MISSION_ENTITY, &[e[0], e[1], 1, 1]);
                         let mut h = e;
-                        call(image + DELETE_VEHICLE, &[h.as_mut_ptr() as u64]);
+                        crate::shop::call_on(image + DELETE_VEHICLE, &mut h);
                         c.stage = Stage::Deleted;
                         asked += 1;
                     }

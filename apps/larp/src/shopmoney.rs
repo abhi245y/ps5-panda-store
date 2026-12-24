@@ -198,7 +198,7 @@ pub(crate) unsafe fn lend_cash(all: &mut Vec<[u8; 0x28]>, car: [u8; 0x28]) {
         return;
     }
     // Our CHARGE record's one currency entry: {currency_cash, amount}.
-    let entry: &'static mut [u32; 2] = Box::leak(Box::new([CASH, 0]));
+    let entry = crate::shop::kept(&[u64::from(CASH)]); // two u32: the item, the amount
     let mut income = [0u8; 0x30];
     income.copy_from_slice(free);
     income[0..4].copy_from_slice(&INCOME_KEY.to_le_bytes());
@@ -223,7 +223,7 @@ pub(crate) unsafe fn lend_cash(all: &mut Vec<[u8; 0x28]>, car: [u8; 0x28]) {
     let n = list.len() / 0x30 + 2;
     list.extend_from_slice(&income);
     list.extend_from_slice(&charge);
-    let list: &'static mut [u8] = Box::leak(list.into_boxed_slice());
+    let list = crate::shop::kept_bytes(&list);
     let mut row = existing.map_or(car, |i| all[i]);
     row[0..4].copy_from_slice(&CASH.to_le_bytes());
     row[0x18..0x20].copy_from_slice(&(list.as_ptr() as u64).to_le_bytes());
@@ -261,7 +261,7 @@ pub(crate) unsafe fn lend_cash(all: &mut Vec<[u8; 0x28]>, car: [u8; 0x28]) {
         }
         list.extend_from_slice(&income);
         let n = list.len() / 0x30;
-        let list: &'static mut [u8] = Box::leak(list.into_boxed_slice());
+        let list = crate::shop::kept_bytes(&list);
         let mut row = existing.map_or(car, |i| all[i]);
         row[0..4].copy_from_slice(&item.to_le_bytes());
         row[0x18..0x20].copy_from_slice(&(list.as_ptr() as u64).to_le_bytes());
@@ -1471,21 +1471,16 @@ unsafe fn move_value(image: usize, inventory: u32, to: &Item, cap: i64, from: &[
     if moved == 0 {
         return 0;
     }
-    let mut done = false;
+    let done;
     // SAFETY: each object was found and checked just now on this thread;
     // the count cell is the i64 at +0x18 the read native returns.
     unsafe {
         let lock: Lock = std::mem::transmute(crate::modaddr::function(image + LOCK));
         let unlock: Lock = std::mem::transmute(crate::modaddr::function(image + UNLOCK));
         lock(image + COMMAND_LOCK);
-        let cell = target + 0x18;
-        if crate::shop::look::<i64>(cell) == to.count && plan.iter().all(|p| crate::shop::look::<i64>(p.0 + 0x18) == p.1) {
-            for &(obj, _, becomes, _) in &plan {
-                crate::shop::put::<i64>(obj + 0x18, becomes);
-            }
-            crate::shop::put::<i64>(cell, to.count + moved);
-            done = true;
-        }
+        let mut changes = vec![(target + 0x18, to.count, to.count + moved)];
+        changes.extend(plan.iter().map(|p| (p.0 + 0x18, p.1, p.2)));
+        done = crate::shop::put_all(&changes);
         unlock(image + COMMAND_LOCK);
     }
     if !done {

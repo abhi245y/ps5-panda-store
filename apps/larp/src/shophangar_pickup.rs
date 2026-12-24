@@ -272,7 +272,7 @@ unsafe fn maintain(image: usize, generation: u64, out: &mut [Delivery], now: u64
             }
             item.release_at = None;
             let mut release = item.entity;
-            call(image + VEHICLE_RELEASE, &[release.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + VEHICLE_RELEASE, &mut release);
         }
     }
 }

@@ -112,7 +112,10 @@ fn r32(at: u64) -> Option<u32> {
 /// `at` must be a field of a live object of the grid.
 unsafe fn w<T: Copy>(at: u64, v: T) {
     // SAFETY: by contract.
+    #[cfg(not(feature = "split"))]
     unsafe { std::ptr::write_unaligned(at as *mut T, v) };
+    #[cfg(feature = "split")]
+    unsafe { crate::shop::put(at as usize, v) };
 }
 
 /// On unless `LARP_SHOP_PHONE_GRIDAPP=0` (run 240: added at every fill,
@@ -439,7 +442,7 @@ unsafe fn append(home: u64) -> Result<u32, String> {
         // The template's fields, then ours (its label and stock icon kept:
         // the shop's own icon is drawn over it, phonescreen).
         let fields = read::<0x20>(g.item + 8).ok_or("the template's fields could not be read")?;
-        std::ptr::copy_nonoverlapping(fields.as_ptr(), (item + 8) as *mut u8, 0x20);
+        w::<[u8; 0x20]>(item + 8, fields);
         w(item + 8, APP_ID);
         w::<u8>(item + 8 + 0x10, 0);
         w(live_wrapper + 8, item);

@@ -23,19 +23,37 @@ fn channel() -> Option<*mut Channel> {
     None
 }
 
+/// The work thread stops for good. It does not panic: this also happens inside the stubs,
+/// through which no panic may pass. What it owed the game the helper gives back. The rest of
+/// this program goes on and takes the hook out.
+fn end_here(c: *mut Channel, why: &str) -> ! {
+    tracing::error!("outside: {why}: the mod is off");
+    // SAFETY: an atomic in the mapped channel.
+    unsafe { (*c).stop.store(1, Release) };
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
 /// Waits until it is our turn with `state`. Short waits are spent awake: the game waits too.
-fn wait_for(c: *mut Channel, state: u32) {
+/// False when there will be no more ticks. A tick under way may still end: the helper goes on
+/// answering as long as the hook is in.
+fn wait_for(c: *mut Channel, state: u32) -> bool {
     let mut spins = 0u32;
     // SAFETY: atomics in the mapped channel.
     while unsafe { (*c).turn.load(Acquire) } != state {
         // SAFETY: as above.
         if unsafe { (*c).dead.load(Relaxed) } != 0 {
-            // Ends this tick, and with it the mod: see `run`.
-            panic!("the helper gave this program up while it held a lock of the game");
+            end_here(c, "the helper gave this program up while it owed the game something");
+        }
+        // SAFETY: as above.
+        if state == TICK && unsafe { (*c).stop.load(Acquire) } != 0 {
+            return false;
         }
         spins = spins.saturating_add(1);
         if spins < 20_000 { std::hint::spin_loop() } else { std::thread::sleep(Duration::from_micros(50)) }
     }
+    true
 }
 
 /// One request; `fill` writes its fields. The answer's `ok` and result cells.
@@ -71,6 +89,10 @@ pub fn native(at: usize, args: &[u64]) -> [u64; 4] {
 /// Copies the game's memory. False when it cannot be read.
 pub fn read(at: usize, into: &mut [u8]) -> bool {
     let Some(c) = channel() else { return false };
+    // The game's code cannot be read, not even by the kernel for us: refused here.
+    if super::CONTROL.code_start.load(Relaxed) < at as u64 + into.len() as u64 && (at as u64) < super::CONTROL.code_end.load(Relaxed) {
+        return false;
+    }
     into.chunks_mut(DATA).enumerate().all(|(i, part)| {
         // SAFETY: our turn, before and after the request.
         unsafe {
@@ -97,6 +119,37 @@ pub fn write(at: usize, from: &[u8]) -> bool {
     })
 }
 
+/// The cell at `at` becomes `with`, until [`back`] makes it `was` again. If this program
+/// ends before that, the helper does it.
+pub fn hold(at: usize, with: u64, was: u64) {
+    let Some(c) = channel() else { return };
+    if !ask(c, HOLD, at, &[with, was]).0 {
+        end_here(c, "a cell of the game could not be changed");
+    }
+}
+
+/// Ends the last [`hold`].
+pub fn back(at: usize) {
+    let Some(c) = channel() else { return };
+    if !ask(c, BACK, at, &[]).0 {
+        end_here(c, "a cell of the game could not be changed back");
+    }
+}
+
+/// Each (at, was, becomes): all of them in one go, or none and false.
+pub fn change(changes: &[(usize, i64, i64)]) -> bool {
+    let Some(c) = channel().filter(|_| changes.len() * 24 <= DATA) else { return false };
+    // SAFETY: our turn; the length was checked.
+    unsafe {
+        let data = (&raw mut (*c).data).cast::<[u64; 3]>();
+        for (i, &(at, was, becomes)) in changes.iter().enumerate() {
+            data.add(i).write([at as u64, was as u64, becomes as u64]);
+        }
+        (*c).size = changes.len() as u32 * 24;
+        ask(c, CHANGE, 0, &[]).0
+    }
+}
+
 /// Memory of `n` cells the game may keep using, for as long as the payload runs.
 pub fn kept(n: usize) -> &'static mut [u64] {
     static USED: AtomicUsize = AtomicUsize::new(0);
@@ -116,20 +169,26 @@ pub static UNLOCK_AT: AtomicUsize = AtomicUsize::new(0);
 const STUBS: usize = 64;
 static TARGETS: [AtomicUsize; STUBS] = [const { AtomicUsize::new(0) }; STUBS];
 
-extern "C" fn stub<const N: usize>(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> u64 {
+/// Takes what a caller may pass, up to seven whole numbers: one with fewer leaves the
+/// rest as it was, and the function there does not look at it.
+extern "C" fn stub<const N: usize>(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64) -> u64 {
     let Some(ch) = channel() else { return 0 };
-    let (at, args) = (TARGETS[N].load(Relaxed), [a, b, c, d, e, f]);
-    assert!(in_game(at), "{at:#x} is no code of the game");
+    let (at, args) = (TARGETS[N].load(Relaxed), [a, b, c, d, e, f, g]);
+    if !in_game(at) {
+        end_here(ch, "a call of something that is no code of the game");
+    }
     // SAFETY: our turn.
     unsafe { (*ch).also = UNLOCK_AT.load(Relaxed) as u64 };
     let op = if at == LOCK_AT.load(Relaxed) { LOCK } else if at == UNLOCK_AT.load(Relaxed) { UNLOCK } else { FUNCTION };
     let (ok, r) = ask(ch, op, at, &args);
-    assert!(ok, "the helper refused a lock of the game");
+    if !ok {
+        end_here(ch, "the helper refused a lock of the game");
+    }
     r[0]
 }
 
 /// A function here that calls the game's function at `at` there. The mod's own types for
-/// these functions stay as they are: all take up to six whole numbers or addresses.
+/// these functions stay as they are: all take up to seven whole numbers or addresses.
 pub fn function(at: usize) -> usize {
     macro_rules! table { ($($n:literal)*) => { [$(stub::<$n> as *const () as usize),*] } }
     static TABLE: std::sync::LazyLock<[usize; STUBS]> = std::sync::LazyLock::new(|| {
@@ -168,8 +227,7 @@ pub unsafe fn run(shared: *mut u8, tick: fn() -> bool) -> Result<(), String> {
         WORKER.set(true);
         loop {
             let on = std::panic::catch_unwind(|| {
-                wait_for(c, TICK);
-                tick()
+                wait_for(c, TICK) && tick()
             });
             // SAFETY: atomics in the mapped channel.
             unsafe {

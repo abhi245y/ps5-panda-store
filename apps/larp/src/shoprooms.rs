@@ -654,18 +654,9 @@ unsafe fn with_program<R>(image: usize, prog: usize, f: impl FnOnce() -> R) -> O
     // in bounds above), unused while this thread is inside a native call;
     // the current frame pointer is put back before returning.
     unsafe {
-        std::ptr::write_bytes(frame as *mut u8, 0, 56);
-        crate::shop::put::<usize>(frame, code);
-        crate::shop::put::<usize>(frame + 0x08, prog);
-        crate::shop::put::<usize>(frame + 0x10, stack);
-        crate::shop::put::<usize>(frame + 0x18, locals);
-        crate::shop::put::<usize>(frame + 0x20, locals);
-        crate::shop::put::<usize>(t + 0x48, frame);
+        crate::shop::put::<[usize; 7]>(frame, [code, prog, stack, locals, locals, 0, 0]);
+        Some(crate::shop::with_cell(t + 0x48, frame, cur, f))
     }
-    let r = f();
-    // SAFETY: as above.
-    unsafe { crate::shop::put::<usize>(t + 0x48, cur) };
-    Some(r)
 }
 
 /// The script context's handle table (+0x1588): used, free.
@@ -5828,8 +5819,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                 let entity = if found { p.entity } else { [u64_at(&b, 0x28), u64_at(&b, 0x30)] };
                 if !found {
                     let mut h = p.holder;
-                    let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
-                    unpin(h.as_mut_ptr());
+                    crate::shop::unpin(image + TASK_UNPIN, &mut h);
                 }
                 let exists = done && entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
                 if !exists {
@@ -5854,7 +5844,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                     tracing::info!("rooms: late prop {:#x} made after {} ms: placed in the room it was asked for (interior {inside:#x})", p.model, now - p.since);
                 } else {
                     let mut handle = entity;
-                    call(image + DELETE_OBJECT, &[handle.as_mut_ptr() as u64]);
+                    crate::shop::call_on(image + DELETE_OBJECT, &mut handle);
                     late_deleted.push((entity, p.model, now));
                     p.state = PropState::Deleted;
                     tracing::info!("rooms: late prop {:#x} made after {} ms, its room already left: deleted at once", p.model, now - p.since);
@@ -5866,8 +5856,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                 let entity = if found { p.entity } else { [u64_at(&b, 0x28), u64_at(&b, 0x30)] };
                 if !found {
                     let mut h = p.holder;
-                    let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
-                    unpin(h.as_mut_ptr());
+                    crate::shop::unpin(image + TASK_UNPIN, &mut h);
                 }
                 let exists = entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
                 if (found || status == 5) && exists {
@@ -5928,7 +5917,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
             let mut n = 0;
             for p in s.props.iter_mut().filter(|p| p.state == PropState::Made && p.thread == thread && gone(p, room, now)) {
                 let mut handle = p.entity;
-                call(image + DELETE_OBJECT, &[handle.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_OBJECT, &mut handle);
                 s.going.push((p.entity, p.model, now));
                 n += 1;
                 p.state = PropState::Deleted;

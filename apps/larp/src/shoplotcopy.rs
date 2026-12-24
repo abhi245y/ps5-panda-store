@@ -234,7 +234,7 @@ pub(super) unsafe fn plate_put(image: usize, v: [u64; 2], text: &[u8; 8]) -> boo
         set(d, buf.as_ptr(), 0, 8);
         apply(owner, d);
         if modc != 0 {
-            std::ptr::copy_nonoverlapping(text.as_ptr(), (modc + 0x508) as *mut u8, 8);
+            crate::shop::put::<[u8; 8]>(modc + 0x508, buf[..8].try_into().unwrap());
         }
         unlock(image + VEHICLE_LOCK);
         true
@@ -721,7 +721,7 @@ unsafe fn finish(image: usize, v: [u64; 2], rec: &Record) -> bool {
         // The vehicle's random seed (+0xf8, a u16 the title keeps in its stored
         // state and draws random choices from), written back.
         if let Some((veh, _, _)) = parts(image, v) {
-            std::ptr::write_unaligned((veh + 0xf8) as *mut u16, rec.vf8);
+            crate::shop::put::<u16>(veh + 0xf8, rec.vf8);
         }
         plate
     }
@@ -1043,7 +1043,7 @@ pub(super) unsafe fn tick(image: usize, native: usize, me: [u64; 2], now: u64, w
                 let e = j.source;
                 call(image + MISSION_ENTITY, &[e[0], e[1], 1, 1]);
                 let mut h = e;
-                call(image + DELETE_VEHICLE, &[h.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_VEHICLE, &mut h);
                 j.step = Step::Gone;
                 j.next = now + 1500;
             }
@@ -1297,7 +1297,7 @@ pub(super) unsafe fn own_step(image: usize, me: [u64; 2], now: u64, parts_: &[&s
                 let e = o.car;
                 call(image + MISSION_ENTITY, &[e[0], e[1], 1, 1]);
                 let mut h = e;
-                call(image + DELETE_VEHICLE, &[h.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_VEHICLE, &mut h);
                 tracing::info!("lot own {label}: the player out, the car deleted");
             }
             ["owned", key] => {
@@ -1432,7 +1432,7 @@ unsafe fn reg_tick(image: usize, now: u64) {
                 };
                 r.new = new.guid;
                 // (Leaked: the request may read it after this call.)
-                let data: &mut [u64; 14] = Box::leak(Box::new([0u64; 14]));
+                let data = crate::shop::cells(14);
                 if let Some(d) = r.o.data {
                     data.copy_from_slice(&d);
                 }

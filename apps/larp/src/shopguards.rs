@@ -1260,7 +1260,7 @@ unsafe fn delete(image: usize, ped: [u64; 2]) {
     unsafe {
         call(image + MISSION_ENTITY, &[ped[0], ped[1], 1, 1]);
         let mut h = ped;
-        call(image + DELETE_PED, &[h.as_mut_ptr() as u64]);
+        crate::shop::call_on(image + DELETE_PED, &mut h);
     }
 }
 
@@ -1272,7 +1272,7 @@ pub(super) unsafe fn let_go(image: usize, ped: [u64; 2]) {
     // SAFETY: by contract; the native writes 16 bytes at the handle's address.
     unsafe {
         let mut h = ped;
-        call(image + NO_LONGER_NEEDED, &[h.as_mut_ptr() as u64]);
+        crate::shop::call_on(image + NO_LONGER_NEEDED, &mut h);
     }
 }
 
@@ -1667,9 +1667,8 @@ unsafe fn poll(image: usize, me: [u64; 2], s: &mut State, thread: u32, now: u64)
                 continue;
             }
             let entity = [u64_at(&blk, 0x28), u64_at(&blk, 0x30)];
-            let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
             let mut h = b.holder;
-            unpin(h.as_mut_ptr());
+            crate::shop::unpin(image + TASK_UNPIN, &mut h);
             if exists(image, entity) {
                 let at = coords(image, entity);
                 s.bodies[i].ped = entity;
@@ -2292,9 +2291,8 @@ unsafe fn tests(image: usize, me: [u64; 2], pos: [f32; 3], rooms: &mut Rooms, s:
                     let status = blk.get(0x12).copied().unwrap_or(0);
                     if status == 5 || status == 6 || status == 7 || now > h.since + 30_000 {
                         let entity = [u64_at(&blk, 0x28), u64_at(&blk, 0x30)];
-                        let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
                         let mut hh = h.holder;
-                        unpin(hh.as_mut_ptr());
+                        crate::shop::unpin(image + TASK_UNPIN, &mut hh);
                         h.task = 0;
                         if exists(image, entity) {
                             h.ped = entity;

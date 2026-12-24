@@ -1589,14 +1589,14 @@ pub(super) unsafe fn makers(image: usize, s: &mut Rooms, now: u64, pos: Point) {
                 if occupied(car) { let_go(car); return; }
                 call(image + SET_MISSION_ENTITY, &[car[0], car[1], 1, 1]);
                 let mut v = car;
-                call(image + DELETE_VEHICLE, &[v.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_VEHICLE, &mut v);
             }
         };
         let dismiss = |officer: Handle| {
             if exists(officer) {
                 call(image + SET_MISSION_ENTITY, &[officer[0], officer[1], 1, 1]);
                 let mut v = officer;
-                call(image + DELETE_PED, &[v.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_PED, &mut v);
             }
         };
         let ground = |[a, b]: Handle| {
@@ -1645,7 +1645,7 @@ pub(super) unsafe fn makers(image: usize, s: &mut Rooms, now: u64, pos: Point) {
                 if !occupied(car) {
                     call(image + SIREN, &[car[0], car[1], 0]);
                     call(image + SPECIAL_LIGHTS, &[car[0], car[1], 0]);
-                    call(image + super::lot::VEHICLE_RELEASE, &[car.as_mut_ptr() as u64]);
+                    crate::shop::call_on(image + super::lot::VEHICLE_RELEASE, &mut car);
                 }
             }
             if foot.is_some() {
@@ -1768,9 +1768,8 @@ pub(super) unsafe fn makers(image: usize, s: &mut Rooms, now: u64, pos: Point) {
                 return;
             }
             let e = [u64_at(&r, 0x28), u64_at(&r, 0x30)];
-            let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
             let mut h = holder;
-            unpin(h.as_mut_ptr());
+            crate::shop::unpin(image + TASK_UNPIN, &mut h);
             b.task = None;
             let post = b.posts.iter().position(|p| p.spot == spot && p.car == [0; 2]);
             let made = e[0] != 0 && call(image + DOES_EXIST, &[e[0], e[1]])[0] & 0xff != 0;
@@ -1811,9 +1810,8 @@ pub(super) unsafe fn makers(image: usize, s: &mut Rooms, now: u64, pos: Point) {
                 return;
             }
             let e = [u64_at(&r, 0x28), u64_at(&r, 0x30)];
-            let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
             let mut h = holder;
-            unpin(h.as_mut_ptr());
+            crate::shop::unpin(image + TASK_UNPIN, &mut h);
             b.otask = None;
             let post = b.posts.iter().position(|p| p.spot == spot && exists(p.car) && p.officer == [0; 2]);
             let made = e[0] != 0 && call(image + DOES_EXIST, &[e[0], e[1]])[0] & 0xff != 0;
@@ -1890,7 +1888,7 @@ pub(super) unsafe fn makers(image: usize, s: &mut Rooms, now: u64, pos: Point) {
             for mut p in seats {
                 if p != [0; 2] {
                     call(image + SET_MISSION_ENTITY, &[p[0], p[1], 1, 1]);
-                    call(image + DELETE_PED, &[p.as_mut_ptr() as u64]);
+                    crate::shop::call_on(image + DELETE_PED, &mut p);
                 }
             }
             view.guarding(spot);
@@ -2170,9 +2168,9 @@ unsafe fn sweep(image: usize, me: [u64; 2], pos: Point, to: Point, previous: Opt
                 continue;
             }
             call(image + SET_MISSION_ENTITY, &[driver[0], driver[1], 1, 1]);
-            call(image + DELETE_PED, &[driver.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + DELETE_PED, &mut driver);
             call(image + SET_MISSION_ENTITY, &[v[0], v[1], 1, 1]);
-            call(image + DELETE_VEHICLE, &[v.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + DELETE_VEHICLE, &mut v);
             n += 1;
         }
         BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).plan = Some(plan);

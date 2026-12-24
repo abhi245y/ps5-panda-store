@@ -137,7 +137,7 @@ impl Audit {
                     }
                     let slot = call(image + ITEM_IN_SLOT, &[entity[0], entity[1], u64::from(TRACKER)])[0] as u32;
                     let mut handle = *entity;
-                    call(image + DELETE_VEHICLE, &[handle.as_mut_ptr() as u64]);
+                    crate::shop::call_on(image + DELETE_VEHICLE, &mut handle);
                     self.since = now;
                     self.step = Step::Cleanup(*entity, slot, items);
                 }

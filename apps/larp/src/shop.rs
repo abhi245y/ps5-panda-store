@@ -51,6 +51,22 @@ pub(crate) fn cells(n: usize) -> &'static mut [u64] {
     Box::leak(vec![0u64; n].into_boxed_slice())
 }
 
+/// `v` in [`cells`]: for what the title goes on using after the call.
+pub(crate) fn kept(v: &[u64]) -> &'static mut [u64] {
+    let c = cells(v.len());
+    c.copy_from_slice(v);
+    c
+}
+
+/// The same for bytes.
+pub(crate) fn kept_bytes(v: &[u8]) -> &'static mut [u8] {
+    let c = cells(v.len().div_ceil(8));
+    // SAFETY: the cells' own bytes, of which there are at least that many.
+    let c = unsafe { std::slice::from_raw_parts_mut(c.as_mut_ptr().cast::<u8>(), v.len()) };
+    c.copy_from_slice(v);
+    c
+}
+
 /// A script array as the natives read it: count at +8, stride at +0x10,
 /// elements from +0x28.
 fn array(count: u32, stride: u32, data: &[u8]) -> *const u64 {
@@ -642,6 +658,95 @@ pub(crate) unsafe fn put<T: Copy>(at: usize, v: T) {
     }
 }
 
+/// `n` of them at `at` (none if they cannot be read).
+///
+/// # Safety
+/// As [`look`].
+unsafe fn look_many<T: Copy>(at: usize, n: usize) -> Vec<T> {
+    #[cfg(feature = "split")]
+    {
+        let mut bytes = vec![0u8; n * size_of::<T>()];
+        if !crate::ps5::outside::read(at, &mut bytes) {
+            return Vec::new();
+        }
+        // SAFETY: that many bytes, of numbers.
+        (0..n).map(|i| unsafe { bytes.as_ptr().cast::<T>().add(i).read_unaligned() }).collect()
+    }
+    #[cfg(not(feature = "split"))]
+    // SAFETY: by contract.
+    unsafe {
+        std::slice::from_raw_parts(at as *const T, n).to_vec()
+    }
+}
+
+/// Changes several numbers of the game at once, or none: each `(at, was, becomes)`
+/// must still be `was`. Amounts moved from one to another are never half done.
+///
+/// # Safety
+/// As [`put`], under the title's lock for them.
+pub(crate) unsafe fn put_all(changes: &[(usize, i64, i64)]) -> bool {
+    #[cfg(feature = "split")]
+    return crate::ps5::outside::change(changes);
+    #[cfg(not(feature = "split"))]
+    // SAFETY: by contract.
+    unsafe {
+        let same = changes.iter().all(|c| look::<i64>(c.0) == c.1);
+        if same {
+            changes.iter().for_each(|c| put::<i64>(c.0, c.2));
+        }
+        same
+    }
+}
+
+/// Runs `f` while the cell at `at` holds `with`; then it is `was` again. From another
+/// process the helper in the game sees to that, even if this one ends meanwhile.
+///
+/// # Safety
+/// As [`put`].
+pub(crate) unsafe fn with_cell<R>(at: usize, with: usize, was: usize, f: impl FnOnce() -> R) -> R {
+    // SAFETY: by contract.
+    #[cfg(not(feature = "split"))]
+    unsafe {
+        put::<usize>(at, with);
+        let r = f();
+        put::<usize>(at, was);
+        r
+    }
+    #[cfg(feature = "split")]
+    {
+        crate::ps5::outside::hold(at, with as u64, was as u64);
+        let r = f();
+        crate::ps5::outside::back(at);
+        r
+    }
+}
+
+/// [`call`] with the address of `v` as the one argument, for natives that change it.
+/// The address is that of a copy on this thread's stack: only there does it mean
+/// something to a game in another process.
+///
+/// # Safety
+/// As [`call`].
+pub(crate) unsafe fn call_on<T: Copy>(at: usize, v: &mut T) -> [u64; 4] {
+    let mut here = *v;
+    // SAFETY: by contract.
+    let r = unsafe { call(at, &[(&raw mut here) as u64]) };
+    *v = here;
+    r
+}
+
+/// The title's function at `at` that gives back a pinned task's holder.
+///
+/// # Safety
+/// On a script thread, `holder` as the pin function filled it.
+pub(crate) unsafe fn unpin(at: usize, holder: &mut [u64; 4]) {
+    let mut here = *holder;
+    // SAFETY: by contract.
+    let f: extern "C" fn(*mut u64) = unsafe { std::mem::transmute(crate::modaddr::function(at)) };
+    f(here.as_mut_ptr());
+    *holder = here;
+}
+
 /// Calls the native handler at `at` with `args`; its four result cells.
 ///
 /// # Safety
@@ -748,6 +853,11 @@ fn part(name: &'static &'static str) -> bool {
         static PARTS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let on = PARTS.get_or_init(|| larp_core::given::var("LARP_PARTS").unwrap_or_default());
         if !on.split(',').any(|p| p.trim() == *name) {
+            return false;
+        }
+        // Its text objects bring functions of ours that the game calls: those
+        // must lie in the helper first. DESIGN-split.md
+        if cfg!(feature = "split") && *name == "shophud" {
             return false;
         }
     }
@@ -958,7 +1068,7 @@ fn work(original: usize) {
                     // at +0xec and the bytes around it.
                     if let Ok(record) = request_record(image, id, sent as u32) {
                         if record != 0 {
-                            let bytes = std::slice::from_raw_parts(record as *const u8, 0x140);
+                            let bytes = look::<[u8; 0x140]>(record);
                             let hex: String = bytes.chunks(8).map(|c| c.iter().map(|b| format!("{b:02x}")).collect::<String>() + " ").collect();
                             tracing::info!("shop test: request {sent:#x} record state {} bytes {hex}", crate::shop::look::<i32>(record + 0xec));
                         }
@@ -1019,7 +1129,7 @@ fn work(original: usize) {
                             tracing::info!("shop test: data of {hi:08x}:{lo:08x} at {from:#x} -> {}", peek(from as usize, 0x70));
                             if from > 0x1_0000 && property != 0 {
                                 let data = cells(14);
-                                data.copy_from_slice(std::slice::from_raw_parts(from as *const u64, 14));
+                                data.copy_from_slice(&look::<[u64; 14]>(from as usize));
                                 data[1] = data[1] & 0xffff_ffff | u64::from(slot) << 32;
                                 data[5] = data[5] & !0xffff_ffff | u64::from(property);
                                 // LARP_SHOP_UID=<cells>: those 32-bit fields of the data
@@ -1152,7 +1262,7 @@ fn watch_request() {
         }
         let state = i64::from(crate::shop::look::<i32>(record + 0xec));
         if STATE.swap(state, Ordering::Relaxed) != state {
-            let bytes = std::slice::from_raw_parts(record as *const u8, 0x180);
+            let bytes = look::<[u8; 0x180]>(record);
             let hex: String = bytes.chunks(8).map(|c| c.iter().map(|b| format!("{b:02x}")).collect::<String>() + " ").collect();
             let mut out = [0u32; 8];
             let ended = call(image + REQUEST_OUTCOME, &[u64::from(id), sent, out.as_mut_ptr() as u64]);
@@ -1539,8 +1649,7 @@ unsafe fn vehicle_data(image: usize, inventory: u32, guid: [u32; 4]) -> Option<[
         if at < 0x1_0000 || at >> 47 != 0 {
             return None;
         }
-        let mut data = [0u64; 14];
-        data.copy_from_slice(std::slice::from_raw_parts(at as *const u64, 14));
+        let data = look::<[u64; 14]>(at as usize);
         (data[0] != 0).then_some(data)
     }
 }
@@ -1624,7 +1733,7 @@ unsafe fn buy_start(image: usize, key: u32) -> Result<Buy, String> {
         // written by the data step.
         let vehicle_type = donor.map(|d| d[0]).unwrap_or_else(|| {
             static OURS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-            let at = *OURS.get_or_init(|| Box::leak(Box::new([0u64, 0x1a1, 0x97d4_e296_cbed_e33a, 0x0972_8d11_0abc, 0, 0, 0, 0])).as_ptr() as usize);
+            let at = *OURS.get_or_init(|| kept(&[0u64, 0x1a1, 0x97d4_e296_cbed_e33a, 0x0972_8d11_0abc, 0, 0, 0, 0]).as_ptr() as usize);
             tracing::info!("shop buy: no parked vehicle here: the data type is our own copy");
             at as u64
         });
@@ -1786,7 +1895,7 @@ unsafe fn buy_next(image: usize, b: &mut Buy) -> Result<bool, String> {
                 // its exception into the garage move or a later delivery.
                 OVERFILL.store(0, Ordering::Relaxed);
                 b.bought = new.guid;
-                let data = Box::leak(Box::new(purchase_data(b.vehicle_type, b.slot, new.guid[3], b.property)));
+                let data = kept(&purchase_data(b.vehicle_type, b.slot, new.guid[3], b.property));
                 b.step = Step::Data;
                 call(image + EQUIP_REQUEST, &[u64::from(b.inventory), equip_struct(new.guid, false, data.as_ptr() as u64) as u64])
             }
@@ -3415,7 +3524,7 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
         }
         let table = crate::shop::look::<usize>(base + 0x30);
         let count = usize::from(crate::shop::look::<u16>(base + 0x38));
-        let old = std::slice::from_raw_parts(table as *const [u8; 0x28], count);
+        let old: Vec<[u8; 0x28]> = look_many(table, count);
         let key_of = |e: &[u8; 0x28]| u32::from_le_bytes([e[0], e[1], e[2], e[3]]);
         let find = |k: u32| old.binary_search_by_key(&k, key_of).ok().map(|i| old[i]);
         let (Some(car), Some(house)) = (find(VEHICLE_DONOR), find(HOUSE_DONOR)) else {
@@ -3459,14 +3568,14 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
         crate::shopmoney::lend_cash(&mut all, car);
         all.sort_by_key(key_of);
         let n = all.len() as u16;
-        let ours = Box::leak(all.into_boxed_slice());
+        let ours = kept_bytes(all.as_flattened());
         tracing::info!("shop lend: donor entries car {:x?} house {:x?}", car, house);
         // The longer table first (the old count still finds what it found),
         // then its length.
         crate::shop::put::<usize>(base + 0x30, ours.as_ptr() as usize);
         crate::shop::put::<[u16; 2]>(base + 0x38, [n, n]);
         COSTS_AT.store(ours.as_ptr() as usize, Ordering::Relaxed);
-        COSTS_LEN.store(ours.len(), Ordering::Relaxed);
+        COSTS_LEN.store(all.len(), Ordering::Relaxed);
         tracing::info!("shop lend: {added} items the title does not sell have a cost entry now (table of {count} -> {n}, in memory only)");
         true
     }

@@ -85,8 +85,9 @@ extern "C" fn unlock(n: u64) -> u64 {
 }
 fn locks_known() {
     // In these small tests the "game" is this program itself.
-    CONTROL.code_start.store(1, Relaxed);
-    CONTROL.code_end.store(u64::MAX, Relaxed);
+    let (a, b) = (lock as *const () as u64, unlock as *const () as u64);
+    CONTROL.code_start.store(a.min(b), Relaxed);
+    CONTROL.code_end.store(a.max(b) + 1, Relaxed);
     outside::LOCK_AT.store(lock as *const () as usize, Relaxed);
     outside::UNLOCK_AT.store(unlock as *const () as usize, Relaxed);
 }
@@ -118,6 +119,57 @@ fn a_dead_payload_does_not_keep_a_lock() {
     println!("dead with a lock: dead {dead}, locks left {}, longest call {longest:?}, later {after:?}", LOCKED.load(Relaxed));
     assert!(dead == 1 && LOCKED.load(Relaxed) == 0);
     assert!(longest < Duration::from_millis(150) && after < Duration::from_millis(2));
+}
+
+/// It panics in the middle of a tick, with a lock and a changed cell: both are put right.
+fn a_panic_leaves_nothing_behind() {
+    static CELL: [AtomicU64; 3] = [const { AtomicU64::new(5) }; 3];
+    let at = shared(4);
+    let c: *mut Channel = at.cast();
+    beside(c, 0.4, || {
+        locks_known();
+        std::panic::set_hook(Box::new(|_| {}));
+        start(at, || {
+            let cell = |i: usize| CELL.as_ptr() as usize + i * 8;
+            assert!(!outside::change(&[(cell(1), 5, 6), (cell(2), 4, 9)]) && !outside::change(&[(cell(1), 5, 6), (0x10, 5, 9)]));
+            assert!(outside::change(&[(cell(1), 5, 2), (cell(2), 5, 8)]));
+            call_there(lock);
+            outside::hold(cell(0), 77, 5);
+            outside::kept(1)[0] = 1;
+            panic!("the test's own");
+        });
+        std::thread::sleep(Duration::from_millis(200));
+    });
+    // SAFETY: ours.
+    let (dead, got_there) = unsafe { ((*c).dead.load(Relaxed), *(at.add(CHANNEL_BYTES) as *const u64)) };
+    let cells = CELL.each_ref().map(|c| c.load(Relaxed));
+    println!("panic in a tick: dead {dead}, locks left {}, cells {cells:?}", LOCKED.load(Relaxed));
+    assert!(got_there == 1 && dead == 1 && LOCKED.load(Relaxed) == 0 && cells == [5, 2, 8]);
+}
+
+/// A call that is refused inside a stub, with a lock held: only the work thread stops.
+fn a_refused_call_ends_only_the_mod() {
+    let at = shared(5);
+    let c: *mut Channel = at.cast();
+    beside(c, 0.5, || {
+        locks_known();
+        start(at, || {
+            call_there(lock);
+            CONTROL.code_end.store(CONTROL.code_start.load(Relaxed), Relaxed);
+            call_there(call_there_refused);
+            true
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        // SAFETY: ours: this program is still alive to say so.
+        unsafe { *(at.add(CHANNEL_BYTES) as *mut u64) = 1 };
+    });
+    // SAFETY: ours.
+    let (dead, alive) = unsafe { ((*c).dead.load(Relaxed), *(at.add(CHANNEL_BYTES) as *const u64)) };
+    println!("refused call: dead {dead}, the rest of the payload alive {alive}, locks left {}", LOCKED.load(Relaxed));
+    assert!(dead == 1 && alive == 1 && LOCKED.load(Relaxed) == 0);
+}
+extern "C" fn call_there_refused(_: u64) -> u64 {
+    panic!("must never be called")
 }
 
 /// The payload is slow, then ends without a lock: the game waits its share and no more.
@@ -240,6 +292,8 @@ pub fn main() {
     a_dead_payload_does_not_keep_a_lock();
     a_slow_or_ended_payload_does_not_stop_the_game();
     memory_goes_both_ways();
+    a_panic_leaves_nothing_behind();
+    a_refused_call_ends_only_the_mod();
     the_mod_runs_beside_the_game();
     println!("PASSED");
 }

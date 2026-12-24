@@ -385,12 +385,12 @@ unsafe fn retire(image: usize, h: Entity, model: u64) {
         let mut holder = h;
         if empty(image, h) {
             call(image + MISSION_ENTITY, &[h[0], h[1], 1, 1]);
-            call(image + DELETE_VEHICLE, &[holder.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + DELETE_VEHICLE, &mut holder);
         } else {
             call(image + FREEZE, &[h[0], h[1], 0]);
             call(image + INVINCIBLE, &[h[0], h[1], 0]);
             call(image + DOORS_LOCKED, &[h[0], h[1], 1]);
-            call(image + super::lot::VEHICLE_RELEASE, &[holder.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + super::lot::VEHICLE_RELEASE, &mut holder);
         }
     }
 }

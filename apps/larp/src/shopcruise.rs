@@ -1173,9 +1173,8 @@ unsafe fn ship_tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64) {
                     let status = b.get(0x12).copied().unwrap_or(0);
                     if status == 5 || status == 6 || status == 7 || now > since + 30_000 {
                         let e = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
-                        let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
                         let mut h = holder;
-                        unpin(h.as_mut_ptr());
+                        crate::shop::unpin(image + TASK_UNPIN, &mut h);
                         w.task = None;
                         if e[0] != 0 && call(image + DOES_EXIST, &[e[0], e[1]])[0] & 0xff != 0 {
                             w.boat = e;
@@ -1816,9 +1815,8 @@ unsafe fn captain(image: usize, maker: super::Maker, w: &mut World, plate: [u64;
                     let status = bytes.get(0x12).copied().unwrap_or(0);
                     if status == 5 || status == 6 || status == 7 || now > since + 30_000 {
                         let e = [u64_at(&bytes, 0x28), u64_at(&bytes, 0x30)];
-                        let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
                         let mut hh = holder;
-                        unpin(hh.as_mut_ptr());
+                        crate::shop::unpin(image + TASK_UNPIN, &mut hh);
                         w.captain.0 = None;
                         if e[0] != 0 && call(image + DOES_EXIST, &[e[0], e[1]])[0] & 0xff != 0 {
                             w.captain.1 = e;
@@ -2428,9 +2426,8 @@ unsafe fn let_go(image: usize, s: &mut Rooms, w: &mut World, now: u64) {
     if let Some((_, holder, _)) = w.task.take() {
         // SAFETY: our own pinned task.
         unsafe {
-            let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
             let mut h = holder;
-            unpin(h.as_mut_ptr());
+            crate::shop::unpin(image + TASK_UNPIN, &mut h);
         }
     }
     if w.boat != [0; 2] {
@@ -2440,16 +2437,15 @@ unsafe fn let_go(image: usize, s: &mut Rooms, w: &mut World, now: u64) {
             if call(image + DOES_EXIST, &[e[0], e[1]])[0] & 0xff != 0 {
                 call(image + SET_ENTITY_AS_MISSION_ENTITY, &[e[0], e[1], 1, 1]);
                 let mut handle = e;
-                call(image + DELETE_VEHICLE, &[handle.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_VEHICLE, &mut handle);
             }
         }
     }
     if let Some((_, holder, _)) = w.captain.0.take() {
         // SAFETY: our own pinned task.
         unsafe {
-            let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
             let mut h = holder;
-            unpin(h.as_mut_ptr());
+            crate::shop::unpin(image + TASK_UNPIN, &mut h);
         }
     }
     if w.captain.1 != [0; 2] {
@@ -2460,7 +2456,7 @@ unsafe fn let_go(image: usize, s: &mut Rooms, w: &mut World, now: u64) {
                 call(image + SET_ENTITY_AS_MISSION_ENTITY, &[e[0], e[1], 1, 1]);
                 if walkway::enabled() { call(image + FREEZE, &[e[0], e[1], 0]); }
                 let mut handle = e;
-                call(image + DELETE_PED, &[handle.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_PED, &mut handle);
             }
         }
     }

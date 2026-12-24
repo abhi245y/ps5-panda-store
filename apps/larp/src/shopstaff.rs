@@ -301,7 +301,7 @@ impl Staff {
         let old = self.entity;
         // SAFETY: retain only the original, revalidated handle for a retry.
         unsafe {
-            call(image + DELETE_PED, &[self.entity.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + DELETE_PED, &mut self.entity);
             self.entity = if passive::live(image, old, mm3(shoppets::model(id))) { old } else { [0; 2] };
         }
     }
@@ -512,9 +512,8 @@ pub(super) unsafe fn tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64) {
                 continue;
             }
             if let Some((_, holder, _)) = st.task.take() {
-                let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
                 let mut h = holder;
-                unpin(h.as_mut_ptr());
+                crate::shop::unpin(image + TASK_UNPIN, &mut h);
             }
             let old = st.entity;
             if old != [0; 2] && match st.variant {
@@ -522,7 +521,7 @@ pub(super) unsafe fn tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64) {
                 None => call(image + DOES_EXIST, &old)[0] & 255 != 0,
             } {
                 call(image + SET_MISSION_ENTITY, &[old[0], old[1], 1, 1]);
-                call(image + DELETE_PED, &[st.entity.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_PED, &mut st.entity);
                 if let Some(id) = st.variant
                     && passive::live(image, old, mm3(shoppets::model(id)))
                 {
@@ -551,9 +550,8 @@ pub(super) unsafe fn tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64) {
                 let status = b.get(0x12).copied().unwrap_or(0);
                 if status == 5 || status == 6 || status == 7 || now > since + 30_000 {
                     let e = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
-                    let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
                     let mut h = holder;
-                    unpin(h.as_mut_ptr());
+                    crate::shop::unpin(image + TASK_UNPIN, &mut h);
                     st.task = None;
                     if e[0] != 0 && call(image + DOES_EXIST, &[e[0], e[1]])[0] & 0xff != 0 {
                         st.entity = e;
@@ -751,8 +749,7 @@ pub(super) unsafe fn ask(image: usize, maker: super::Maker, model: u64, at: [f32
         // As for bodyguards, only poll a Task<Ped> from the Native module.
         let header = super::read_u64(task).unwrap_or(0) as usize;
         if !(maker.native..maker.native.saturating_add(0x400_0000)).contains(&header) {
-            let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
-            unpin(holder.as_mut_ptr());
+            crate::shop::unpin(image + TASK_UNPIN, &mut holder);
             tracing::warn!("staff: unexpected task type for model {model:#x}");
             return None;
         }
