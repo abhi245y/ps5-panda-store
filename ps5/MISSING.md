@@ -44,8 +44,8 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 |---|---|---|---|
 | GLOBAL_TYPES | global | 2 PC patterns | shoprooms.rs |
 | INTERIOR_POOL | global | WAITS for the live check: 0xC57ECE8. All 8 interior natives check a handle on it; same head as BLIP_POOL | shoprooms.rs |
-| OBJECT_POOL | global | WAITS for the live check: see PED_POOL | shopdoors.rs, shoppiecesize.rs, shoprooms.rs |
-| PED_POOL | global | WAITS for the live check: one of the pools by handle type in the table 0xE799500, filled at 0x3E9F500 from 0xC31D4D0 (1), 0xD827180 (2), 0xDCECE80 (3), 0xDCEBCB0 (4), 0xC57ECE0 (5) | shophangar_pickup.rs, shoplook.rs, shoppalmer.rs, shoprescue.rs and 1 more |
+| OBJECT_POOL | global | WAITS for the live check: 0xDCEBCB0 (type 4). 0x6B11960 looks a door's object handle up on it, flags +0x20, mask +0x28, stride +8 | shopdoors.rs, shoppiecesize.rs, shoprooms.rs |
+| PED_POOL | global | WAITS for the live check: 0xDCECE80 (type 3, as the type bits of the player's handle 0x460001). 14 PED natives use it. Table by type 0xE799500, filled at 0x3E9F500 | shophangar_pickup.rs, shoplook.rs, shoppalmer.rs, shoprescue.rs and 1 more |
 | SCRIPT_ENTITIES | global | 2 PC patterns | shoprooms.rs |
 | TASK_PIN | func | NOT FOUND: must add to the table TASK_UNPIN's lead uses. 0x1249A10 adds one more use of an id; its callers 0x1249740 and 0x12484F0 copy a holder, they do not take a task. CREATE_OBJECT itself holds its task in another table, 0xABC2818 + 0x30 per context | shopair.rs, shopbribes.rs, shopcruise.rs, shopdealer.rs and 13 more |
 | TASK_UNPIN | func | WAITS for TASK_PIN: 0x32AC250 (holder), 246 callers: returns if the holder's first u32 is 0, else drops that id from the thread's table (TLS block -0x198, +0x15a0; PC +0x1608) through 0x11AFE90 under a lock. 0xA4E110 does the same, 64 callers | shopair.rs, shopbribes.rs, shopcruise.rs, shopcruisecrew.rs and 15 more |
@@ -53,7 +53,7 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 | THREAD_VTABLE_POOLED | vtable | 2 PC patterns | shoprooms.rs |
 | THREAD_VTABLE_STORY | vtable | 1 PC patterns | shoprooms.rs |
 | VEG_MODIFIERS | global | 2 PC patterns | shopgrass.rs |
-| VEHICLE_POOL_OWNER | global | WAITS for the live check: see PED_POOL | shophangar_pickup.rs, shoplottest.rs, shoprides.rs, shoprooms.rs |
+| VEHICLE_POOL_OWNER | global | WAITS for the live check: 0xD827180 (type 2 of the same table, see PED_POOL). An entity's type byte is at its +0x30 | shophangar_pickup.rs, shoplottest.rs, shoprides.rs, shoprooms.rs |
 
 ## 4. hud: Hints and notices on screen (3)
 
@@ -85,7 +85,7 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
-| DOOR_TABLE | global | 1 PC patterns | shopdoors.rs, shopgoto.rs |
+| DOOR_TABLE | global | WAITS for the live check: 0xB053E48. The door natives' lookup 0x1FBD310 reads it as the mod does: mask +0, table +8, groups of 0x110 with 16 tags, id and record pairs from +0x10. A record's handle +0x2c, flags +0x34, ratios +0xea and +0xee, mode +0x100 (0x1FC2CA0) as on the PC | shopdoors.rs, shopgoto.rs |
 
 ## 5. photos: Photos of homes and cars (1)
 

@@ -88,3 +88,21 @@ for name, at in owners.items():
     if name == "blips":
         for i in live[:3]: print(f"  blip {i}: handle {d(storage + i * stride + 0x140) or 0:#x} (slot {i} << 8 with its generation {struct.unpack_from('<I', f, 4 * i)[0] >> 24:#x})")
     elif live: print("  first live record's vtable:", hex((q(storage + live[0] * stride) or BASE) - BASE))
+    if name in ("type 2", "type 3", "type 4") and live:
+        # an entity's type byte at +0x30 must be the pool's own number (2 vehicle, 3 ped, 4 object)
+        print("  type bytes:", sorted({(read(storage + i * stride + 0x30, 1) or b"?")[0] for i in live[:40]}))
+# the doors: what shopdoors.rs listed() reads
+head = read(BASE + 0xb053e48, 16)
+if head:
+    groups, table = struct.unpack("<I4xQ", head); good = bad = held = 0; sample = []
+    print(f"doors: {groups} groups at {table:#x}")
+    for g in range(min(groups, 256) if groups <= 4096 else 0):
+        row = read(table + g * 0x110, 0x110)
+        for i in range(16) if row else ():
+            if row[i] & 0x80: continue
+            ident, record = struct.unpack_from("<QQ", row, 0x10 + 16 * i); r = read(record, 0x101)
+            if not r or struct.unpack_from("<Q", r, 0x10)[0] != ident: bad += 1; continue
+            good += 1; handle = struct.unpack_from("<I", r, 0x2c)[0]
+            if handle & 0x1ffff != 0x1ffff:
+                held += 1; sample.append(f"  door {ident:#x}: handle {handle:#x} type {handle >> 17 & 31}, flags {struct.unpack_from('<I', r, 0x34)[0]:#x}, ratios {r[0xea:0xf2].hex()}, mode {r[0x100]}")
+    print(f"  records with their own id: {good}, without: {bad}, with an object: {held}"); print("\n".join(sample[:5]))
