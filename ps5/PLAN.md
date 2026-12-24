@@ -119,8 +119,8 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
 
 ## Loader and self test, 2026-12-24
 
-- `mod/loader/main.c` loads the whole mod; `loader/common.h` is shared with the in-game test. `mod/build.sh` makes `mod.elf` (the
-  game) and `mod-selftest.elf` (outside any game). `mod.elf` has never been run.
+- `mod/loader/main.c` loads the whole mod; `loader/common.h` is shared with the in-game test. `mod/build.sh` makes `ps5-panda-store.elf`
+  (the game; `mod.elf` until 2026-12-24) and `ps5-panda-store-selftest.elf` (outside any game).
 - Self test on the PS5 outside a game, build d4118fc: the mod started (153 ms), 2776 hook calls, slowest 91 us, no crash, exited by
   itself. It ended in **FAILED**: the world rule did not begin, because the stand-in clock moved once a second and every
   second check (500 ms apart) saw it stand still.

@@ -10,6 +10,6 @@ llvm-nm -D --defined-only target/image.elf | awk '{print "#define IMAGE_" $3 " 0
 { echo '#define NATIVES \'; awk -F'\t' 'NR > 1 && $4 != "" {print $4, $2}' ../data/ps5-natives.tsv | sort | awk '{print "NATIVE(" $1 ", \"" $2 "\") \\"}'; echo; } > target/natives.h
 cc() { "$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -Wall -Wextra -Werror -Iloader -Itarget -DBUILD="\"$build\"" "$@" loader/main.c; }
 build=$2
-cc -DSELFTEST -DSECONDS=12 -o target/mod-selftest.elf
-cc -DSECONDS="${3:-60}" -o target/mod.elf
-ls -l target/*.elf; sha256sum target/mod-selftest.elf target/mod.elf
+cc -DSELFTEST -DSECONDS=12 -o target/ps5-panda-store-selftest.elf
+cc -DSECONDS="${3:-60}" -o target/ps5-panda-store.elf
+ls -l target/*.elf; sha256sum target/ps5-panda-store-selftest.elf target/ps5-panda-store.elf
