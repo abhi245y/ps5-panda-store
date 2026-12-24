@@ -653,10 +653,10 @@ pub(crate) unsafe fn shown_bank(image: usize) -> Option<[i64; 2]> {
     // SAFETY: functions of this build with these shapes (checked above);
     // the counts under the command lock, as COUNT_WITH_ITEMID takes them.
     unsafe {
-        let entity_of: EntityOf = std::mem::transmute(image + ENTITY_OF);
-        let count: BucketCount = std::mem::transmute(image + BUCKET_COUNT);
-        let lock: Lock = std::mem::transmute(image + LOCK);
-        let unlock: Lock = std::mem::transmute(image + UNLOCK);
+        let entity_of: EntityOf = std::mem::transmute(crate::modaddr::function(image + ENTITY_OF));
+        let count: BucketCount = std::mem::transmute(crate::modaddr::function(image + BUCKET_COUNT));
+        let lock: Lock = std::mem::transmute(crate::modaddr::function(image + LOCK));
+        let unlock: Lock = std::mem::transmute(crate::modaddr::function(image + UNLOCK));
         lock(image + COMMAND_LOCK);
         let entity = entity_of(handle);
         let r = (entity != 0).then(|| [count(entity, CASH, BUCKETS[0]), count(entity, CASH, BUCKETS[1])]);
@@ -1327,9 +1327,9 @@ pub(crate) unsafe fn raw_request(image: usize, inventory: u32, count: u32, charg
 pub(crate) unsafe fn request_end(image: usize, inventory: u32, id: u64) -> Option<(i32, u32)> {
     // SAFETY: the title's two lookups, which only read; on a script thread.
     unsafe {
-        let inventories = *((image + internal::INVENTORIES) as *const usize);
-        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_INVENTORY);
-        let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_REQUEST);
+        let inventories = *(crate::modaddr::data(image + internal::INVENTORIES) as *const usize);
+        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_INVENTORY));
+        let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_REQUEST));
         let inv = find_inventory(inventories, inventory);
         if inv == 0 {
             return None;
@@ -1402,10 +1402,10 @@ unsafe fn cell_for_cash(image: usize, inventory: u32, s: &Item, replacement: Opt
         if inventories == 0 {
             return None;
         }
-        let lock: Lock = std::mem::transmute(image + LOCK);
-        let unlock: Lock = std::mem::transmute(image + UNLOCK);
-        let find_inventory: FindInventory = std::mem::transmute(image + FIND_INVENTORY);
-        let find_item: FindItem = std::mem::transmute(image + FIND_ITEM);
+        let lock: Lock = std::mem::transmute(crate::modaddr::function(image + LOCK));
+        let unlock: Lock = std::mem::transmute(crate::modaddr::function(image + UNLOCK));
+        let find_inventory: FindInventory = std::mem::transmute(crate::modaddr::function(image + FIND_INVENTORY));
+        let find_item: FindItem = std::mem::transmute(crate::modaddr::function(image + FIND_ITEM));
         lock(image + COMMAND_LOCK);
         let inv = find_inventory(inventories, inventory);
         let map = if inv == 0 { 0 } else { read_u64(inv + 0x10).unwrap_or(0) as usize };
@@ -1463,8 +1463,8 @@ unsafe fn move_value(image: usize, inventory: u32, to: &Item, cap: i64, from: &[
     // SAFETY: each object was found and checked just now on this thread;
     // the count cell is the i64 at +0x18 the read native returns.
     unsafe {
-        let lock: Lock = std::mem::transmute(image + LOCK);
-        let unlock: Lock = std::mem::transmute(image + UNLOCK);
+        let lock: Lock = std::mem::transmute(crate::modaddr::function(image + LOCK));
+        let unlock: Lock = std::mem::transmute(crate::modaddr::function(image + UNLOCK));
         lock(image + COMMAND_LOCK);
         let cell = (target + 0x18) as *mut i64;
         if cell.read_volatile() == to.count && plan.iter().all(|p| ((p.0 + 0x18) as *const i64).read_volatile() == p.1) {

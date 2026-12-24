@@ -926,7 +926,7 @@ unsafe fn camera(image: usize, p: &mut Photos, from: [f32; 3], at: [f32; 3], fov
     unsafe {
         if p.cam == 0 {
             let mut owner = 0u32;
-            let get_owner: extern "C" fn(*mut u32) = std::mem::transmute(image + SCRIPT_OWNER);
+            let get_owner: extern "C" fn(*mut u32) = std::mem::transmute(crate::modaddr::function(image + SCRIPT_OWNER));
             get_owner(&mut owner);
             if owner == 0 {
                 tracing::warn!("photos: this script may own nothing (owner id 0): no camera made here");
@@ -1078,7 +1078,7 @@ unsafe fn vehicles(image: usize, me: [u64; 2], p: &mut Photos, now: u64, native:
                     let r = call(image + CREATE_VEHICLE, &cells);
                     let task = r[0] as usize;
                     if task != 0 {
-                        let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
+                        let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
                         pin(holder.as_mut_ptr(), task as u64);
                     }
                     task
@@ -1201,7 +1201,7 @@ unsafe fn vehicles(image: usize, me: [u64; 2], p: &mut Photos, now: u64, native:
                     return;
                 }
                 let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
-                let unpin: extern "C" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+                let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + TASK_UNPIN));
                 unpin(holder.as_mut_ptr());
                 let car = p.cars[item].clone();
                 let exists = entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;

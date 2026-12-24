@@ -840,7 +840,7 @@ impl Visit {
         unsafe {
             // staff::ask checked the unpin address. The slot has been taken
             // on the creating maker, so each completion is unpinned once.
-            let unpin: extern "C" fn(*mut u64) = std::mem::transmute(image + super::TASK_UNPIN);
+            let unpin: extern "C" fn(*mut u64) = std::mem::transmute(crate::modaddr::function(image + super::TASK_UNPIN));
             unpin(req.holder.as_mut_ptr());
             if ped[0] == 0 || ped == me || !staff::our_ped(image, ped, g.model) {
                 self.ask_after = now + 4000;

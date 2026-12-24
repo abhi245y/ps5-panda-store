@@ -249,11 +249,11 @@ pub(crate) unsafe fn text_of(image: usize, label: u32) -> Option<Vec<u8>> {
     // SAFETY: functions of this build with these shapes (build_check).
     let (lock, unlock, make, get_text, release) = unsafe {
         (
-            std::mem::transmute::<usize, Lock>(image + LOCK),
-            std::mem::transmute::<usize, Lock>(image + UNLOCK),
-            std::mem::transmute::<usize, Make>(image + MAKE),
-            std::mem::transmute::<usize, GetText>(image + GET_TEXT),
-            std::mem::transmute::<usize, Release>(image + RELEASE),
+            std::mem::transmute::<usize, Lock>(crate::modaddr::function(image + LOCK)),
+            std::mem::transmute::<usize, Lock>(crate::modaddr::function(image + UNLOCK)),
+            std::mem::transmute::<usize, Make>(crate::modaddr::function(image + MAKE)),
+            std::mem::transmute::<usize, GetText>(crate::modaddr::function(image + GET_TEXT)),
+            std::mem::transmute::<usize, Release>(crate::modaddr::function(image + RELEASE)),
         )
     };
     let mut holder = [0u64; 2];

@@ -134,12 +134,14 @@ pub mod win {
     use std::ffi::{c_char, c_ulong, c_void};
     use std::sync::OnceLock;
 
+    #[cfg(all(not(windows), target_os = "linux"))]
     #[repr(C)]
     struct IoVec {
         base: *mut c_void,
         len: usize,
     }
 
+    #[cfg(all(not(windows), target_os = "linux"))]
     unsafe extern "C" {
         fn getpid() -> i32;
         fn process_vm_readv(pid: i32, local: *const IoVec, locals: c_ulong, remote: *const IoVec, remotes: c_ulong, flags: c_ulong) -> isize;
@@ -164,15 +166,21 @@ pub mod win {
             unsafe { read.write(if ok { len } else { 0 }) };
             return i32::from(ok);
         }
-        static PID: OnceLock<i32> = OnceLock::new();
-        // SAFETY: no arguments.
-        let pid = *PID.get_or_init(|| unsafe { getpid() });
-        let (local, remote) = (IoVec { base: to.cast(), len }, IoVec { base: at as *mut c_void, len });
-        // SAFETY: one range each; the kernel checks the remote one.
-        let got = unsafe { process_vm_readv(pid, &local, 1, &remote, 1, 0) }.max(0) as usize;
-        // SAFETY: by contract.
-        unsafe { read.write(got) };
-        i32::from(got == len)
+        // The PS5 has no such call, and no use of this without a host.
+        #[cfg(not(target_os = "linux"))]
+        return 0;
+        #[cfg(all(not(windows), target_os = "linux"))]
+        {
+            static PID: OnceLock<i32> = OnceLock::new();
+            // SAFETY: no arguments.
+            let pid = *PID.get_or_init(|| unsafe { getpid() });
+            let (local, remote) = (IoVec { base: to.cast(), len }, IoVec { base: at as *mut c_void, len });
+            // SAFETY: one range each; the kernel checks the remote one.
+            let got = unsafe { process_vm_readv(pid, &local, 1, &remote, 1, 0) }.max(0) as usize;
+            // SAFETY: by contract.
+            unsafe { read.write(got) };
+            i32::from(got == len)
+        }
     }
 
     /// Whether the `len` bytes at `at` can be read.

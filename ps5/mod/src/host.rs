@@ -1,0 +1,235 @@
+//! The PS5's host. PandaMart starts and runs as under PengVIn, through the same
+//! table of functions (ABI 1.3, crates/phonemod-loader/src/pengvin.rs); what the
+//! PS5 cannot do yet is refused there. The loader (another process) places this
+//! image, fills in [`CONTROL`] and points the script lock's call inside
+//! PLAYER_PED_ID at [`script_hook`]. All of the mod runs inside that call.
+use std::ffi::{c_int, c_void};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::*};
+use std::sync::{Mutex, OnceLock};
+
+use larp_loader::pengvin::{HostApi, ModCallbacks, Utf8};
+
+pub const LOG_BYTES: usize = 0x10000;
+
+/// Shared with the loader: ps5/mod/loader/control.h has the same layout.
+#[repr(C)]
+pub struct Control {
+    /// Written by the loader before the hook goes in: what the hooked call
+    /// went to, the title's base, and its code (which nothing may read).
+    pub original: AtomicU64,
+    pub title: AtomicU64,
+    pub code_start: AtomicU64,
+    pub code_end: AtomicU64,
+    /// Written by the loader: from now on calls only pass through.
+    pub stop: AtomicU32,
+    /// Written here: calls inside now, calls so far, and how it stands.
+    pub inside: AtomicU32,
+    pub hits: AtomicU64,
+    pub state: AtomicU32,
+    /// Microseconds of the longest tick after the start.
+    pub slowest: AtomicU32,
+    /// Bytes ever written; the byte `n` is at `n % LOG_BYTES`.
+    pub log_len: AtomicU64,
+    pub log: [AtomicU8; LOG_BYTES],
+}
+
+// The places loader/control.h asserts.
+const _: () = {
+    use std::mem::offset_of;
+    assert!(offset_of!(Control, stop) == 32 && offset_of!(Control, hits) == 40 && offset_of!(Control, state) == 48);
+    assert!(offset_of!(Control, log_len) == 56 && offset_of!(Control, log) == 64);
+};
+
+/// Values of [`Control::state`].
+pub const WAITING: u32 = 0;
+pub const RUNNING: u32 = 1;
+pub const REFUSED: u32 = 2;
+pub const PANICKED: u32 = 3;
+
+#[unsafe(no_mangle)]
+pub static CONTROL: Control = Control {
+    original: AtomicU64::new(0),
+    title: AtomicU64::new(0),
+    code_start: AtomicU64::new(0),
+    code_end: AtomicU64::new(0),
+    stop: AtomicU32::new(0),
+    inside: AtomicU32::new(0),
+    hits: AtomicU64::new(0),
+    state: AtomicU32::new(WAITING),
+    slowest: AtomicU32::new(0),
+    log_len: AtomicU64::new(0),
+    log: [const { AtomicU8::new(0) }; LOG_BYTES],
+};
+
+/// Settings, pictures and the mod's own saves.
+#[cfg(not(feature = "fakegame"))]
+const FOLDER: &str = "/data/pandamart";
+
+/// One line for the loader. The bytes are there before the length says so.
+fn say(line: &str) {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut at = CONTROL.log_len.load(Relaxed);
+    for b in line.bytes().take(LOG_BYTES / 4).chain(*b"\n") {
+        CONTROL.log[at as usize % LOG_BYTES].store(b, Relaxed);
+        at += 1;
+    }
+    CONTROL.log_len.store(at, Release);
+}
+
+unsafe extern "C" {
+    fn pipe(fds: *mut c_int) -> c_int;
+    fn fcntl(fd: c_int, command: c_int, ...) -> c_int;
+    fn read(fd: c_int, to: *mut c_void, n: usize) -> isize;
+    fn write(fd: c_int, from: *const c_void, n: usize) -> isize;
+}
+
+/// Copies memory that may not be there: the kernel takes it into a pipe and
+/// answers a bad address with an error. The title's code is refused before:
+/// it may be run but not read, and reading it ends the game.
+fn safe_read(at: usize, into: &mut [u8]) -> bool {
+    const PAGE: usize = 4096;
+    const F_SETFL: c_int = 4;
+    const O_NONBLOCK: c_int = if cfg!(target_os = "linux") { 0x800 } else { 4 };
+    static PIPE: Mutex<Option<[c_int; 2]>> = Mutex::new(None);
+    let Some(end) = at.checked_add(into.len()).filter(|&end| at >= 0x1_0000 && end >> 47 == 0) else { return false };
+    if at < CONTROL.code_end.load(Relaxed) as usize && end > CONTROL.code_start.load(Relaxed) as usize {
+        return false;
+    }
+    let mut held = PIPE.lock().unwrap_or_else(|e| e.into_inner());
+    if held.is_none() {
+        let mut fds = [0; 2];
+        // SAFETY: two outputs, then flags on them: a full or empty pipe must not make the game wait.
+        if unsafe { pipe(fds.as_mut_ptr()) != 0 || fcntl(fds[0], F_SETFL, O_NONBLOCK) != 0 || fcntl(fds[1], F_SETFL, O_NONBLOCK) != 0 } {
+            return false;
+        }
+        *held = Some(fds);
+    }
+    let Some([from, to]) = *held else { return false };
+    let mut done = 0;
+    while done < into.len() {
+        // Within one page a copy succeeds or fails as a whole.
+        let n = (PAGE - (at + done) % PAGE).min(into.len() - done);
+        // SAFETY: the kernel checks the address; the second call has room for `n`.
+        let ok = unsafe { write(to, (at + done) as *const c_void, n) == n as isize && read(from, into[done..].as_mut_ptr().cast(), n) == n as isize };
+        if !ok {
+            return false;
+        }
+        done += n;
+    }
+    true
+}
+
+unsafe extern "C" fn host_log(_: usize, _level: u8, text: Utf8) {
+    // SAFETY: lent for the call.
+    say(unsafe { text.text(1 << 20) }.unwrap_or("a line that is not text"));
+}
+
+unsafe extern "C" fn host_toast(_: usize, text: Utf8, _ms: u32) {
+    // SAFETY: as above.
+    say(&format!("to the player: {}", unsafe { text.text(1 << 20) }.unwrap_or("?")));
+}
+
+unsafe extern "C" fn host_read(at: usize, into: *mut u8, len: usize) -> bool {
+    // SAFETY: the caller's buffer of that length.
+    safe_read(at, unsafe { std::slice::from_raw_parts_mut(into, len) })
+}
+
+/// Stands for every function of the table the PS5 has no answer for: false, 0
+/// or null. Hooks, patches and layers are refused so, and so is
+/// `title_tls_block`: the PC's thread data is laid out differently here.
+unsafe extern "C" fn refuse() -> usize {
+    0
+}
+
+/// The table by its fixed places; pengvin.rs asserts the same numbers.
+fn table(title: usize, folder: &'static str) -> *const HostApi {
+    const SIZE: usize = 1168;
+    static TABLE: OnceLock<[usize; SIZE / 8]> = OnceLock::new();
+    let t = TABLE.get_or_init(|| {
+        let mut t = [refuse as *const () as usize; SIZE / 8];
+        t[0] = 1 | SIZE << 32;
+        t[1] = title;
+        t[2..8].fill(0);
+        for place in [40, 704] {
+            t[place / 8] = folder.as_ptr() as usize;
+            t[place / 8 + 1] = folder.len();
+        }
+        t[64 / 8] = host_log as *const () as usize;
+        t[72 / 8] = host_toast as *const () as usize;
+        t[248 / 8] = host_read as *const () as usize;
+        t
+    });
+    t.as_ptr().cast()
+}
+
+/// The player's character, for the shop's tick.
+pub fn player() -> [u64; 2] {
+    let title = CONTROL.title.load(Relaxed) as usize;
+    // SAFETY: inside the hook, on the script's thread. The call comes back
+    // into the hook, which passes it on while we are busy.
+    let r = unsafe { crate::shop::call(title + crate::modaddr::vise::PLAYER::PLAYER_PED_ID, &[]) };
+    [r[0], r[1]]
+}
+
+fn start(folder: &'static str) -> bool {
+    let mut callbacks = [0usize; size_of::<ModCallbacks>() / 8];
+    callbacks[0] = size_of::<ModCallbacks>();
+    // SAFETY: the table and the callbacks have the sizes they say.
+    unsafe { crate::pengvin::pengvin_mod_entry(table(CONTROL.title.load(Relaxed) as usize, folder), callbacks.as_mut_ptr().cast()) }
+}
+
+fn tick(folder: &'static str) {
+    match CONTROL.state.load(Relaxed) {
+        WAITING => {
+            let on = start(folder);
+            CONTROL.state.store(if on { RUNNING } else { REFUSED }, Release);
+        }
+        RUNNING => {
+            let began = std::time::Instant::now();
+            crate::shop::host_tick();
+            CONTROL.slowest.fetch_max(began.elapsed().as_micros().min(u128::from(u32::MAX)) as u32, Relaxed);
+        }
+        _ => {}
+    }
+}
+
+/// One call at a time does the mod's work; every other passes through.
+fn enter(folder: &'static str) {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if CONTROL.stop.load(Acquire) != 0 || BUSY.swap(true, AcqRel) {
+        return;
+    }
+    if catch_unwind(AssertUnwindSafe(|| tick(folder))).is_err() {
+        // Its locks and half-done work are not to be used again.
+        CONTROL.state.store(PANICKED, Release);
+        say("the mod is off: a panic, see above");
+    }
+    BUSY.store(false, Release);
+}
+
+/// A panic's text and place, before it unwinds.
+fn tell_panics() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| std::panic::set_hook(Box::new(|p| say(&format!("panic: {p}")))));
+}
+
+/// In place of the lock call inside PLAYER_PED_ID, so before the lock is taken.
+#[cfg(not(feature = "fakegame"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn script_hook(lock: *mut c_void) -> usize {
+    CONTROL.inside.fetch_add(1, AcqRel);
+    CONTROL.hits.fetch_add(1, Relaxed);
+    tell_panics();
+    enter(FOLDER);
+    let original = CONTROL.original.load(Relaxed) as usize;
+    CONTROL.inside.fetch_sub(1, AcqRel);
+    // SAFETY: the function this call went to before.
+    let original: extern "C" fn(*mut c_void) -> usize = unsafe { std::mem::transmute(original) };
+    original(lock)
+}
+
+#[cfg(feature = "fakegame")]
+#[path = "fakegame.rs"]
+pub mod fakegame;

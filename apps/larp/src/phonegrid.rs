@@ -390,9 +390,9 @@ unsafe fn notify(image: usize, rva: Addr, field: u64) {
     // SAFETY: by contract; the functions' shapes are VISE's
     // (`phone_notify_one`, `phone_take_lock`).
     unsafe {
-        let lock: extern "C" fn(usize) = std::mem::transmute(image + LOCK);
-        let unlock: extern "C" fn(usize) = std::mem::transmute(image + UNLOCK);
-        let f: extern "C" fn(u64) = std::mem::transmute(image + rva);
+        let lock: extern "C" fn(usize) = std::mem::transmute(crate::modaddr::function(image + LOCK));
+        let unlock: extern "C" fn(usize) = std::mem::transmute(crate::modaddr::function(image + UNLOCK));
+        let f: extern "C" fn(u64) = std::mem::transmute(crate::modaddr::function(image + rva));
         lock(image + LOCK_OBJECT);
         f(field);
         unlock(image + LOCK_OBJECT);
@@ -408,8 +408,8 @@ unsafe fn append(home: u64) -> Result<u32, String> {
     // SAFETY: by contract, throughout; every address is read again after an
     // allocation (VISE `append_phone_app`).
     unsafe {
-        let new: extern "C" fn(*mut u64, u64) = std::mem::transmute(image + NEW);
-        let store: extern "C" fn(u64, u32, u64) = std::mem::transmute(image + ARRAY_STORE);
+        let new: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + NEW));
+        let store: extern "C" fn(u64, u32, u64) = std::mem::transmute(crate::modaddr::function(image + ARRAY_STORE));
         let g = grid(home).ok_or("the grid could not be read")?;
         if let Some(slot) = g.ours {
             return Ok(slot);
