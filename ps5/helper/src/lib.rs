@@ -24,8 +24,11 @@ pub struct Control {
     pub error: AtomicU32,
     /// Written by the payload: the path of the shared memory's file, ended by a 0. Each run has its own.
     pub file: [AtomicU8; 64],
+    /// Written here: the game's flexible memory left, in bytes: before the helper took anything, and lately.
+    pub free_before: AtomicU64,
+    pub free_now: AtomicU64,
 }
-const _: () = assert!(size_of::<Control>() == 96);
+const _: () = assert!(size_of::<Control>() == 112);
 const NEW: u32 = 0;
 const JOINING: u32 = 1;
 const READY: u32 = 2;
@@ -40,6 +43,8 @@ pub static CONTROL: Control = Control {
     state: AtomicU32::new(NEW),
     error: AtomicU32::new(0),
     file: [const { AtomicU8::new(0) }; 64],
+    free_before: AtomicU64::new(0),
+    free_now: AtomicU64::new(0),
 };
 
 unsafe extern "C" {
@@ -48,6 +53,7 @@ unsafe extern "C" {
     fn open(path: *const c_char, flags: c_int, ...) -> c_int;
     fn close(fd: c_int) -> c_int;
     fn __error() -> *mut c_int;
+    fn sceKernelAvailableFlexibleMemorySize(size: *mut usize) -> c_int;
     /// Nowhere: if any code here could panic, the image has an import nobody has and is not built.
     fn the_helper_must_not_panic() -> !;
 }
@@ -56,6 +62,13 @@ unsafe extern "C" {
 fn panic(_: &core::panic::PanicInfo) -> ! {
     // SAFETY: never linked.
     unsafe { the_helper_must_not_panic() }
+}
+
+/// The game's flexible memory left, 0 if not known.
+fn free() -> u64 {
+    let mut n = 0;
+    // SAFETY: writes the one number.
+    if unsafe { sceKernelAvailableFlexibleMemorySize(&mut n) } == 0 { n as u64 } else { 0 }
 }
 
 /// Maps the payload's file where the payload has it. Once, at the first hook call. Of the four ways tried in the
@@ -85,9 +98,14 @@ pub extern "C" fn script_hook(lock: *mut c_void) -> usize {
     CONTROL.inside.fetch_add(1, AcqRel);
     if CONTROL.stop.load(Acquire) == 0 {
         if CONTROL.state.load(Acquire) == READY {
+            static CALLS: AtomicU32 = AtomicU32::new(0);
+            if CALLS.fetch_add(1, Relaxed) % 256 == 0 {
+                CONTROL.free_now.store(free(), Relaxed);
+            }
             // SAFETY: mapped by `join` for good; we are on a script thread inside a native.
             unsafe { helper::tick(CONTROL.shared.load(Relaxed) as *mut channel::Channel) };
         } else if CONTROL.state.compare_exchange(NEW, JOINING, AcqRel, Relaxed).is_ok() {
+            CONTROL.free_before.store(free(), Relaxed);
             let on = join();
             CONTROL.state.store(if on { READY } else { FAILED }, Release);
         }

@@ -117,6 +117,9 @@ static bool watch(void) {
         if (!access(STOP_FILE, F_OK)) { why = "asked to stop"; break; }
     }
     show_log();
+    uint64_t before = 0, now = 0;
+    if (read_game(AT(free_before), &before, 8) && read_game(AT(free_now), &now, 8))
+        say("the game's own memory left: %llu KB before the helper joined, %llu KB lately", (unsigned long long)before >> 10, (unsigned long long)now >> 10);
     say("leaving: %s. Hook calls %llu, ticks %llu, went on without the mod %llu times, slowest tick %u us, world %s%s", why, (unsigned long long)f[0],
         (unsigned long long)f[1], (unsigned long long)f[2], CONTROL.slowest, began ? "began" : "DID NOT BEGIN", missing ? ", A MISSING FUNCTION WAS CALLED" : "");
     return !off && began && !missing;
