@@ -1,5 +1,5 @@
 group	kind	name	ps5_rva	evidence
-goto	global	DOOR_TABLE		
+goto	global	DOOR_TABLE		WAITS for the live check: 0xB053E48. The door natives' lookup 0x1FBD310 reads it as the mod does: mask +0, table +8, groups of 0x110 with 16 tags, id and record pairs from +0x10. A record's handle +0x2c, flags +0x34, ratios +0xea and +0xee, mode +0x100 (0x1FC2CA0) as on the PC
 hud	global	HANDLE_POOL		
 hud	global	HUD_LOG		
 hud	global	HUD_TABLE		
@@ -73,8 +73,8 @@ probe	global	SAVE_STATE
 rooms	func	ENTITY_HANDLE	0x8962F0	(entity, out 16 bytes, 2) as on the PC; 11 natives that return an entity call it so. PLAYER_PED_ID went through it in the game on 2026-12-24
 rooms	global	GLOBAL_TYPES		
 rooms	global	INTERIOR_POOL		WAITS for the live check: 0xC57ECE8. All 8 interior natives check a handle on it; same head as BLIP_POOL
-rooms	global	OBJECT_POOL		WAITS for the live check: see PED_POOL
-rooms	global	PED_POOL		WAITS for the live check: one of the pools by handle type in the table 0xE799500, filled at 0x3E9F500 from 0xC31D4D0 (1), 0xD827180 (2), 0xDCECE80 (3), 0xDCEBCB0 (4), 0xC57ECE0 (5)
+rooms	global	OBJECT_POOL		WAITS for the live check: 0xDCEBCB0 (type 4). 0x6B11960 looks a door's object handle up on it, flags +0x20, mask +0x28, stride +8
+rooms	global	PED_POOL		WAITS for the live check: 0xDCECE80 (type 3, as the type bits of the player's handle 0x460001). 14 PED natives use it. Table by type 0xE799500, filled at 0x3E9F500
 rooms	global	SCRIPT_ENTITIES		
 rooms	func	TASK_PIN		NOT FOUND: must add to the table TASK_UNPIN's lead uses. 0x1249A10 adds one more use of an id; its callers 0x1249740 and 0x12484F0 copy a holder, they do not take a task. CREATE_OBJECT itself holds its task in another table, 0xABC2818 + 0x30 per context
 rooms	func	TASK_UNPIN		WAITS for TASK_PIN: 0x32AC250 (holder), 246 callers: returns if the holder's first u32 is 0, else drops that id from the thread's table (TLS block -0x198, +0x15a0; PC +0x1608) through 0x11AFE90 under a lock. 0xA4E110 does the same, 64 callers
@@ -82,7 +82,7 @@ rooms	vtable	THREAD_VTABLE_BASE
 rooms	vtable	THREAD_VTABLE_POOLED		
 rooms	vtable	THREAD_VTABLE_STORY		
 rooms	global	VEG_MODIFIERS		
-rooms	global	VEHICLE_POOL_OWNER		WAITS for the live check: see PED_POOL
+rooms	global	VEHICLE_POOL_OWNER		WAITS for the live check: 0xD827180 (type 2 of the same table, see PED_POOL). An entity's type byte is at its +0x30
 shop	func	FIND_INVENTORY	0x1C681D0	(manager, id), 143 callers; its table walk was repeated live and gave the right inventories; returns 0 or the inventory, items at +0x10 as on the PC
 shop	func	FIND_REQUEST		NOT FOUND: no function whose result is read at +0xec and +0x14 as on the PC
 shop	global	INVENTORIES	0xDCDBCA8	first argument of FIND_INVENTORY in two inventory natives; live 2026-12-24: 70 inventories, each holds its own id (tools/live.py)
