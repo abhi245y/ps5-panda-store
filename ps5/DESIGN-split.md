@@ -17,7 +17,7 @@ lets the game go on.
 - If the payload crashes, the helper stops waiting and the game goes on. Today a crash of the mod is a crash of the game.
 
 ## How it is solved (`split/`)
-- `channel.rs`: the shared memory, 1 MB, at the same address on both sides. One side has the turn at a time.
+- `channel.rs`: the shared memory, 4 MB, at the same address on both sides. One side has the turn at a time.
 - `helper.rs` (game): gives the payload a tick at each hook call and does its requests on the script thread: call a native, call a
   function, read, write, lock, unlock. No heap, no shop logic.
 - `outside.rs` (payload): `shop::call`, the direct function calls (`modaddr::function` hands out stubs), `shop::look` and
@@ -30,15 +30,26 @@ lets the game go on.
 - **What the payload owes the game**: a lock it took, or a cell it changed for a moment (`shop::with_cell`, the script frame). Until that is
   settled the helper stays in the hook call. If the payload ends, panics or is silent for 100 ms, the helper gives everything back
   itself and takes no more requests.
-- **One moment**: a slow tick goes on at the next hook call, maybe in another script. What must happen in one script at one time runs in
+- **One script**: what a tick makes belongs to the script it runs in, and rooms ask which script that is. A slow tick goes on only in
+  hook calls of the script it began in. If that script has ended, any other finishes it after 2 seconds, and then
+  `shop::same_script` is false and nothing is made.
+- **One moment**: a slow tick goes on at a later hook call. What must happen in one script at one time runs in
   `shop::in_one_go` (the script frame of `with_program`): the hook call does not end before it.
-- **Shutdown** (to be written with the payload): the supervisor takes the hook out and leaves the process. It must not wait for a mutex of
-  the mod, because a stopped work thread may hold it for good, and it must not unmap the shared memory, where that thread's stack is.
+- **Shutdown** (`payload/main.c`): the last tick ends, the hook comes out, the process is left by `_exit`. It does not wait for a mutex of
+  the mod, because a stopped work thread may hold it for good, and it does not unmap the shared memory, where that thread's stack is.
+- **If the payload dies** while the hook is in: the helper gives back what was owed within 0.1 s and from then on only passes calls on.
+  Close the game normally; do not start the payload again before that. If a game function itself never returns, nothing outside can
+  help: that is so on the PC too.
+- **In the game** (`helper/`): the hook and `helper.rs`, 32 KB with its data, only `core`, no heap, no thread-locals. At the first hook call
+  it maps the payload's file `/data/pandamart/split-PROCESS.bin`, which is the shared memory. A panic in it would end the game, so the build fails if any code there can panic.
+- **The payload** (`payload/`): the loader, the whole mod as an ordinary program, the log. `docker/remote.sh NAME --features split` builds it.
 - **Money**: changes that belong together are one request (`shop::put_all`): all of them or none.
 - **No panic passes through a stub**: on a refusal the work thread stops for good, the rest of the payload lives on and takes the hook out.
 
 ## Still open
-1. Whether the PS5 lets the game map the payload's memory, and how fast an answer comes: `ingame/`, not run yet.
+1. Solved in the game on 2026-12-25 (`ingame/`): it may map a 16 MB file of /data/pandamart, use all of it and run code in it, and its own
+   free memory stays the same (2,048 KB). Refused there: a socket file in /data (so no memory of the payload's by descriptor), shared memory
+   and JIT memory of the game's own. How fast an answer comes is not measured yet.
 2. The stand-in gives simple answers, so many paths never run there. Places that hand over addresses were searched by hand and by Codex.
    If the PS5 allows enough shared memory, putting the payload's whole heap in it removes most of this risk.
 3. `shophud` is off in this design: its text objects bring functions that the game calls. They belong into the helper.

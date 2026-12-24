@@ -71,7 +71,7 @@ probe	global	SAVE_SLOT_POINTER0
 probe	global	SAVE_SLOT_POINTER1		
 probe	global	SAVE_STATE		
 rooms	func	ENTITY_HANDLE	0x8962F0	(entity, out 16 bytes, 2) as on the PC; 11 natives that return an entity call it so. PLAYER_PED_ID went through it in the game on 2026-12-24
-rooms	global	GLOBAL_TYPES		
+rooms	global	GLOBAL_TYPES	0xE76BBF0	102 records of 0x88 with their own number (0x80000000 and up) at +0x1c and the hash at +0x10, as in a program's records; the only such run in the image's data. The records' own pointers to their base type (+0x20) name this address and, from the Native module, exactly record 41. Copy of 2026-12-25
 rooms	global	INTERIOR_POOL	0xC57ECE8	all 8 interior natives check a handle on it. Read in the game 2026-12-24: 3200 of 0x150, 2590 in use. Fields inside a record are not checked yet
 rooms	global	OBJECT_POOL	0xDCEBCB0	0x6B11960 looks a door's object handle up on it. Read in the game 2026-12-24: 27,500 of 0x110, type byte 4 at +0x30; all 58 doors with an object match it in slot and generation
 rooms	global	PED_POOL	0xDCECE80	14 PED natives use it. Read in the game 2026-12-24: 600 of 0x100, 218 live, type byte 3 at +0x30; the player (PLAYER_INFO) is its record 1

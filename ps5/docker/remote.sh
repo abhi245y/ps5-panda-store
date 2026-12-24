@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 far=ps5-panda-store-build
 # Only what git knows or would add: the game's files (ps5/program) are ignored and never leave the laptop.
 git ls-files -z -co --exclude-standard | while IFS= read -r -d '' f; do if [ -e "$f" ]; then printf '%s\0' "$f"; fi; done |
-    tar cz --null -T - | ssh -o BatchMode=yes remote-server "tar xzf - -C ~/$far/src"
+    tar cz --null -T - | ssh -o BatchMode=yes remote-server "rm -rf ~/$far/src && mkdir ~/$far/src && tar xzf - -C ~/$far/src"
 ssh -n -o BatchMode=yes remote-server "cd ~/$far && sudo -n docker run --rm --user \$(id -u):\$(id -g) --cpu-shares 128 --memory 8g \
     -v \$PWD/src:/src -v \$PWD/sdk:/sdk:ro -v \$PWD/target:/target -v \$PWD/cargo-registry:/rust/cargo/registry \
     $far sh /src/ps5/docker/build.sh $(printf '%q ' "$@")"

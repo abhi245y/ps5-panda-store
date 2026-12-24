@@ -161,10 +161,16 @@ unsafe extern "C" fn host_read(at: usize, into: *mut u8, len: usize) -> bool {
 }
 
 /// Stands for every function of the table the PS5 has no answer for: false, 0
-/// or null. Hooks, patches and layers are refused so, and so is
-/// `title_tls_block`: the PC's thread data is laid out differently here.
+/// or null. Hooks, patches and layers are refused so, and `title_tls_block`
+/// where the mod runs inside the game.
 unsafe extern "C" fn refuse() -> usize {
     0
+}
+
+/// The running script thread's block, less modaddr::SCRIPT_BLOCK_BELOW: what the mod wants of it lies below.
+#[cfg(feature = "split")]
+unsafe extern "C" fn host_thread_block() -> usize {
+    outside::script_thread_block().saturating_sub(crate::modaddr::SCRIPT_BLOCK_BELOW)
 }
 
 /// The table by its fixed places; pengvin.rs asserts the same numbers.
@@ -183,6 +189,10 @@ fn table(title: usize, folder: &'static str) -> *const HostApi {
         t[64 / 8] = host_log as *const () as usize;
         t[72 / 8] = host_toast as *const () as usize;
         t[248 / 8] = host_read as *const () as usize;
+        #[cfg(feature = "split")]
+        {
+            t[288 / 8] = host_thread_block as *const () as usize;
+        }
         t
     });
     t.as_ptr().cast()
@@ -242,7 +252,7 @@ fn tell_panics() {
 }
 
 /// In place of the lock call inside PLAYER_PED_ID, so before the lock is taken.
-#[cfg(not(feature = "fakegame"))]
+#[cfg(not(any(feature = "fakegame", feature = "split")))]
 #[unsafe(no_mangle)]
 pub extern "C" fn script_hook(lock: *mut c_void) -> usize {
     CONTROL.inside.fetch_add(1, AcqRel);
@@ -289,4 +299,41 @@ fn outside_tick() -> bool {
     });
     enter(FOLDER_HERE.get().copied().unwrap_or("/nowhere"));
     CONTROL.state.load(Relaxed) <= RUNNING
+}
+
+/// The payload's program (../../payload/main.c) starts the mod with this, after it has filled in [`CONTROL`].
+///
+/// # Safety
+/// As [`outside::run`]. Once.
+#[cfg(all(feature = "split", not(feature = "fakegame")))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn panda_start(shared: *mut u8) -> bool {
+    tell_panics();
+    let _ = FOLDER_HERE.set(FOLDER);
+    // SAFETY: by contract.
+    match unsafe { outside::run(shared, outside_tick) } {
+        Ok(()) => true,
+        Err(e) => {
+            say(&e);
+            false
+        }
+    }
+}
+
+/// No tick begins any more; the one under way may still end. True once none is.
+#[cfg(all(feature = "split", not(feature = "fakegame")))]
+#[unsafe(no_mangle)]
+pub extern "C" fn panda_stop() -> bool {
+    outside::stop()
+}
+
+/// For the log: hook calls, ticks, how often the game went on without waiting, and whether the mod is over (0 or 1).
+///
+/// # Safety
+/// Room for four numbers.
+#[cfg(all(feature = "split", not(feature = "fakegame")))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn panda_figures(out: *mut [u64; 4]) {
+    // SAFETY: by contract.
+    unsafe { out.write(outside::figures()) };
 }

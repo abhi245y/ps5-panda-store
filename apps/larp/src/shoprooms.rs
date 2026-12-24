@@ -508,8 +508,11 @@ fn hexnum(v: &str) -> Option<u64> {
 /// pooled 0x14654fde0).
 const THREAD_VTABLES: [Addr; 3] = [internal::THREAD_VTABLE_BASE, internal::THREAD_VTABLE_STORY, internal::THREAD_VTABLE_POOLED];
 
+#[cfg(feature = "ps5")]
+use crate::modaddr::script_block;
 /// The calling thread's script block: the TLS slot whose +0x1478 holds a
 /// script thread (one of the title's script-thread vtables).
+#[cfg(not(feature = "ps5"))]
 fn script_block(image: usize) -> Option<usize> {
     #[cfg(not(windows))]
     if !larp_loader::win::title_thread() {
@@ -533,7 +536,7 @@ fn script_block(image: usize) -> Option<usize> {
 /// The calling thread's script-thread vtable: its index in THREAD_VTABLES,
 /// or its offset in the title when it is none of them.
 fn thread_kind(image: usize) -> String {
-    let vt = script_block(image).and_then(|b| read_u64(b + 0x1478)).and_then(|t| read_u64(t as usize)).unwrap_or(0) as usize;
+    let vt = script_block(image).and_then(|b| read_u64(b + crate::modaddr::SCRIPT_THREAD)).and_then(|t| read_u64(t as usize)).unwrap_or(0) as usize;
     THREAD_VTABLES.iter().position(|&v| vt == image + v).map_or_else(|| format!("vt title+{:#x}", vt.wrapping_sub(image)), |i| format!("kind {i}"))
 }
 
@@ -544,7 +547,7 @@ fn thread_kind(image: usize) -> String {
 /// frames; a program has version 111 at +0x18).
 fn program(image: usize) -> Option<usize> {
     let block = script_block(image)?;
-    let thread = read_u64(block + 0x1478)? as usize;
+    let thread = read_u64(block + crate::modaddr::SCRIPT_THREAD)? as usize;
     let h = read(thread, 0x60)?;
     let (base, mut f) = (u64_at(&h, 0x40) as usize, u64_at(&h, 0x48) as usize);
     for _ in 0..64 {
@@ -617,7 +620,7 @@ const NATIVE_MODULE: u32 = 0x4839_1b87;
 /// The calling thread's script thread (TLS block +0x1478).
 fn script_thread(image: usize) -> Option<usize> {
     let b = script_block(image)?;
-    read_u64(b + 0x1478).map(|t| t as usize).filter(|&t| t != 0)
+    read_u64(b + crate::modaddr::SCRIPT_THREAD).map(|t| t as usize).filter(|&t| t != 0)
 }
 
 /// Runs `f` with one script frame of program `prog` pushed on the calling
@@ -638,8 +641,8 @@ fn script_thread(image: usize) -> Option<usize> {
 /// On a script thread of the title, inside a native call (the VM is not
 /// running this thread's frames meanwhile).
 unsafe fn with_program<R>(image: usize, prog: usize, f: impl FnOnce() -> R) -> Option<R> {
-    // SAFETY: by contract.
-    crate::shop::in_one_go(|| unsafe { with_program_here(image, prog, f) })
+    // SAFETY: by contract. Not in another script than the one meant: what `f` makes would belong to it.
+    crate::shop::in_one_go(|| unsafe { if crate::shop::same_script() { with_program_here(image, prog, f) } else { None } })
 }
 
 /// # Safety
@@ -671,7 +674,7 @@ unsafe fn with_program_here<R>(image: usize, prog: usize, f: impl FnOnce() -> R)
 /// The script context's handle table (+0x1588): used, free.
 fn handles(image: usize) -> (u32, u32) {
     let Some(b) = script_block(image) else { return (0, 0) };
-    let Some(ctx) = read_u64(b + 0x1470) else { return (0, 0) };
+    let Some(ctx) = read_u64(b + crate::modaddr::SCRIPT_CONTEXT) else { return (0, 0) };
     let v = read_u64(ctx as usize + 0x1588).unwrap_or(0);
     (v as u32, (v >> 48) as u32)
 }
@@ -885,7 +888,7 @@ static TRACE_WINDOW: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(u64::MA
 fn program_chain(image: usize) -> Vec<u32> {
     let mut out = Vec::new();
     let Some(block) = script_block(image) else { return out };
-    let Some(thread) = read_u64(block + 0x1478) else { return out };
+    let Some(thread) = read_u64(block + crate::modaddr::SCRIPT_THREAD) else { return out };
     let Some(h) = read(thread as usize, 0x60) else { return out };
     let (base, mut f) = (u64_at(&h, 0x40) as usize, u64_at(&h, 0x48) as usize);
     for _ in 0..64 {
@@ -1051,7 +1054,7 @@ fn trace(slot: usize, context: *mut Context) {
     let chain = program_chain(image);
     // The calling thread's script name hash and id (GtaThread +0x2b8, +0x348;
     // VISE re-deep zones-pathfind-scripts 3.3).
-    let (script, tid) = script_block(image).and_then(|b| read_u64(b + 0x1478)).and_then(|c| read_u64(c as usize + 8)).and_then(|t| read(t as usize + 0x2b8, 0x94)).map_or((0, 0), |b| (u32_at(&b, 0), u32_at(&b, 0x90)));
+    let (script, tid) = script_block(image).and_then(|b| read_u64(b + crate::modaddr::SCRIPT_THREAD)).and_then(|c| read_u64(c as usize + 8)).and_then(|t| read(t as usize + 0x2b8, 0x94)).map_or((0, 0), |b| (u32_at(&b, 0), u32_at(&b, 0x90)));
     let models: Vec<String> = (0..cells.len().saturating_sub(1)).filter_map(|i| {
         let m = handle_model(image, [cells[i], cells[i + 1]]);
         (m != 0).then(|| format!("cells {i}-{}: model {m:#018x}", i + 1))
@@ -1319,6 +1322,7 @@ struct ScriptTrace {
 
 static SCRIPT_TRACE: Mutex<Option<ScriptTrace>> = Mutex::new(None);
 
+#[cfg(not(feature = "ps5"))]
 thread_local! {
     /// The TLS slot of this OS thread's script block (script_block), once
     /// found: usize::MAX none, usize::MAX - 1 not looked yet.
@@ -1328,6 +1332,14 @@ thread_local! {
 /// The calling script thread's name hash, by raw reads through this OS
 /// thread's script block slot (found once by the checked reads).
 fn script_hash_fast(image: usize) -> u32 {
+    #[cfg(feature = "ps5")]
+    return script_thread(image).and_then(|c| read_u64(c + 8)).and_then(|t| read(t as usize + 0x2b8, 4)).map_or(0, |b| u32_at(&b, 0));
+    #[cfg(not(feature = "ps5"))]
+    script_hash_by_slot(image)
+}
+
+#[cfg(not(feature = "ps5"))]
+fn script_hash_by_slot(image: usize) -> u32 {
     let slot = SCRIPT_SLOT.with(|c| {
         if c.get() == usize::MAX - 1 {
             #[cfg(not(windows))]
@@ -1354,7 +1366,7 @@ fn script_hash_fast(image: usize) -> u32 {
         if block < 0x1_0000 {
             return 0;
         }
-        let c = crate::shop::look::<usize>(block + 0x1478);
+        let c = crate::shop::look::<usize>(block + crate::modaddr::SCRIPT_THREAD);
         if c < 0x1_0000 || c >> 47 != 0 {
             return 0;
         }
@@ -4118,7 +4130,6 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
             return needs_maker(s, now);
         }
         s.next_scan = now + 100;
-        let thread = call(image + THREAD_ID, &[])[0] as u32;
         if !s.threads_at.is_empty() {
             CENSUS.store(true, Ordering::Relaxed);
             if let Some(k) = s.threads_at.iter().position(|&t| now >= t) {
@@ -4141,7 +4152,8 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
             }
         }
         // The program of this thread, once per program (types, the maker).
-        if let Some(prog) = program(image) {
+        let (thread, prog) = crate::shop::in_one_go(|| (call(image + THREAD_ID, &[])[0] as u32, program(image)));
+        if let Some(prog) = prog {
             if !s.programs.contains(&prog) && s.programs.len() < 64 {
                 s.programs.push(prog);
                 let t = types(prog);

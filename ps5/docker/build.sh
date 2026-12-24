@@ -10,4 +10,8 @@ if ! cargo rustc --locked --release --crate-type staticlib -p phonemod-ps5 --tar
     grep -E "^error" -A12 /target/build.log; exit 1
 fi
 tail -1 /target/build.log
-cd /src/ps5/mod && sh build.sh /target/x86_64-unknown-freebsd/release/libphonemod.a "$name"
+lib=/target/x86_64-unknown-freebsd/release/libphonemod.a
+case "$*" in # the mod in the payload with a helper in the game, or all of it in the game
+*split*) cd /src/ps5/payload && sh build.sh $lib "$name"; mkdir -p ../mod/target; cp target/*.elf ../mod/target/ ;;
+*) cd /src/ps5/mod && sh build.sh $lib "$name" ;;
+esac
