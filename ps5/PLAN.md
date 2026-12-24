@@ -149,9 +149,13 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
 - ps5debug-NG's source: each hinted request stops the game and makes one of its threads call mmap, up to 6 times when refused. That can
   crash a game. So no trying of sizes from outside; large memory is to be asked for by our own code inside the game.
 - `tools/closewatch.sh` applied the close fix while the game loaded (13:29:44).
-- Next in the game: `ingame/` now measures memory (about 10 s, no natives, nothing changed): free flexible and direct memory, heap
-  blocks, thread stacks, 16 MB from mmap or else from direct memory, code run in it, all given back. Then the loader places a
-  small first part that gets the memory for the mod inside the game. The mod's own heap needs the same look. After that: `mod.elf` with all parts off, the bank balance, TASK_PIN and TASK_UNPIN.
+- **Memory measured in the game, 2026-12-24 13:45** (`ingame/`, build c7ce1942, story mode; no crash, hook out again): ordinary (flexible)
+  memory 298 MB in all, **2 MB left** with the 528 KB test in it; direct memory 12,438 MB in all, **largest free piece 1 MB**. A heap block
+  of 256 KB works, larger ones were not tried, to leave the game its share. Threads with 64, 128 and 256 KB of stack work. Safe read,
+  memory query and catching a panic work. In /data/pandamart making a folder, writing, reading and renaming work, **listing a folder
+  does not** (`Operation not permitted`). So the 12 MB mod cannot live in the game's own memory, and neither can much heap.
+- Next in the game: may 16 MB that belong to somebody else be mapped into the game without using its share? Ways, in this order: shared
+  memory made by our loader and handed over through a socket, a mapped file, the game's own shared memory, its JIT memory. The mod's own heap needs the same look. After that: `mod.elf` with all parts off, the bank balance, TASK_PIN and TASK_UNPIN.
 - Upstream's "Windows checks" on GitHub for #1: every test that ran passed, then `larp`'s tests did not compile, because
   `shopmansioninspect_tests.rs` uses `tracing_subscriber` and larp's Cargo.toml does not name it. Both files are as in v8.
   The steps after that did not run.
