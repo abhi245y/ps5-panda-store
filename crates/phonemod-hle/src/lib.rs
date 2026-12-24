@@ -9,7 +9,7 @@
 pub mod input;
 pub mod modules;
 pub mod overlay;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 mod phonelayer;
 #[cfg(windows)]
 pub mod phonescreen;

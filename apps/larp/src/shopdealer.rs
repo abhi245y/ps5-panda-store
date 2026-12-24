@@ -277,7 +277,7 @@ impl Task {
                 }
                 let state = read(address, 0x40)?[0x12];
                 let mut pin = [0; 4];
-                let hold: extern "win64" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
+                let hold: extern "C" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
                 hold(pin.as_mut_ptr(), address as u64);
                 tracing::info!(
                     "dealer: item {:#010x} task type {token:#x}, initial state {state}, pinned {}",
@@ -289,7 +289,7 @@ impl Task {
         }
     }
     unsafe fn release(mut self, image: usize) {
-        let unpin: extern "win64" fn(*mut u64) = unsafe { std::mem::transmute(image + TASK_UNPIN) };
+        let unpin: extern "C" fn(*mut u64) = unsafe { std::mem::transmute(image + TASK_UNPIN) };
         unpin(self.pin.as_mut_ptr());
     }
 }

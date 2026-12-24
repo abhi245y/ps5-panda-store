@@ -519,13 +519,13 @@ pub fn is_title_code(at: usize) -> bool {
 
 /// Defines `$name`, the detour of a native's handler. It passes the handler's
 /// argument and the address the call returns to on to
-/// `$body: extern "win64" fn(*mut T, usize)`.
+/// `$body: extern "C" fn(*mut T, usize)`.
 #[macro_export]
 macro_rules! native_hook {
     (fn $name:ident => $body:path) => {
         #[unsafe(naked)]
-        extern "win64" fn $name(context: *mut ::core::ffi::c_void) {
-            ::core::arch::naked_asm!("mov rdx, [rsp]", "jmp {}", sym $body)
+        extern "C" fn $name(context: *mut ::core::ffi::c_void) {
+            ::core::arch::naked_asm!("mov rsi, [rsp]", "jmp {}", sym $body)
         }
     };
 }

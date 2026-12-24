@@ -20,11 +20,11 @@
 //!
 //! On Linux the mod's host places them (linux.rs), before the title starts.
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 mod linux;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub mod pengvin;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub use linux::{call_stub, host, patch, stage_entry, win};
 
 #[cfg(windows)]
@@ -319,7 +319,7 @@ pub unsafe fn detour_found(target: usize, end: usize, hook: usize, original: &At
 /// # Safety
 /// `target` is the start of a function of the mapped title, readable for
 /// 1 KB; `hook` has its signature and the title's calling convention.
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub unsafe fn detour_found(target: usize, end: usize, hook: usize, original: &AtomicUsize) -> Result<(), DetourError> {
     if !win::readable(target, 0x400) {
         return Err(DetourError::OtherCode(target));

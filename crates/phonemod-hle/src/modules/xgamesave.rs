@@ -139,8 +139,8 @@ pub fn install(title_base: usize, mod_dir: PathBuf) -> Result<(), String> {
     let proc = title::bound(title_base, proc, BIND_SECS).ok_or("GetProcAddress not bound")?;
     // SAFETY: the loader's functions the title's imports are bound to, called as the title calls them.
     let object = unsafe {
-        let load: unsafe extern "win64" fn(*const c_char, *mut c_void, u32) -> *mut c_void = std::mem::transmute(load);
-        let proc: unsafe extern "win64" fn(*mut c_void, *const c_char) -> *mut c_void = std::mem::transmute(proc);
+        let load: unsafe extern "C" fn(*const c_char, *mut c_void, u32) -> *mut c_void = std::mem::transmute(load);
+        let proc: unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void = std::mem::transmute(proc);
         let runtime = load(c"xgameruntime.dll".as_ptr(), std::ptr::null_mut(), 0);
         if runtime.is_null() {
             return Err("xgameruntime.dll did not load".into());
@@ -149,7 +149,7 @@ pub fn install(title_base: usize, mod_dir: PathBuf) -> Result<(), String> {
         if query.is_null() {
             return Err("no QueryApiImpl".into());
         }
-        let query: unsafe extern "win64" fn(*const Guid, *const Guid, *mut *mut c_void) -> i32 = std::mem::transmute(query);
+        let query: unsafe extern "C" fn(*const Guid, *const Guid, *mut *mut c_void) -> i32 = std::mem::transmute(query);
         let mut object: *mut c_void = std::ptr::null_mut();
         if query(&PROVIDER, &IID_2026, &mut object) < 0 || object.is_null() {
             object = std::ptr::null_mut();
@@ -178,8 +178,8 @@ pub fn install(title_base: usize, mod_dir: PathBuf) -> Result<(), String> {
     Ok(())
 }
 
-unsafe extern "win64" fn create_container(this: *mut c_void, provider: *mut c_void, name: *const c_char, out: *mut *mut c_void) -> i32 {
-    type F = unsafe extern "win64" fn(*mut c_void, *mut c_void, *const c_char, *mut *mut c_void) -> i32;
+unsafe extern "C" fn create_container(this: *mut c_void, provider: *mut c_void, name: *const c_char, out: *mut *mut c_void) -> i32 {
+    type F = unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_char, *mut *mut c_void) -> i32;
     // SAFETY: the method we replaced.
     let hr = unsafe { std::mem::transmute::<usize, F>(original(CREATE_CONTAINER))(this, provider, name, out) };
     if hr >= 0
@@ -195,8 +195,8 @@ unsafe extern "win64" fn create_container(this: *mut c_void, provider: *mut c_vo
     hr
 }
 
-unsafe extern "win64" fn create_update(this: *mut c_void, container: *mut c_void, display: *const c_char, out: *mut *mut c_void) -> i32 {
-    type F = unsafe extern "win64" fn(*mut c_void, *mut c_void, *const c_char, *mut *mut c_void) -> i32;
+unsafe extern "C" fn create_update(this: *mut c_void, container: *mut c_void, display: *const c_char, out: *mut *mut c_void) -> i32 {
+    type F = unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_char, *mut *mut c_void) -> i32;
     // SAFETY: the method we replaced.
     let hr = unsafe { std::mem::transmute::<usize, F>(original(CREATE_UPDATE))(this, container, display, out) };
     if hr >= 0 && !out.is_null() {
@@ -211,8 +211,8 @@ unsafe extern "win64" fn create_update(this: *mut c_void, container: *mut c_void
     hr
 }
 
-unsafe extern "win64" fn submit_async(this: *mut c_void, update: *mut c_void, block: *mut c_void) -> i32 {
-    type F = unsafe extern "win64" fn(*mut c_void, *mut c_void, *mut c_void) -> i32;
+unsafe extern "C" fn submit_async(this: *mut c_void, update: *mut c_void, block: *mut c_void) -> i32 {
+    type F = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> i32;
     if let Some(n) = names().as_mut()
         && let Some(name) = n.updates.get(&(update as usize)).cloned()
     {
@@ -222,8 +222,8 @@ unsafe extern "win64" fn submit_async(this: *mut c_void, update: *mut c_void, bl
     unsafe { std::mem::transmute::<usize, F>(original(SUBMIT_ASYNC))(this, update, block) }
 }
 
-unsafe extern "win64" fn submit_result(this: *mut c_void, block: *mut c_void) -> i32 {
-    type F = unsafe extern "win64" fn(*mut c_void, *mut c_void) -> i32;
+unsafe extern "C" fn submit_result(this: *mut c_void, block: *mut c_void) -> i32 {
+    type F = unsafe extern "C" fn(*mut c_void, *mut c_void) -> i32;
     // SAFETY: the method we replaced.
     let hr = unsafe { std::mem::transmute::<usize, F>(original(SUBMIT_RESULT))(this, block) };
     let committed = {
@@ -272,8 +272,8 @@ fn note_load(container: usize, size: usize) {
     loaded.1 = Some(seen(&name, version));
 }
 
-unsafe extern "win64" fn read_blobs(this: *mut c_void, container: *mut c_void, names_: *const *const c_char, count: *mut u32, size: usize, out: *mut u8) -> i32 {
-    type F = unsafe extern "win64" fn(*mut c_void, *mut c_void, *const *const c_char, *mut u32, usize, *mut u8) -> i32;
+unsafe extern "C" fn read_blobs(this: *mut c_void, container: *mut c_void, names_: *const *const c_char, count: *mut u32, size: usize, out: *mut u8) -> i32 {
+    type F = unsafe extern "C" fn(*mut c_void, *mut c_void, *const *const c_char, *mut u32, usize, *mut u8) -> i32;
     // SAFETY: the method we replaced.
     let hr = unsafe { std::mem::transmute::<usize, F>(original(READ_BLOBS))(this, container, names_, count, size, out) };
     if hr >= 0 {
@@ -282,8 +282,8 @@ unsafe extern "win64" fn read_blobs(this: *mut c_void, container: *mut c_void, n
     hr
 }
 
-unsafe extern "win64" fn read_async(this: *mut c_void, container: *mut c_void, names_: *const *const c_char, count: u32, block: *mut c_void) -> i32 {
-    type F = unsafe extern "win64" fn(*mut c_void, *mut c_void, *const *const c_char, u32, *mut c_void) -> i32;
+unsafe extern "C" fn read_async(this: *mut c_void, container: *mut c_void, names_: *const *const c_char, count: u32, block: *mut c_void) -> i32 {
+    type F = unsafe extern "C" fn(*mut c_void, *mut c_void, *const *const c_char, u32, *mut c_void) -> i32;
     if let Some(n) = names().as_mut() {
         n.reads.insert(block as usize, container as usize);
     }
@@ -291,8 +291,8 @@ unsafe extern "win64" fn read_async(this: *mut c_void, container: *mut c_void, n
     unsafe { std::mem::transmute::<usize, F>(original(READ_ASYNC))(this, container, names_, count, block) }
 }
 
-unsafe extern "win64" fn read_result(this: *mut c_void, block: *mut c_void, size: usize, out: *mut u8, count: *mut u32) -> i32 {
-    type F = unsafe extern "win64" fn(*mut c_void, *mut c_void, usize, *mut u8, *mut u32) -> i32;
+unsafe extern "C" fn read_result(this: *mut c_void, block: *mut c_void, size: usize, out: *mut u8, count: *mut u32) -> i32 {
+    type F = unsafe extern "C" fn(*mut c_void, *mut c_void, usize, *mut u8, *mut u32) -> i32;
     // SAFETY: the method we replaced.
     let hr = unsafe { std::mem::transmute::<usize, F>(original(READ_RESULT))(this, block, size, out, count) };
     let container = names().as_mut().and_then(|n| n.reads.remove(&(block as usize)));

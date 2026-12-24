@@ -97,7 +97,7 @@ const fn joaat(name: &[u8]) -> u32 {
     h.wrapping_add(h << 15)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -225,7 +225,7 @@ unsafe fn native(at: usize, args: &[u64]) -> u64 {
     let mut results = [0u64; 4];
     let mut context = Context { args: cells.as_mut_ptr(), results: results.as_mut_ptr(), argc: args.len() as i32, reserved: 0 };
     // SAFETY: by contract.
-    let handler: extern "win64" fn(*mut Context) = unsafe { std::mem::transmute(at) };
+    let handler: extern "C" fn(*mut Context) = unsafe { std::mem::transmute(at) };
     handler(&mut context);
     results[0]
 }
@@ -242,10 +242,10 @@ pub(crate) unsafe fn text_of(image: usize, label: u32) -> Option<Vec<u8>> {
     if label == 0 || WRONG.load(Ordering::Relaxed) {
         return None;
     }
-    type Lock = unsafe extern "win64" fn(usize);
-    type Make = unsafe extern "win64" fn(*mut u64, u64, u32, *const u8, u8, i32, *const u8) -> u8;
-    type GetText = unsafe extern "win64" fn(usize, u8) -> usize;
-    type Release = unsafe extern "win64" fn(usize);
+    type Lock = unsafe extern "C" fn(usize);
+    type Make = unsafe extern "C" fn(*mut u64, u64, u32, *const u8, u8, i32, *const u8) -> u8;
+    type GetText = unsafe extern "C" fn(usize, u8) -> usize;
+    type Release = unsafe extern "C" fn(usize);
     // SAFETY: functions of this build with these shapes (build_check).
     let (lock, unlock, make, get_text, release) = unsafe {
         (

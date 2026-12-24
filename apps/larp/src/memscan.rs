@@ -22,7 +22,7 @@
 
 use std::sync::Mutex;
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, GetCurrentThreadStackLimits, ReadProcessMemory, VirtualQuery, WriteProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {

@@ -7,11 +7,11 @@ mod png;
 #[cfg(windows)]
 #[path = "../../larp-gpu/src/phonescreen/text.rs"]
 mod text;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub mod text;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub use page::{draw, region};
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub use png::icon_rgba;
 pub use page::{Offer, Page, Row, RowKind, Showroom, panda_icon_png};
 

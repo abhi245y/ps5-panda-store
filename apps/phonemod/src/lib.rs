@@ -86,7 +86,7 @@ mod shopvalet;
 #[cfg(windows)]
 mod folders;
 mod front;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 mod pengvin;
 #[cfg(windows)]
 mod vicehook;

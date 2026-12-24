@@ -16,13 +16,13 @@ mod window;
 pub use window::render_cells;
 #[cfg(windows)]
 pub(crate) use window::start;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 mod hud;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub use hud::{Surface, draw};
 
 // The PengVIn host draws every frame.
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub(crate) fn start() {}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -113,14 +113,14 @@ const ALPHA: u32 = 0xe0;
 pub fn current() -> Option<Panel> {
     match &*WANT.lock().unwrap_or_else(|e| e.into_inner()) {
         Some(Content::Panel(p)) => Some(p.clone()),
-        #[cfg(target_os = "linux")]
+        #[cfg(not(windows))]
         Some(Content::Editor(hud)) => Some(editor_panel(hud)),
         _ => None,
     }
 }
 
 // PengVIn uses the same live editor state as the Windows placement window.
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 fn editor_panel(hud: &EditorHud) -> Panel {
     let row = |band, tone, text| Row { band, spans: vec![Span { column: 0, text, tone }] };
     let mut rows = vec![
