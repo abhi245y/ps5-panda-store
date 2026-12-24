@@ -3,7 +3,7 @@
 Made by `tools/missing.py`; do not edit. An address goes into `data/ps5-internals.tsv` (or `ps5-natives.tsv`) only
 with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr: missing NAME` in its log and goes on.
 
-68 open. Search order: 1 first.
+67 open. Search order: 1 first.
 
 ## 1. shop: Buying: the player's inventory, prices, the check for free room (2)
 
@@ -76,15 +76,14 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 | OUTFIT_COLLECTION_REQUEST | look | PC address only | shoplook.rs |
 | PED_RESOLVE | look | PC address only | shoplook.rs |
 
-## 6. lot: Parking lot: paint, mods and number plates (6)
+## 6. lot: Parking lot: paint, mods and number plates (5)
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
 | PLATE_APPLY | lot | PC address only | shopgallery_cars.rs, shoplotcopy.rs |
-| PLATE_DATA | lot | PC address only | shopgallery_cars.rs, shoplotcopy.rs |
+| PLATE_DATA | lot | Built into its callers, for example 0x81171BF: owner & ~15, then the pointer at +0x28 | shopgallery_cars.rs, shoplotcopy.rs |
 | PLATE_GET | lot | PC address only | shoplotcopy.rs |
 | PLATE_SET | lot | PC address only | shopgallery_cars.rs, shoplotcopy.rs |
-| SHADER_COMPONENT | lot | PC address only | shopgallery_cars.rs, shoplotcopy.rs |
 | VEHICLE_EXTENSION | lot | PC address only | shopgallery_cars.rs, shoplotcopy.rs |
 
 ## 6. piece_boxes: Size of furniture pieces (1)
