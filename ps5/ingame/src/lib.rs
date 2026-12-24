@@ -4,6 +4,7 @@
 //! there, one at a time, the riskiest last. It calls no native and changes no money,
 //! items, saves or world. What it takes it gives back. The answers go into
 //! `CONTROL.log`, which the loader fetches. (Git has the tests before this one.)
+#![cfg_attr(feature = "calls", allow(dead_code))]
 use std::ffi::{c_char, c_int, c_void};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -11,6 +12,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "calls")]
+mod calls;
 mod control;
 use control::*;
 
@@ -57,6 +60,10 @@ const PAGE: usize = 0x4000;
 const SIZE: usize = 16 * MB;
 /// Below this the game's own threads could run out: stop at once.
 const LEAVE: usize = MB;
+/// Memory that costs the game more than this is of no use to the mod: stop at once.
+const COST: usize = MB / 2;
+/// So much is used between two looks at what the game has left.
+const PART: usize = MB / 4;
 
 fn flexible_left() -> Result<usize, String> {
     let mut n = 0;
@@ -88,12 +95,12 @@ fn try_room(fd: Result<c_int, String>, filled: bool) -> Check {
     let at = p as usize;
     let used = (|| {
         say!("16 MB at {p:p}, {} KB left of {}", flexible_left()? >> 10, before >> 10);
-        for mb in 0..SIZE / MB {
+        for part in 0..SIZE / PART {
             let left = flexible_left()?;
-            if left < LEAVE {
-                return Err(format!("stopped after {mb} MB: the game has only {} KB left", left >> 10));
+            if left < LEAVE || left + COST < before {
+                return Err(format!("stopped after {} KB: the game has {} KB left of {}", part * PART >> 10, left >> 10, before >> 10));
             }
-            for page in mb * MB / PAGE..(mb + 1) * MB / PAGE {
+            for page in part * PART / PAGE..(part + 1) * PART / PAGE {
                 let cell = (at + page * PAGE) as *mut usize;
                 // SAFETY: inside our mapping.
                 unsafe {
@@ -203,7 +210,10 @@ fn mapped_file() -> Check {
     try_room(opened(unsafe { open(c"/data/pandamart/room.bin".as_ptr(), 2) }), true)
 }
 
+#[cfg(feature = "calls")]
+const STEPS: [(&str, fn() -> Check); 3] = [("how much memory is left", how_much), ("the bank's sums", calls::bank), ("items by id", calls::items)];
 /// After the one that works the others are not needed.
+#[cfg(not(feature = "calls"))]
 const STEPS: [(&str, fn() -> Check); 9] = [
     ("how much memory is left", how_much),
     ("the loader's shared memory", from_loader),
@@ -260,6 +270,8 @@ pub extern "C" fn script_hook(lock: *mut c_void) -> usize {
     CONTROL.inside.fetch_add(1, AcqRel);
     CONTROL.hits.fetch_add(1, Relaxed);
     if CONTROL.stop.load(Acquire) == 0 && !BUSY.swap(true, AcqRel) {
+        #[cfg(feature = "calls")]
+        calls::GIVEN.store(lock as usize, Relaxed);
         let r = catch_unwind(AssertUnwindSafe(|| tick(&mut STATE.lock().unwrap_or_else(|e| e.into_inner()))));
         if r.is_err() {
             say("script: ended by a panic");

@@ -8,6 +8,10 @@ publish = false
 [lib]
 crate-type = ["staticlib"]
 
+[features]
+# src/calls.rs instead of the memory test.
+calls = []
+
 [profile.release]
 # A panic must unwind to our own catch, never into the game.
 panic = "unwind"
