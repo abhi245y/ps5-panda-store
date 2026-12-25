@@ -79,7 +79,8 @@ pub struct Screen {
     pub left: AtomicU32,
     /// Written by the helper: how often the movie was not this thread's alone, so nothing was done.
     pub others: AtomicU32,
-    _pad: u32,
+    /// Written by the helper about once a second and after each drawing: the game's free flexible memory in KB.
+    pub free_kb: AtomicU32,
     pub list: List,
 }
 

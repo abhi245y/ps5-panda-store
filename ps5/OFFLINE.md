@@ -29,6 +29,7 @@ The copies are the owner's own game: git-ignored, never uploaded, not on a serve
   both of the stand and not of the mod. First, the copy was made while the game ran, and its display tree is torn: the root's own list has two
   children that belong to another parent, and eleven others name the root as theirs. So the game's right place for our shape (10) lies behind
   that list; the stand puts it at the list's end. Second, the system's table of letters was missing (colours in the text need it).
+  Its log says per heap how much is in use after each drawing and the most at one moment.
   Nothing in these calls waits for another thread. What a picture of it looks like is not seen here.
 - Functions of the PS5's system are not there. Four that only look at memory are done in Rust; every other answers 0 and is listed at the end.
 - The world stands still. Only the clock is moved on, one second of the game for each 100 hook calls.

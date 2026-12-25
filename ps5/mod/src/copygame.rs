@@ -118,6 +118,10 @@ unsafe extern "C" fn fault(signal: c_int, info: *const u64, context: *mut u64) {
                     (0..*dx).for_each(|i| ((*di + i) as *mut u8).write_volatile(((*si + i) as *const u8).read_volatile()));
                     *di
                 }
+                0x8001_0360 => {
+                    (0..*dx).for_each(|i| ((*di + i) as *mut u8).write_volatile(*si as u8));
+                    *di
+                }
                 0x8000_0e50 => LETTERS.as_ptr().add(1) as u64,
                 other => {
                     let from = (*sp as *const u64).read();
@@ -170,9 +174,35 @@ unsafe extern "C" fn fault(signal: c_int, info: *const u64, context: *mut u64) {
 }
 
 /// The heap's two ways to hand out memory: (heap, size, alignment, zeroed), and (heap, near what, size).
-extern "C" fn take(_: u64, n: usize, align: u32, _: u8) -> usize {
-    const ROOM: usize = 256 << 20;
-    static ALL: AtomicUsize = AtomicUsize::new(0);
+/// Per heap that was asked: which, bytes in use of what was handed out here, the most at once since [`heaps`], pieces.
+static HEAPS: [[AtomicUsize; 4]; 16] = [const { [const { AtomicUsize::new(0) }; 4] }; 16];
+fn count(heap: usize, more: usize, less: usize) {
+    if let Some(h) = HEAPS.iter().find(|h| h[0].compare_exchange(0, heap, Relaxed, Relaxed).unwrap_or_else(|v| v) == heap || h[0].load(Relaxed) == heap) {
+        let now = h[1].fetch_add(more.wrapping_sub(less), Relaxed).wrapping_add(more).wrapping_sub(less);
+        h[2].fetch_max(now, Relaxed);
+        h[3].fetch_add(usize::from(more > 0).wrapping_sub(usize::from(less > 0)), Relaxed);
+    }
+}
+/// Says what the game's heaps gave for our calls since the start and still have out, and the most since the last time.
+pub fn heaps(when: &str) {
+    let mut all = [0; 2];
+    for h in HEAPS.iter().filter(|h| h[0].load(Relaxed) != 0) {
+        let (heap, now, most, pieces) = (h[0].load(Relaxed), h[1].load(Relaxed), h[2].swap(h[1].load(Relaxed), Relaxed), h[3].load(Relaxed));
+        println!("memory {when}: heap {heap:#x} has {} KB out in {pieces} pieces, at most {} KB", now >> 10, most >> 10);
+        (all[0], all[1]) = (all[0] + now, all[1] + most);
+    }
+    println!("memory {when}: together {} KB, at most {} KB", all[0] >> 10, all[1] >> 10);
+}
+/// Where `take` took a block from here: its size and heap stand before it.
+fn ours(at: usize) -> Option<[usize; 2]> {
+    let all = ALL.load(Acquire);
+    // SAFETY: in our room, behind the two cells that `take` wrote.
+    (all != 0 && (all + 16..all + ROOM).contains(&at)).then(|| unsafe { ((at - 16) as *const [usize; 2]).read() })
+}
+const ROOM: usize = 256 << 20;
+static ALL: AtomicUsize = AtomicUsize::new(0);
+
+extern "C" fn take(heap: u64, n: usize, align: u32, _: u8) -> usize {
     let align = (align as usize).clamp(64, 4096).next_power_of_two();
     let mut all = ALL.load(Acquire);
     if all == 0 {
@@ -182,7 +212,14 @@ extern "C" fn take(_: u64, n: usize, align: u32, _: u8) -> usize {
     }
     ASKED.fetch_add(n, Relaxed);
     let at = USED.fetch_add(n + 2 * align, Relaxed);
-    if at + n + 2 * align > ROOM { 0 } else { (all + at).next_multiple_of(align) }
+    if at + n + 2 * align > ROOM {
+        return 0;
+    }
+    let new = (all + at + 16).next_multiple_of(align);
+    // SAFETY: `align` is 64 or more, so these two cells are in front of the block and in nobody else's.
+    unsafe { ((new - 16) as *mut [usize; 2]).write([n, heap as usize]) };
+    count(heap as usize, n, 0);
+    new
 }
 extern "C" fn take_near(heap: u64, _: usize, n: usize) -> usize {
     take(heap, n, 16, 0)
@@ -191,6 +228,9 @@ extern "C" fn take_near(heap: u64, _: usize, n: usize) -> usize {
 /// what is behind it is mapped here, or gets zeroes from the fault handler.
 extern "C" fn take_again(heap: u64, old: usize, n: usize) -> usize {
     let new = take(heap, n, 16, 0);
+    if let Some([was, of]) = ours(old) {
+        count(of, 0, was);
+    }
     if old != 0 && new != 0 {
         // SAFETY: as above; `new` is fresh and `n` long.
         unsafe { std::ptr::copy(old as *const u8, new as *mut u8, n) };
@@ -202,8 +242,22 @@ extern "C" fn take_again(heap: u64, old: usize, n: usize) -> usize {
 extern "C" fn take_plain(heap: u64, n: usize) -> usize {
     take(heap, n, 16, 0)
 }
-/// (heap, address): nothing goes back, and the game's own blocks stay as they are.
-extern "C" fn keep(_: u64, _: usize) {}
+/// (heap, size, alignment).
+extern "C" fn take_aligned(heap: u64, n: usize, align: u32) -> usize {
+    take(heap, n, align, 0)
+}
+/// (heap, size, alignment, whether to ask again, its own note): the pages of the display's tree come from here.
+extern "C" fn take_pages(heap: u64, n: usize, align: u32, again: *mut u8, _: usize) -> usize {
+    // SAFETY: the caller's.
+    unsafe { again.write(0) };
+    take(heap, n, align, 0)
+}
+/// (heap, address): only counted. Nothing is handed out twice, and the game's own blocks stay as they are.
+extern "C" fn keep(_: u64, at: usize) {
+    if let Some([was, of]) = ours(at) {
+        count(of, 0, was);
+    }
+}
 
 /// The copy in this process, ready to be called.
 pub fn title(copy: &Path) {
@@ -220,10 +274,10 @@ pub fn title(copy: &Path) {
     // Its small heaps were copied while the game used them, so their lists do not fit together. New memory comes
     // from here. mov rax, target; jmp rax
     for (at, to) in [(0x50_f450, take as *const () as usize), (0x50_eb50, take_near as *const () as usize), (0x137_e0b0, take_again as *const () as usize), (0x50_acc0, keep as *const () as usize),
-        (0x50_d8b0, take_plain as *const () as usize)] {
+        (0x50_d8b0, take_plain as *const () as usize), (0x345_7840, take_aligned as *const () as usize), (0x50_fc00, take_pages as *const () as usize)] {
         let mut code = [0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0];
         code[2..10].copy_from_slice(&to.to_le_bytes());
-        // SAFETY: as above; all five begin with more than these twelve bytes of their own.
+        // SAFETY: as above; all of them begin with more than these twelve bytes of their own.
         unsafe { ((BASE + at) as *mut [u8; 12]).write(code) };
     }
     // int3 in place of its push rbp; see `fault`.

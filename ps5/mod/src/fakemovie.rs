@@ -148,13 +148,18 @@ pub fn begin() -> [std::thread::JoinHandle<()>; 2] {
                     let s = s as *mut Screen;
                     let hud = (*s).hud.load(Relaxed);
                     if !real() {
-                        return paint::paint(s, hud, false, true);
+                        return paint::paint(s, hud, false, true, || 2 << 20);
                     }
                     // As the hook does it: the game's own function takes it, and gives it back after.
                     if hud != 0 {
                         let of = |rva: usize| std::mem::transmute::<usize, extern "C" fn(u64) -> u64>(super::copygame::BASE + rva);
                         of(0x175_3b30)(hud);
-                        paint::paint(s, hud, false, paint::mine(hud));
+                        let before = [&(*s).drawn, &(*s).shown].map(|n| n.load(Relaxed));
+                        paint::paint(s, hud, false, paint::mine(hud), || 2 << 20);
+                        let after = [&(*s).drawn, &(*s).shown].map(|n| n.load(Relaxed));
+                        if after != before {
+                            super::copygame::heaps(&format!("after drawing {}{}", after[0], if after[1] == 0 { ", hidden" } else { "" }));
+                        }
                         of(0x175_3790)(hud);
                     }
                 };
@@ -174,7 +179,7 @@ fn hidden_on_every_way_out(s: &Screen) {
     let hud = s.hud.load(Relaxed);
     let on = || IT.lock().unwrap().things.values().filter(|t| t.1 && t.2).count();
     // SAFETY: mapped by the test; the last list is still in it.
-    let take = || unsafe { paint::paint((&raw const *s).cast_mut(), hud, false, true) };
+    let take = || unsafe { paint::paint((&raw const *s).cast_mut(), hud, false, true, || 2 << 20) };
     let show = || {
         s.hud.store(hud, Relaxed);
         s.on.store(1, Relaxed);
@@ -186,7 +191,7 @@ fn hidden_on_every_way_out(s: &Screen) {
     s.hud.store(hud, Relaxed);
     let (calls, others) = (IT.lock().unwrap().calls, s.others.load(Relaxed));
     // SAFETY: as above.
-    unsafe { paint::paint((&raw const *s).cast_mut(), hud, false, false) };
+    unsafe { paint::paint((&raw const *s).cast_mut(), hud, false, false, || 2 << 20) };
     assert!(IT.lock().unwrap().calls == calls && s.others.load(Relaxed) == others + 1, "touched while another has it");
     show();
     assert!(on() > 0 && s.painted.load(Relaxed) == hud, "nothing was drawn");
@@ -213,7 +218,7 @@ fn hidden_on_every_way_out(s: &Screen) {
         s.beat.fetch_add(1, Relaxed);
         s.seq.fetch_add(2, Relaxed);
         // SAFETY: as above.
-        unsafe { paint::paint((&raw const *s).cast_mut(), twin, false, true) };
+        unsafe { paint::paint((&raw const *s).cast_mut(), twin, false, true, || 2 << 20) };
         let mut it = IT.lock().unwrap();
         let new = it.things.len() - before;
         assert!(s.failed.load(Relaxed) == 12 && s.painted.load(Relaxed) == 0 && s.shown.load(Relaxed) == 0 && new <= 2, "went on without a place in the tree: {new}");

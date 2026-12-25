@@ -437,9 +437,10 @@ struct State {
     keys: Vec<(u64, u32)>,
     number: u64,
     next_find: u64,
+    next_free: u64,
     told: (u32, u32),
 }
-static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, told: (0, 0) });
+static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, next_free: 0, told: (0, 0) });
 /// How many lists were given to the helper.
 pub static LISTS: AtomicU64 = AtomicU64::new(0);
 
@@ -505,10 +506,15 @@ pub(crate) fn tick(image: usize) {
         LISTS.fetch_add(1, Relaxed);
     }
     // SAFETY: as above.
-    let told = unsafe { ((*s).drawn.load(Relaxed), (*s).failed.load(Relaxed)) };
+    let (told, free) = unsafe { (((*s).drawn.load(Relaxed), (*s).failed.load(Relaxed)), (*s).free_kb.load(Relaxed)) };
     if told != st.told {
-        tracing::info!("menu: drawn {} times, failed at step {}", told.0, told.1);
+        tracing::info!("menu: drawn {} times, failed at step {}, free memory {free} KB", told.0, told.1);
         st.told = told;
+    }
+    if now >= st.next_free && free != 0 {
+        // Whether what a drawing took comes back: only the running game can say.
+        tracing::info!("menu: free memory {free} KB");
+        st.next_free = now + 2_000;
     }
 }
 
