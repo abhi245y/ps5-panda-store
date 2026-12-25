@@ -20,7 +20,7 @@
 #undef Control
 #define STOP_FILE "/data/pandamart/stop"
 enum { SHARED_BYTES = 0x400000, SCREEN_AT = 0x388000 }; /* ../split/channel.rs */
-typedef struct { uint64_t hud, painted; uint32_t beat, on, seq, shown, drawn, failed, leave, left; } Screen; /* the first of ../split/drawlist.rs */
+typedef struct { uint64_t hud, painted; uint32_t beat, on, seq, shown, drawn, failed, leave, left, others; } Screen; /* the first of ../split/drawlist.rs */
 
 /* ../mod/src/host.rs */
 extern ModControl CONTROL;
@@ -225,7 +225,7 @@ static bool screen_out(void) {
     __atomic_store_n(&s->leave, 1, __ATOMIC_RELEASE);
     for (int i = 0; i < 100 && !__atomic_load_n(&s->left, __ATOMIC_ACQUIRE); ++i) usleep(20000);
     bool off = __atomic_load_n(&s->left, __ATOMIC_ACQUIRE);
-    say("the menu: drawn %u times, failed at step %u, %s", s->drawn, s->failed, off ? "off the screen" : "NOT KNOWN TO BE OFF THE SCREEN");
+    say("the menu: drawn %u times, failed at step %u, not alone with the display %u times, %s", s->drawn, s->failed, s->others, off ? "off the screen" : "NOT KNOWN TO BE OFF THE SCREEN");
     if (!off) {
         /* The game did not take that movie: our hook clears it when it does, and only passes calls on after that. */
         say("ERROR: the screen's hook stays in to clear it. Close the game normally, do not start this again before");

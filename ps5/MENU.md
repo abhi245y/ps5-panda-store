@@ -24,6 +24,21 @@ menu), when the payload leaves, and for good when one step fails. A step of hidi
 If the payload loses the movie or finds another one, the one drawn in is cleared first; until the game takes that one again nothing is drawn. Another movie (after a reload) means new objects;
 the old ones are not touched.
 
+## When and on which thread
+
+Everything that touches the display (draw, hide, clear on leaving, on silence, on a lost display) goes through `paint()`, and that has one caller:
+`screen_hook`, in the game's own slot 0xa2caff0, right after the game's function 0x1753b30 took the movie of the on-screen display. KEYS draws
+in the same slot at the same moment. The payload only writes a list and a flag; the script hook never touches the display. If the game does not
+take the movie any more, nothing is done to it, also not to hide.
+
+Two checks that KEYS does not have (2026-12-26):
+
+- *Alone with it.* The lock of this movie is an empty one (0x12d0 only returns), so taking it keeps nobody out. But the game writes down which
+  thread has it (+0x20) and how often it is taken (+0x28). Only when that is this thread and once, anything is done; else it waits for the next
+  time and counts it ("not alone with the display").
+- *The tree is whole.* After the first shape is added, its node must be in its parent's list. If not, step 12: that shape is not touched again and
+  nothing is drawn any more in this run. This looks after the adding; whether the adding itself is right is the game's own work.
+
 ## Sources
 
 The way through the display's movie, the five functions, the place of the hook and the way to find the movie are from the

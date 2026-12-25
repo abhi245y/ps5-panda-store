@@ -36,8 +36,59 @@ pub static GET: AtomicU64 = AtomicU64::new(0x214_9810);
 pub static SET: AtomicU64 = AtomicU64::new(0x214_c170);
 pub static CALL: AtomicU64 = AtomicU64::new(0x215_16d0);
 
+/// Tests with a stand-in movie, which has no display tree: 1 a new object is in it, 2 it is not. 0: look for it.
+#[cfg(feature = "fakegame")]
+pub static STANDIN: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// Whether the movie the game took by `object` is this thread's, and taken only once: +0x20 the thread that has it, +0x28
+/// how often it is taken. The lock of the on-screen display's movie is an empty one (its function at 0x12d0 only
+/// returns), so taking it keeps nobody out; but both cells are kept, and the game itself compares them. It keeps the
+/// thread's number at fs:[-0x10], and at fs:[-8] whether it is there (0x1753b30).
+///
+/// # Safety
+/// From the hook, right after the game's function has taken it.
+pub unsafe fn mine(object: u64) -> bool {
+    let (known, me): (u8, u64);
+    // SAFETY: the game's program has these for every thread; `object` was used by the game a moment ago.
+    unsafe {
+        core::arch::asm!("mov {0}, byte ptr fs:[-8]", "mov {1}, qword ptr fs:[-0x10]", out(reg_byte) known, out(reg) me,
+            options(nostack, readonly, preserves_flags));
+        address(object) && known != 0 && ((object + 0x20) as *const u64).read_volatile() == me && ((object + 0x28) as *const u32).read_volatile() == 1
+    }
+}
+
+/// Whether the display tree is whole where our new shape is: the shape's node names a parent, and that one's list has the
+/// node. If not, the game's next step for it would read behind the list (0x1195d20, seen on a torn copy of its memory).
+///
+/// # Safety
+/// `shape` is an object the movie has just made and added.
+unsafe fn placed(shape: &Value) -> bool {
+    #[cfg(feature = "fakegame")]
+    if STANDIN.load(Relaxed) != 0 {
+        return STANDIN.load(Relaxed) == 1;
+    }
+    let at = |p: u64| if address(p) { unsafe { (p as *const u64).read_volatile() } } else { 0 };
+    let node = at(at(shape.bits + 0x88) + 0x48);
+    let parent = at(node + 0x30);
+    if !address(node) || !address(parent) || parent & 0xfff < 0x30 {
+        return false;
+    }
+    // Nodes lie in pages of 4 KB, 0x48 each from 0x30 on; what they hold now is found by way of the page's head.
+    let now = at(at((parent & !0xfff) + 0x20) + 0x28 + ((parent & 0xfff) - 0x30) / 0x48 * 8);
+    let first = at(now + 0x90);
+    if first & 1 == 0 {
+        return first == node || at(now + 0x98) == node; // up to two lie in the place itself
+    }
+    let list = first & !1;
+    let n = at(list + 8);
+    n <= 4096 && (0..n).any(|i| at(list + 0x10 + 8 * i) == node)
+}
+
 const VALUES: usize = 2_304;
 const HTML: usize = 640;
+/// The step of [`draw`] that finds the display tree not whole; after it no movie is drawn in again.
+const NOT_PLACED: u32 = 12;
+const FOR_GOOD: u32 = 2;
 /// The payload gone or the game's scripts asleep (its pause menu): hidden after this.
 const SILENT_NS: u64 = 500_000_000;
 
@@ -238,7 +289,13 @@ unsafe fn draw(o: *mut Own) -> u32 {
                 return 2;
             }
             graphics.write(NOTHING);
-            if !pen.call_at(root, c"addChild", shape, 1) || !pen.member(&GET, shape, c"graphics", graphics) || !object(&*graphics) {
+            if !pen.call_at(root, c"addChild", shape, 1) {
+                return 3;
+            }
+            if !placed(&*shape) {
+                return NOT_PLACED;
+            }
+            if !pen.member(&GET, shape, c"graphics", graphics) || !object(&*graphics) {
                 return 3;
             }
         }
@@ -310,7 +367,7 @@ unsafe fn draw(o: *mut Own) -> u32 {
 ///
 /// # Safety
 /// `s` is the mapped [`Screen`] with [`SCREEN_BYTES`]; we are inside the game's call for that object.
-pub unsafe fn paint(s: *mut Screen, object_taken: u64, stop: bool) {
+pub unsafe fn paint(s: *mut Screen, object_taken: u64, stop: bool, mine: bool) {
     // SAFETY: atomics while the memory is mapped, which is for good.
     let (hud, painted, leave, left) = unsafe { ((*s).hud.load(Acquire), &(*s).painted, &(*s).leave, &(*s).left) };
     let leaving = || stop || leave.load(Acquire) != 0;
@@ -319,7 +376,16 @@ pub unsafe fn paint(s: *mut Screen, object_taken: u64, stop: bool) {
     let ours = || object_taken != 0 && object_taken == match painted.load(Acquire) { 0 => hud, there => there };
     // With nothing drawn, any movie's call can say that the hook may go.
     let done = || leaving() && painted.load(Acquire) == 0;
-    if left.load(Acquire) != 0 || !(ours() || done()) || BUSY.swap(true, AcqRel) {
+    if left.load(Acquire) != 0 || !(ours() || done()) {
+        return;
+    }
+    // Neither drawing nor hiding while another thread, or this one further out, is at the movie: the next time will do.
+    if ours() && !mine {
+        // SAFETY: as above.
+        unsafe { (*s).others.fetch_add(1, Relaxed) };
+        return;
+    }
+    if BUSY.swap(true, AcqRel) {
         return;
     }
     // SAFETY: BUSY: `Own` is this call's alone. The object was taken by the game a moment ago, so it is there.
@@ -353,7 +419,10 @@ unsafe fn step(s: *mut Screen, object_taken: u64, leaving: bool, current: bool) 
             for i in 0..TEXTS {
                 (&raw mut (*o).field).cast::<Value>().add(i).write(NOTHING);
             }
-            ((*o).fields_on, (*o).broken, (*o).again_at) = (0, 0, 0);
+            ((*o).fields_on, (*o).again_at) = (0, 0);
+            if (*o).broken != FOR_GOOD {
+                (*o).broken = 0;
+            }
             shown.store(0, Release);
             painted.store(0, Release);
         }
@@ -379,6 +448,10 @@ unsafe fn step(s: *mut Screen, object_taken: u64, leaving: bool, current: bool) 
                 } else {
                     (*o).broken = 1;
                     (*s).failed.store(failed, Relaxed);
+                    if failed == NOT_PLACED {
+                        // Nothing was drawn yet, and that shape is not touched again, not even to hide it.
+                        ((*o).broken, (*o).shape) = (FOR_GOOD, NOTHING);
+                    }
                     clear(s, o, now);
                 }
             }
@@ -397,7 +470,7 @@ unsafe fn clear(s: *mut Screen, o: *mut Own, now: u64) {
         if Pen(o).hide() {
             (*s).painted.store(0, Release);
         } else {
-            ((*o).broken, (*o).again_at) = (1, now + 100_000_000);
+            ((*o).broken, (*o).again_at) = ((*o).broken.max(1), now + 100_000_000);
             (*s).failed.store(11, Relaxed);
         }
     }
