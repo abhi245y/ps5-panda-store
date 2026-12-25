@@ -77,8 +77,8 @@ pub struct Screen {
     /// Written by the payload: hide everything, for good. And by the helper once that is so: only then may the hook go.
     pub leave: AtomicU32,
     pub left: AtomicU32,
-    /// Written by the helper: how often the movie was not this thread's alone, so nothing was done.
-    pub others: AtomicU32,
+    /// Written by the helper: how often the movie was not this thread's alone, so nothing was done, for each reason in paint.rs's `mine`.
+    pub others: [AtomicU32; 3],
     /// Written by the helper about once a second and after each drawing: the game's free flexible memory in KB.
     pub free_kb: AtomicU32,
     pub list: List,

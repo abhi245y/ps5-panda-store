@@ -333,17 +333,21 @@ pub fn as_game_thread(f: impl FnOnce()) {
     unsafe { std::arch::asm!("mov {}, fs:[0]", out(reg) own) };
     let block = match ROOM.get() {
         0 => {
-            let room = Box::leak(vec![0u64; (BELOW + 0x1000) / 8].into_boxed_slice()).as_mut_ptr() as usize + BELOW;
+            // As on the PS5 (a thread of the game in a dump, 2026-12-26: fs at 0x8ff81c080, fs:[0] = 0x6ff820000): what lies
+            // below the thread's block is found by the address in fs:[0], and that is not where fs itself points.
+            let room = Box::leak(vec![0u64; 2 * (BELOW + 0x1000) / 8].into_boxed_slice()).as_mut_ptr() as usize + BELOW;
+            let fs = room + 0x1000 + BELOW;
             // SAFETY: the C library's part of the block, so that its functions find what they look for.
             unsafe {
                 std::ptr::copy_nonoverlapping(own as *const u8, room as *mut u8, 0x100);
                 (room as *mut usize).write(room);
+                std::ptr::copy_nonoverlapping(room as *const u8, fs as *mut u8, 0x100);
                 ((room - 0x180) as *mut usize).write(a_script());
             }
-            ROOM.set(room);
-            room
+            ROOM.set(fs);
+            fs
         }
-        room => room,
+        fs => fs,
     };
     set(block);
     f();
