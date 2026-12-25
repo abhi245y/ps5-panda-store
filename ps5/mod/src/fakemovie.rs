@@ -59,6 +59,9 @@ extern "C" fn set(_: u64, of: u64, n: *const c_char, v: *const Value, _: u32, _:
     let v = unsafe { *v };
     let mut it = IT.lock().unwrap();
     it.calls += 1;
+    if REFUSE.load(Relaxed) && name(n) == "visible" && v[4] == 0 {
+        return false;
+    }
     let thing = it.things.get_mut(&of).expect("an object of this movie");
     match name(n) {
         "visible" => thing.2 = v[4] != 0,
@@ -123,6 +126,8 @@ fn list() {
 }
 
 static OVER: AtomicBool = AtomicBool::new(false);
+/// The movie refuses to hide a thing.
+static REFUSE: AtomicBool = AtomicBool::new(false);
 
 /// With a copy of the game's memory and PS5_MOVIE set: the game's own movie functions draw into its own movie there.
 fn real() -> bool {
@@ -177,6 +182,7 @@ pub fn begin() -> [std::thread::JoinHandle<()>; 2] {
 /// The payload loses the movie while the menu shows, then finds it again, then leaves.
 fn hidden_on_every_way_out(s: &Screen) {
     let hud = s.hud.load(Relaxed);
+    let drawn = s.drawn.swap(0, Relaxed);
     let on = || IT.lock().unwrap().things.values().filter(|t| t.1 && t.2).count();
     // SAFETY: mapped by the test; the last list is still in it.
     let take = || unsafe { paint::paint((&raw const *s).cast_mut(), hud, false, 0, || 2 << 20) };
@@ -200,22 +206,48 @@ fn hidden_on_every_way_out(s: &Screen) {
     assert!(on() == 0 && s.painted.load(Relaxed) == 0, "the movie was lost and the menu stayed");
     show();
     assert!(on() > 0);
+    // A next page comes when the memory is low, and the movie does not hide the page before: tried again, though the menu
+    // is still wanted.
+    REFUSE.store(true, Relaxed);
+    s.beat.fetch_add(1, Relaxed);
+    s.seq.fetch_add(2, Relaxed);
+    // SAFETY: as above.
+    unsafe { paint::paint((&raw const *s).cast_mut(), hud, false, 0, || 0) };
+    assert!(on() > 0 && s.painted.load(Relaxed) == hud && s.failed.load(Relaxed) == 11);
+    REFUSE.store(false, Relaxed);
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    s.beat.fetch_add(1, Relaxed);
+    take();
+    assert!(on() == 0 && s.painted.load(Relaxed) == 0, "a hide that failed was not tried again");
+    // Found again, it is a new movie to the helper.
+    s.failed.store(0, Relaxed);
+    let hud = {
+        // SAFETY: such an object is that long; see `list`.
+        Box::leak(Box::new(unsafe { *(hud as *const [u64; 0x300]) })) as *const _ as u64
+    };
+    let take = || unsafe { paint::paint((&raw const *s).cast_mut(), hud, false, 0, || 2 << 20) };
+    s.hud.store(hud, Relaxed);
+    s.beat.fetch_add(1, Relaxed);
+    s.seq.fetch_add(2, Relaxed);
+    take();
+    assert!(on() > 0);
     s.leave.store(1, Relaxed);
     take();
     assert!(on() == 0 && s.left.load(Relaxed) == 1, "it left and the menu stayed");
-    show();
+    s.seq.fetch_add(2, Relaxed);
+    take();
     assert_eq!(on(), 0, "drawn after it left");
     // Why nothing is drawn, each time in another movie: ten drawings made, less than 1 MB free, the new shape missing in
     // the display's tree. After that last one never again, in no movie.
     s.left.store(0, Relaxed);
     s.leave.store(0, Relaxed);
     let plenty: fn() -> u64 = || 2 << 20;
-    for (drawn, free, tree, step, new) in [(1_000, plenty, 1, 14, 0), (0, || (1 << 20) - 1, 1, 13, 0), (0, plenty, 2, 12, 2), (0, plenty, 1, 12, 0)] {
+    for (count, free, tree, step, new) in [(1_000, plenty, 1, 14, 0), (0, || (1 << 20) - 1, 1, 13, 0), (0, plenty, 2, 12, 2), (0, plenty, 1, 12, 0)] {
         // SAFETY: such an object is that long; see `list`.
         let other = Box::leak(Box::new(unsafe { *(hud as *const [u64; 0x300]) })) as *const _ as u64;
         let before = IT.lock().unwrap().things.len();
         paint::STANDIN.store(tree, Relaxed);
-        s.drawn.store(drawn, Relaxed);
+        s.drawn.store(count, Relaxed);
         s.hud.store(other, Relaxed);
         s.on.store(1, Relaxed);
         s.beat.fetch_add(1, Relaxed);
@@ -227,7 +259,7 @@ fn hidden_on_every_way_out(s: &Screen) {
         assert!(s.painted.load(Relaxed) == 0 && s.shown.load(Relaxed) == 0);
         it.things.values_mut().for_each(|t| t.2 = false); // that one empty shape
     }
-    s.drawn.store(1, Relaxed);
+    s.drawn.store(drawn, Relaxed);
     s.failed.store(0, Relaxed);
 }
 
@@ -244,6 +276,7 @@ pub fn end(threads: [std::thread::JoinHandle<()>; 2], menu: bool) {
         return;
     }
     if menu {
+        assert_eq!(s.failed.load(Relaxed), 0, "before the tests of the ways out");
         hidden_on_every_way_out(s);
     }
     let it = IT.lock().unwrap();

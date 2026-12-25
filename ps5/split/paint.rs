@@ -126,6 +126,8 @@ struct Own {
     beat_at: u64,
     /// The next try after a hide that failed.
     again_at: u64,
+    /// The next look at the free memory.
+    free_at: u64,
     used: usize,
     value: [[Value; VALUES]; 2],
     html: [[[u8; HTML]; TEXTS]; 2],
@@ -395,11 +397,12 @@ pub unsafe fn paint(s: *mut Screen, object_taken: u64, stop: bool, mine: usize, 
     unsafe {
         // Looked at again: another thread may have finished between.
         if left.load(Acquire) == 0 {
-            if ours() && mine == 0 {
-                step(s, object_taken, leaving(), object_taken == hud, free);
-            } else if ours() {
+            if ours() {
                 // Neither drawing nor hiding while another thread, or this one further out, is at it: next time.
-                (*s).others[mine - 1].fetch_add(1, Relaxed);
+                match (*s).others.get(mine.wrapping_sub(1)) {
+                    Some(reason) => _ = reason.fetch_add(1, Relaxed),
+                    None => step(s, object_taken, leaving(), object_taken == hud, free),
+                }
             }
             if done() {
                 left.store(1, Release);
@@ -435,26 +438,27 @@ unsafe fn step(s: *mut Screen, object_taken: u64, leaving: bool, current: bool, 
         let beat = (*s).beat.load(Acquire);
         if beat != (*o).beat {
             ((*o).beat, (*o).beat_at) = (beat, now);
-            if beat & 63 == 0 {
-                (*s).free_kb.store((free() >> 10) as u32, Relaxed);
-            }
+        }
+        if now >= (*o).free_at {
+            (*o).free_at = now + 1_000_000_000;
+            (*s).free_kb.store((free() >> 10) as u32, Relaxed);
         }
         let wanted = !leaving && current && address(movie) && (*s).on.load(Acquire) != 0 && now.saturating_sub((*o).beat_at) < SILENT_NS;
         let want = (*s).seq.load(Acquire);
-        if !wanted {
+        if !wanted || (*o).broken != 0 {
             if painted.load(Relaxed) != 0 && now >= (*o).again_at {
                 clear(s, o, now);
             }
-        } else if (*o).broken == 0 && want != shown.load(Relaxed) && want & 1 == 0 && want != 0 {
+        } else if want != shown.load(Relaxed) && want & 1 == 0 && want != 0 {
             core::ptr::copy_nonoverlapping(&raw const (*s).list, &raw mut (*o).list, 1);
             core::sync::atomic::fence(Acquire);
             if (*s).seq.load(Relaxed) == want {
-                painted.store(object_taken, Release); // before the first of it can show
                 let failed = if free() < 1 << 20 {
                     13
                 } else if (*s).drawn.load(Relaxed) >= MOST {
                     14
                 } else {
+                    painted.store(object_taken, Release); // before the first of it can show
                     draw(o)
                 };
                 (*s).free_kb.store((free() >> 10) as u32, Relaxed);
@@ -468,7 +472,9 @@ unsafe fn step(s: *mut Screen, object_taken: u64, leaving: bool, current: bool, 
                         // Nothing was drawn yet, and that shape is not touched again, not even to hide it.
                         ((*o).broken, (*o).shape) = (FOR_GOOD, NOTHING);
                     }
-                    clear(s, o, now);
+                    if painted.load(Relaxed) != 0 {
+                        clear(s, o, now);
+                    }
                 }
             }
         }
