@@ -25,6 +25,10 @@ The copies are the owner's own game: git-ignored, never uploaded, not on a serve
   was tried on 2026-12-26 and ends in the text lookup (0x8be9bc7): the two moments do not fit together.
 - The game's small heaps were copied while in use and do not fit together, so new memory comes from the stand.
 - `PS5_MOVIE=1` lets the helper draw with the game's own movie functions into its own movie, instead of the stand-in's.
+  State of 2026-12-26: finding the root, making the first shape and adding it go through in the game's code. Reading that shape's "graphics"
+  then stops in the script engine's books (0x1195d20, an empty entry). The likely cause is the copy, which was made while the game changed those
+  books; that is not proven. KEYS makes the same calls with the same arguments in the running game. So the rest of the drawing is only tested
+  against the stand-in's movie, and its first run in the game is a short one of its own (NEXT-RUNS.md, run 2).
 - Functions of the PS5's system are not there. Four that only look at memory are done in Rust; every other answers 0 and is listed at the end.
 - The world stands still. Only the clock is moved on, one second of the game for each 100 hook calls.
 - Two kinds of natives end the run there, because the thread is no true script of the game: those that belong to one script (map marks, place

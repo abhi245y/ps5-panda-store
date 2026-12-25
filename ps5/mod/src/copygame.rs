@@ -55,11 +55,11 @@ fn is_system(at: u64) -> bool {
 }
 
 /// Says a few numbers and ends the process: from a signal, so without the usual printing.
-fn stop(what: &str, numbers: [u64; 3]) -> ! {
-    let mut line = [0u8; 160];
+fn stop<const N: usize>(what: &str, numbers: [u64; N]) -> ! {
+    let mut line = [0u8; 400];
     let mut n = 0;
     let mut put = |b: u8| {
-        line[n.min(159)] = b;
+        line[n.min(399)] = b;
         n += 1;
     };
     what.bytes().for_each(&mut put);
@@ -70,7 +70,7 @@ fn stop(what: &str, numbers: [u64; 3]) -> ! {
     put(b'\n');
     // SAFETY: our line; then the end.
     unsafe {
-        write(2, line.as_ptr().cast(), n.min(160));
+        write(2, line.as_ptr().cast(), n.min(400));
         _exit(9)
     }
 }
@@ -118,7 +118,17 @@ unsafe extern "C" fn fault(signal: c_int, info: *const u64, context: *mut u64) {
             return;
         }
         if signal != 11 || at < 0x1_0000 || at >> 47 != 0 || *ip == at {
-            stop("the game's code stopped: signal, address, place", [signal as u64, at, (*ip).wrapping_sub(BASE as u64)]);
+            // Who called: the game's code keeps the frame pointer. Ours in between shows as a large number.
+            let mut all = [signal as u64, at, (*ip).wrapping_sub(BASE as u64), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            let mut bp = *r.add(10);
+            for place in &mut all[3..] {
+                if bp & 7 != 0 || bp < *sp || bp > *sp + 0x10_0000 {
+                    break;
+                }
+                *place = (*(bp as *const u64).add(1)).wrapping_sub(BASE as u64);
+                bp = *(bp as *const u64);
+            }
+            stop("the game's code stopped: signal, address, place, callers", all);
         }
         let n = MISSING.fetch_add(1, Relaxed);
         if let Some(m) = MISSED.get(n) {
@@ -159,6 +169,10 @@ extern "C" fn take_again(heap: u64, old: usize, n: usize) -> usize {
     new
 }
 
+/// (heap, size).
+extern "C" fn take_plain(heap: u64, n: usize) -> usize {
+    take(heap, n, 16, 0)
+}
 /// (heap, address): nothing goes back, and the game's own blocks stay as they are.
 extern "C" fn keep(_: u64, _: usize) {}
 
@@ -176,10 +190,11 @@ pub fn title(copy: &Path) {
     }
     // Its small heaps were copied while the game used them, so their lists do not fit together. New memory comes
     // from here. mov rax, target; jmp rax
-    for (at, to) in [(0x50_f450, take as *const () as usize), (0x50_eb50, take_near as *const () as usize), (0x137_e0b0, take_again as *const () as usize), (0x50_acc0, keep as *const () as usize)] {
+    for (at, to) in [(0x50_f450, take as *const () as usize), (0x50_eb50, take_near as *const () as usize), (0x137_e0b0, take_again as *const () as usize), (0x50_acc0, keep as *const () as usize),
+        (0x50_d8b0, take_plain as *const () as usize)] {
         let mut code = [0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0];
         code[2..10].copy_from_slice(&to.to_le_bytes());
-        // SAFETY: as above; all four begin with more than these twelve bytes of their own.
+        // SAFETY: as above; all five begin with more than these twelve bytes of their own.
         unsafe { ((BASE + at) as *mut [u8; 12]).write(code) };
     }
     #[repr(C)]
