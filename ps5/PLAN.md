@@ -261,10 +261,18 @@ take a text away and ask for its state are from the native list of rage.tools (M
   2,048 KB, all nine save slots unchanged.
 - The log of that run does not say which part took the 6,894 us. Since 2026-12-26 the line "slowest tick so far" names it. Not yet run in the game.
 - That run waited 9 seconds for the next text, 1 to 2 seconds longer than a text lives, so it blinked. Now it asks for the text's state after 6 seconds.
-  Not yet run in the game.
+  Run in the game on 2026-12-26 (build 16b7434): the text was in all 14 pictures taken 4 seconds apart; a very short gap could still be missed.
 - Codex read the two last small fixes of 85f6499 (no more texts after a failed attach; the money line tries again while it sees no cash) on
   2026-12-26: no fault found.
 - Part `tellmoney` logs once `money: only looked: ...`: which cash stacks the mod counts as the player's. It reads only.
+
+### Night of 2026-12-26 in the game (build 16b7434)
+- Test move: Peewees to Empowered Electronics (82 m) and back, both landed. Slowest tick 6.9 ms (`modsave`). $5,077 in the log and on the screen.
+- The menu drew nothing: its check whether the display is this thread's alone read the thread's number beside fs, the game keeps it beside the
+  address in fs:[0]. Proven from the game's dump, corrected in the next commit, and the stand has the same difference now (OFFLINE.md).
+- Known: two things stay in the game on purpose until it is closed: the helper's code and the shared memory. No thread, no open file, no hook.
+- Known: at the close after it the system reported 0xa0024301 (it could not suspend the game in time, graphics busy). The same code came on
+  2026-11-27, before this mod existed. Whether the mod makes it more likely is open.
 
 ### Licences: a question for the user
 - PandaMart is GPL-3.0-or-later. FruitBasket is GPL-3.0; its README does not say "or later".
