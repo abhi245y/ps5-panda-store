@@ -88,6 +88,9 @@ const VALUES: usize = 2_304;
 const HTML: usize = 640;
 /// The step of [`draw`] that finds the display tree not whole; after it no movie is drawn in again.
 const NOT_PLACED: u32 = 12;
+/// Drawings in one run, then step 14. A guard for the tests, until the game's own numbers are known (step 13: less than
+/// 1 MB free before a drawing). A drawing is made when something on the page changes, not at every frame.
+const MOST: u32 = 10;
 const FOR_GOOD: u32 = 2;
 /// The payload gone or the game's scripts asleep (its pause menu): hidden after this.
 const SILENT_NS: u64 = 500_000_000;
@@ -367,7 +370,7 @@ unsafe fn draw(o: *mut Own) -> u32 {
 ///
 /// # Safety
 /// `s` is the mapped [`Screen`] with [`SCREEN_BYTES`]; we are inside the game's call for that object.
-pub unsafe fn paint(s: *mut Screen, object_taken: u64, stop: bool, mine: bool) {
+pub unsafe fn paint(s: *mut Screen, object_taken: u64, stop: bool, mine: bool, free: fn() -> u64) {
     // SAFETY: atomics while the memory is mapped, which is for good.
     let (hud, painted, leave, left) = unsafe { ((*s).hud.load(Acquire), &(*s).painted, &(*s).leave, &(*s).left) };
     let leaving = || stop || leave.load(Acquire) != 0;
@@ -376,24 +379,18 @@ pub unsafe fn paint(s: *mut Screen, object_taken: u64, stop: bool, mine: bool) {
     let ours = || object_taken != 0 && object_taken == match painted.load(Acquire) { 0 => hud, there => there };
     // With nothing drawn, any movie's call can say that the hook may go.
     let done = || leaving() && painted.load(Acquire) == 0;
-    if left.load(Acquire) != 0 || !(ours() || done()) {
-        return;
-    }
-    // Neither drawing nor hiding while another thread, or this one further out, is at the movie: the next time will do.
-    if ours() && !mine {
-        // SAFETY: as above.
-        unsafe { (*s).others.fetch_add(1, Relaxed) };
-        return;
-    }
-    if BUSY.swap(true, AcqRel) {
+    if left.load(Acquire) != 0 || !(ours() || done()) || BUSY.swap(true, AcqRel) {
         return;
     }
     // SAFETY: BUSY: `Own` is this call's alone. The object was taken by the game a moment ago, so it is there.
     unsafe {
         // Looked at again: another thread may have finished between.
         if left.load(Acquire) == 0 {
-            if ours() {
-                step(s, object_taken, leaving(), object_taken == hud);
+            if ours() && mine {
+                step(s, object_taken, leaving(), object_taken == hud, free);
+            } else if ours() {
+                // Neither drawing nor hiding while another thread, or this one further out, is at it: next time.
+                (*s).others.fetch_add(1, Relaxed);
             }
             if done() {
                 left.store(1, Release);
@@ -405,7 +402,7 @@ pub unsafe fn paint(s: *mut Screen, object_taken: u64, stop: bool, mine: bool) {
 
 /// # Safety
 /// As [`paint`], with BUSY held. `current`: it is the movie to draw in now.
-unsafe fn step(s: *mut Screen, object_taken: u64, leaving: bool, current: bool) {
+unsafe fn step(s: *mut Screen, object_taken: u64, leaving: bool, current: bool, free: fn() -> u64) {
     // SAFETY: by contract.
     unsafe {
         let o = ((s as usize + size_of::<Screen>() + 15) & !15) as *mut Own;
@@ -429,6 +426,9 @@ unsafe fn step(s: *mut Screen, object_taken: u64, leaving: bool, current: bool) 
         let beat = (*s).beat.load(Acquire);
         if beat != (*o).beat {
             ((*o).beat, (*o).beat_at) = (beat, now);
+            if beat & 63 == 0 {
+                (*s).free_kb.store((free() >> 10) as u32, Relaxed);
+            }
         }
         let wanted = !leaving && current && address(movie) && (*s).on.load(Acquire) != 0 && now.saturating_sub((*o).beat_at) < SILENT_NS;
         let want = (*s).seq.load(Acquire);
@@ -441,7 +441,14 @@ unsafe fn step(s: *mut Screen, object_taken: u64, leaving: bool, current: bool) 
             core::sync::atomic::fence(Acquire);
             if (*s).seq.load(Relaxed) == want {
                 painted.store(object_taken, Release); // before the first of it can show
-                let failed = draw(o);
+                let failed = if free() < 1 << 20 {
+                    13
+                } else if (*s).drawn.load(Relaxed) >= MOST {
+                    14
+                } else {
+                    draw(o)
+                };
+                (*s).free_kb.store((free() >> 10) as u32, Relaxed);
                 if failed == 0 {
                     shown.store(want, Release);
                     (*s).drawn.fetch_add(1, Relaxed);
