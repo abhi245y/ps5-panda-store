@@ -47,6 +47,9 @@ mod shopnames;
 mod shopprobe;
 #[path = "../../larp/src/shopprompt.rs"]
 mod shopprompt;
+#[cfg(feature = "ps5")]
+#[path = "../../larp/src/shophelp.rs"]
+mod shophelp;
 #[path = "../../larp/src/shophud.rs"]
 mod shophud;
 #[path = "../../larp/src/shophudprobe.rs"]

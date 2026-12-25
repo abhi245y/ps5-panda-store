@@ -934,6 +934,16 @@ fn work(original: usize) {
                 crate::shopbag::tick(image);
             }
         }
+        // The line at a business in the game's help box, and what the mod counts as money (shophelp.rs).
+        #[cfg(feature = "ps5")]
+        {
+            if part(&"shophelp") {
+                crate::shophelp::tick(image, original);
+            }
+            if part(&"tellmoney") {
+                crate::shophelp::tell_money(image, original);
+            }
+        }
         if part(&"business") {
             crate::business::tick(image, original);
         }

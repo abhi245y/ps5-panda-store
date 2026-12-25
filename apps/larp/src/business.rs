@@ -88,6 +88,11 @@ impl Business {
         crate::shopconfig::money(self.price)
     }
 
+    /// The first sentence of its line where it is for sale.
+    pub(crate) fn for_sale(&self) -> String {
+        format!("{} is for sale for {}.", self.listing(), money(i64::from(self.price())))
+    }
+
     pub(crate) fn per_day(&self) -> u32 {
         crate::shopconfig::money(self.per_day)
     }
@@ -754,7 +759,7 @@ unsafe fn spot_line(image: usize, s: &mut State, me: [u64; 2], pos: [f32; 3], pr
         // At one not owned: where to buy it.
         let i = (0..N).find(|&i| !s.owned[i] && near(pos, spot_of(s, i)))?;
         let b = &BUSINESSES[i];
-        return Some((flat(pos, spot_of(s, i)), format!("{} is for sale for {}. Buy it in PandaMart on your phone.", b.listing(), money(i64::from(b.price())))));
+        return Some((flat(pos, spot_of(s, i)), format!("{} Buy it in PandaMart on your phone.", b.for_sale())));
     };
     let d = flat(pos, spot_of(s, i));
     let b = &BUSINESSES[i];
