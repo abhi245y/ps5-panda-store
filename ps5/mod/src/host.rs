@@ -225,7 +225,12 @@ fn tick(folder: &'static str) {
         RUNNING => {
             let began = std::time::Instant::now();
             crate::shop::host_tick();
-            CONTROL.slowest.fetch_max(began.elapsed().as_micros().min(u128::from(u32::MAX)) as u32, Relaxed);
+            let us = began.elapsed().as_micros().min(u128::from(u32::MAX)) as u32;
+            let (part, of) = crate::shop::slow::take();
+            // Each new worst one from 2 ms on, so only a few lines.
+            if us > CONTROL.slowest.fetch_max(us, Relaxed) && us >= 2_000 {
+                say(&format!("slowest tick so far: {us} us, of that {part} {of} us"));
+            }
         }
         _ => {}
     }
@@ -275,8 +280,23 @@ pub mod fakegame;
 #[path = "../../split/channel.rs"]
 pub mod channel;
 #[cfg(feature = "split")]
+#[path = "../../split/drawlist.rs"]
+pub mod drawlist;
+#[cfg(feature = "split")]
 #[path = "../../split/outside.rs"]
 pub mod outside;
+#[cfg(feature = "split")]
+#[path = "menu.rs"]
+pub mod menu;
+#[cfg(all(feature = "split", feature = "fakegame"))]
+#[path = "../../split/paint.rs"]
+pub mod paint;
+#[cfg(all(feature = "split", feature = "fakegame"))]
+#[path = "fakemovie.rs"]
+pub mod fakemovie;
+#[cfg(all(feature = "split", feature = "fakegame", target_arch = "x86_64"))]
+#[path = "copygame.rs"]
+pub mod copygame;
 #[cfg(all(feature = "split", feature = "fakegame"))]
 #[path = "../../split/helper.rs"]
 pub mod helper;

@@ -19,7 +19,8 @@
 #include "../mod/loader/control.h"
 #undef Control
 #define STOP_FILE "/data/pandamart/stop"
-enum { SHARED_BYTES = 0x400000 };         /* ../split/channel.rs */
+enum { SHARED_BYTES = 0x400000, SCREEN_AT = 0x388000 }; /* ../split/channel.rs */
+typedef struct { uint64_t hud, painted; uint32_t beat, on, seq, shown, drawn, failed, leave, left; } Screen; /* the first of ../split/drawlist.rs */
 
 /* ../mod/src/host.rs */
 extern ModControl CONTROL;
@@ -101,13 +102,28 @@ static bool start_mod(uint64_t title, uint64_t code_end) {
 
 static int run_seconds = SECONDS;
 #ifndef SELFTEST
-static void read_seconds(void) {
+static bool with_screen; /* the part `menu` is asked for: only then is the second hook put in */
+static void read_settings(void) {
     FILE *f = fopen("/data/pandamart/phonemod.ini", "r");
-    char line[256];
-    while (f && fgets(line, sizeof(line), f)) sscanf(line, "PS5_SECONDS=%d", &run_seconds);
+    char line[1024];
+    while (f && fgets(line, sizeof(line), f)) {
+        /* As apply_settings in ../../apps/phonemod/src/front.rs reads it: spaces do not count, the last line does. */
+        line[strcspn(line, "#")] = 0;
+        char *value = strchr(line, '='), *p = line + strspn(line, " \t");
+        if (!value) continue;
+        *value++ = 0;
+        p[strcspn(p, " \t")] = 0;
+        if (!strcmp(p, "PS5_SECONDS")) run_seconds = atoi(value);
+        if (strcmp(p, "LARP_PARTS")) continue;
+        with_screen = false;
+        for (p = strtok(value, ",\r\n"); p; p = strtok(0, ",\r\n")) {
+            p += strspn(p, " \t");
+            with_screen |= !strncmp(p, "menu", 4) && !p[4 + strspn(p + 4, " \t")];
+        }
+    }
     if (f) fclose(f);
     if (run_seconds < 10 || run_seconds > 180) run_seconds = 60;
-    say("this run: %d seconds", run_seconds);
+    say("this run: %d seconds%s", run_seconds, with_screen ? ", with the menu on the screen" : "");
 }
 #endif
 
@@ -178,12 +194,58 @@ int main(void) {
 }
 #else
 enum { CODE_END = 0x936c000 }; /* of the game's first segment, which may be run but not read */
+
+/* The place in the game's data from which it calls the function by which it takes a screen movie. Found by KEYS. */
+enum { SCREEN_SLOT = 0xa2caff0, SCREEN_TAKE = 0x1753b30 };
+static bool screen_hooked;
+/* The movie's functions that ../split/paint.rs calls, and the one we stand in for: all as they are in 01.002.001. */
+static bool screen_known(void) {
+    static const uint8_t saves_all[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48};
+    static const uint8_t saves_few[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x30};
+    static const uint32_t all[] = {SCREEN_TAKE, 0x1d4f9b0, 0x1d49810, 0x1d4c170, 0x1d516d0};
+    for (unsigned i = 0; i < sizeof(all) / sizeof(*all); ++i) if (!same(all[i], saves_all, sizeof(saves_all))) return false;
+    return same(0x8ddf110, saves_few, sizeof(saves_few));
+}
+static bool screen_is(uint64_t want) {
+    uint64_t now = 0;
+    return read_game(GAME + SCREEN_SLOT, &now, 8) && now == want;
+}
+/* After hook_in. A failure here is no reason to end the run: the menu is only not seen. */
+static void screen_in(void) {
+    uint64_t ours = base + IMAGE_screen_hook;
+    if (!screen_known() || !screen_is(GAME + SCREEN_TAKE)) { say("no menu: the game's screen functions are not the known ones, or another mod uses them"); return; }
+    screen_hooked = true; /* also when the write fails half way */
+    if (!write_game(GAME + SCREEN_SLOT, &ours, 8) || !screen_is(ours)) say("the screen's hook did not go in");
+    else say("the screen's hook is in");
+}
+/* Before take_out, while the helper still works: everything off the screen, then the game's own function back. */
+static bool screen_out(void) {
+    if (!screen_hooked || !alive()) return true;
+    Screen *s = (void *)((char *)shared + SCREEN_AT);
+    __atomic_store_n(&s->leave, 1, __ATOMIC_RELEASE);
+    for (int i = 0; i < 100 && !__atomic_load_n(&s->left, __ATOMIC_ACQUIRE); ++i) usleep(20000);
+    bool off = __atomic_load_n(&s->left, __ATOMIC_ACQUIRE);
+    say("the menu: drawn %u times, failed at step %u, %s", s->drawn, s->failed, off ? "off the screen" : "NOT KNOWN TO BE OFF THE SCREEN");
+    if (!off) {
+        /* The game did not take that movie: our hook clears it when it does, and only passes calls on after that. */
+        say("ERROR: the screen's hook stays in to clear it. Close the game normally, do not start this again before");
+        return false;
+    }
+    uint64_t theirs = GAME + SCREEN_TAKE;
+    bool out = false;
+    for (int i = 0; i < 2 && !out; ++i) {
+        if (i && !connect_debug()) break;
+        out = screen_is(theirs) || (screen_is(base + IMAGE_screen_hook) && write_game(GAME + SCREEN_SLOT, &theirs, 8) && screen_is(theirs));
+    }
+    say(out ? "the screen's hook is out" : "ERROR: the screen's hook is still in. Close the game normally, do not start this again before");
+    return out && !s->failed;
+}
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     syscall(SYS_thr_set_name, -1, "ps5-panda-store.elf"); /* in the process list, instead of payload.elf */
     alarm(180 + 120); /* This process only. Every wait below is shorter. */
     begin("PandaMart, build " BUILD);
-    read_seconds();
+    read_settings();
     if (!access(STOP_FILE, F_OK)) { say("refused: " STOP_FILE " exists"); return 1; }
     if (!game_ready()) return 1;
     find_modules();
@@ -192,13 +254,20 @@ int main(void) {
     if (!image || !share() || !start_mod(GAME, CODE_END)) leave(false, "START");
     Control *c = (void *)(image + IMAGE_CONTROL);
     c->original = GAME + LOCK;
+    c->original_screen = GAME + SCREEN_TAKE;
     c->shared = (uint64_t)shared;
     memcpy(c->file, shared_file, sizeof(c->file));
     bool ok = place(image, size);
     if (ok) {
-        ok = hook_in() && watch();
+        ok = hook_in();
+        if (ok && with_screen) screen_in();
+        ok = ok && watch();
         ok = stop_mod() && ok;
-        ok = take_out() && ok; /* also after a hook_in that failed */
+        ok = screen_out() && ok;
+        if (hooked && alive() && !panda_stop()) { /* the game's scripts sleep: the helper lets the player go when they go on */
+            say("ERROR: the player may still be held. The hook stays in until the game goes on. Close the game normally, do not start this again before");
+            ok = false;
+        } else ok = take_out() && ok; /* also after a hook_in that failed */
     }
     leave(ok, "RUN");
 }

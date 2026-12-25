@@ -670,6 +670,18 @@ pub(crate) fn in_one_go<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// The native is called once more in `ms` milliseconds, even if this program is gone by then
+/// (split only: elsewhere false, and nothing happens).
+pub(crate) fn later(at: usize, args: &[u64], ms: u32) -> bool {
+    #[cfg(feature = "split")]
+    return crate::ps5::outside::later(at, args, ms);
+    #[cfg(not(feature = "split"))]
+    {
+        let _ = (at, args, ms);
+        false
+    }
+}
+
 /// Whether this tick is still in the script it began in: in the title's own process always.
 /// Ask within [`in_one_go`].
 pub(crate) fn same_script() -> bool {
@@ -863,27 +875,76 @@ extern "C" fn player_ped_id_from(context: *mut Context, caller: usize) {
 fn step(_name: &'static &'static str) {
     #[cfg(not(windows))]
     GATE.step(_name);
+    #[cfg(feature = "ps5")]
+    slow::next(_name);
+}
+
+/// Which part of a tick took longest.
+#[cfg(feature = "ps5")]
+pub(crate) mod slow {
+    use std::cell::Cell;
+    use std::time::Instant;
+    thread_local! {
+        static NOW: Cell<Option<(&'static str, Instant)>> = const { Cell::new(None) };
+        static MOST: Cell<(&'static str, u32)> = const { Cell::new(("", 0)) };
+    }
+
+    fn end() {
+        if let Some((name, since)) = NOW.take() {
+            let us = since.elapsed().as_micros().min(u128::from(u32::MAX)) as u32;
+            if us > MOST.get().1 {
+                MOST.set((name, us));
+            }
+        }
+    }
+
+    pub(super) fn next(name: &'static str) {
+        end();
+        NOW.set(Some((name, Instant::now())));
+    }
+
+    /// At the end of a tick: its slowest part and that part's microseconds.
+    pub(crate) fn take() -> (&'static str, u32) {
+        end();
+        MOST.replace(("", 0))
+    }
 }
 
 /// Whether the part called `name` runs; it is then the one at work. On the PS5
 /// a part runs only when phonemod.ini names it in LARP_PARTS: each is tried in
 /// the game by itself first.
 fn part(name: &'static &'static str) -> bool {
+    let on = named(name);
+    if on {
+        step(name);
+    }
+    on
+}
+
+/// Whether the part called `name` runs, asked by another part.
+fn named(name: &str) -> bool {
     #[cfg(feature = "ps5")]
     {
         static PARTS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let on = PARTS.get_or_init(|| larp_core::given::var("LARP_PARTS").unwrap_or_default());
-        if !on.split(',').any(|p| p.trim() == *name) {
+        if !on.split(',').any(|p| p.trim() == name) {
             return false;
         }
         // Its text objects bring functions of ours that the game calls: those
         // must lie in the helper first. DESIGN-split.md
-        if cfg!(feature = "split") && *name == "shophud" {
+        if cfg!(feature = "split") && name == "shophud" {
             return false;
         }
     }
-    step(name);
+    #[cfg(not(feature = "ps5"))]
+    let _ = name;
     true
+}
+
+/// Whether the player's save is known, before which no test part begins. The stand-in game has none.
+#[cfg(feature = "ps5")]
+pub(crate) fn save_known() -> bool {
+    cfg!(feature = "fakegame") || crate::modsave::ready()
 }
 
 /// The shop's work on a script's call, at most as often as each part asks.
@@ -937,6 +998,13 @@ fn work(original: usize) {
         // The line at a business in the game's help box, and what the mod counts as money (shophelp.rs).
         #[cfg(feature = "ps5")]
         {
+            #[cfg(feature = "split")]
+            if part(&"menu") {
+                crate::ps5::menu::tick(image);
+            }
+            if part(&"testmove") {
+                crate::testmove::tick(image, original);
+            }
             if part(&"shophelp") {
                 crate::shophelp::tick(image, original);
             }
@@ -954,7 +1022,7 @@ fn work(original: usize) {
             // The doors' part tells the map which homes are owned. Without it
             // none can be bought here either: all are for sale.
             #[cfg(feature = "ps5")]
-            if !part(&"shopentry") {
+            if !named("shopentry") {
                 crate::shopmap::set_homes(Vec::new());
             }
             crate::shopmap::tick(image);

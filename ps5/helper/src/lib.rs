@@ -6,8 +6,12 @@ use core::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::*};
 
 #[path = "../../split/channel.rs"]
 mod channel;
+#[path = "../../split/drawlist.rs"]
+mod drawlist;
 #[path = "../../split/helper.rs"]
 mod helper;
+#[path = "../../split/paint.rs"]
+mod paint;
 
 /// Shared with the payload: ../control.h has the same layout.
 #[repr(C)]
@@ -27,8 +31,10 @@ pub struct Control {
     /// Written here: the game's flexible memory left, in bytes: before the helper took anything, and lately.
     pub free_before: AtomicU64,
     pub free_now: AtomicU64,
+    /// Written by the payload before that hook goes in: the function by which the game takes a screen movie.
+    pub original_screen: AtomicU64,
 }
-const _: () = assert!(size_of::<Control>() == 112);
+const _: () = assert!(size_of::<Control>() == 120);
 const NEW: u32 = 0;
 const JOINING: u32 = 1;
 const READY: u32 = 2;
@@ -45,6 +51,7 @@ pub static CONTROL: Control = Control {
     file: [const { AtomicU8::new(0) }; 64],
     free_before: AtomicU64::new(0),
     free_now: AtomicU64::new(0),
+    original_screen: AtomicU64::new(0),
 };
 
 unsafe extern "C" {
@@ -115,4 +122,21 @@ pub extern "C" fn script_hook(lock: *mut c_void) -> usize {
     // SAFETY: the function this call went to before.
     let original: extern "C" fn(*mut c_void) -> usize = unsafe { core::mem::transmute(original) };
     original(lock)
+}
+
+/// In place of the game's function by which it takes a screen movie: that function, then our drawing if it is the
+/// movie of the on-screen display. Thousands of calls a second, on any thread: every other movie costs two looks.
+#[unsafe(no_mangle)]
+pub extern "C" fn screen_hook(object: u64) -> u64 {
+    CONTROL.inside.fetch_add(1, AcqRel);
+    // SAFETY: the function that was in this place, written there before the hook went in.
+    let original: extern "C" fn(u64) -> u64 = unsafe { core::mem::transmute(CONTROL.original_screen.load(Relaxed) as usize) };
+    let result = original(object);
+    if CONTROL.state.load(Acquire) == READY {
+        let stop = CONTROL.stop.load(Acquire) != 0;
+        // SAFETY: mapped by `join` for good; the game has just taken the movie of `object`.
+        unsafe { paint::paint((CONTROL.shared.load(Relaxed) as usize + channel::SCREEN_AT) as *mut drawlist::Screen, object, stop) };
+    }
+    CONTROL.inside.fetch_sub(1, AcqRel);
+    result
 }

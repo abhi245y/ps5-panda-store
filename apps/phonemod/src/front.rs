@@ -196,7 +196,7 @@ const SETTINGS: &[&str] = &[
     "LARP_SHOP", "LARP_SHOP_PICTURES", "LARP_PANDAMART_INI", "PHONEMOD_CRUISE_DECKS",
     "PHONEMOD_CRUISE_WALKWAYS", "PHONEMOD_CRUISE_CAR", "PHONEMOD_CRUISE_FORE",
     "PHONEMOD_CRUISE_NATIVE_WALK", "LARP_PANDAMART_LANG", "PHONEMOD_LANG", "LARP_GAME_LANGUAGE",
-    #[cfg(feature = "ps5")] "LARP_PARTS",
+    #[cfg(feature = "ps5")] "LARP_PARTS", #[cfg(feature = "ps5")] "LARP_TEST_MOVE", #[cfg(feature = "ps5")] "LARP_TEST_KEYS",
 ];
 
 /// `phonemod.ini` beside the DLL: `NAME=value` lines for the mod's

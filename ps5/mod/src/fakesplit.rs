@@ -2,7 +2,7 @@
 //! helper runs beside the title, and the title's memory does not exist on the mod's side,
 //! so whatever still reaches for it directly ends this test.
 use super::channel::*;
-use super::{CONTROL, FOLDER_HERE, RUNNING, helper, outside, say, tell_panics};
+use super::{CONTROL, FOLDER_HERE, RUNNING, copygame, helper, outside, say, tell_panics};
 use std::collections::BTreeMap;
 use std::ffi::{c_int, c_void};
 use std::sync::Mutex;
@@ -318,25 +318,79 @@ fn a_tick_outlives_its_script() {
     assert!(before == 11 && after == 80 && (1500..2400).contains(&ms));
 }
 
+static LET_GO: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+/// A native, as far as the helper knows: the context's first cell is where its arguments are.
+extern "C" fn let_go(context: *const *const u64) {
+    LET_GO[0].fetch_add(1, Relaxed);
+    // SAFETY: what the helper passes.
+    LET_GO[1].store(unsafe { *(*context).add(1) }, Relaxed);
+}
+
+/// The payload is killed in the middle of a tick, after it asked for something later: the helper still does it, once.
+fn what_was_put_off_is_done_without_the_payload() {
+    let at = shared(8);
+    let c: *mut Channel = at.cast();
+    let run = |seconds| {
+        beside(c, seconds, || {
+            let f = let_go as *const () as u64;
+            CONTROL.code_start.store(f, Relaxed);
+            CONTROL.code_end.store(f + 1, Relaxed);
+            start(at, || {
+                assert!(outside::later(let_go as *const () as usize, &[1, 77, 0], 300) && !outside::later(let_go as *const () as usize, &[1, 78, 0], 1));
+                // SAFETY: that is the test.
+                unsafe { _exit(0) }
+            });
+            std::thread::sleep(Duration::from_secs(5));
+        })
+    };
+    run(0.15);
+    // `beside` ends with the wish to stop: the next call must not wait for the time.
+    assert_eq!(LET_GO[0].load(Relaxed), 0, "too early");
+    // SAFETY: the channel is mapped.
+    unsafe {
+        (*c).stop.store(0, Release);
+        helper::tick(c);
+        assert_eq!(LET_GO[0].load(Relaxed), 0, "too early");
+        std::thread::sleep(Duration::from_millis(300));
+        (0..3).for_each(|_| helper::tick(c));
+        println!("put off: done {} time with {}", LET_GO[0].load(Relaxed), LET_GO[1].load(Relaxed));
+        assert!(LET_GO.each_ref().map(|v| v.load(Relaxed)) == [1, 77] && (*c).later.load(Relaxed) == 0);
+    }
+}
+
 /// As fakegame's: PS5_PARTS and PS5_SECONDS.
 fn the_mod_runs_beside_the_game() {
     let parts = std::env::var("PS5_PARTS").unwrap_or_default();
     let seconds: f32 = std::env::var("PS5_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(5.0);
     let folder = std::env::temp_dir().join(format!("pandamart-split-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("phonemod.ini"), format!("LARP_PARTS={parts}\n")).unwrap();
+    std::fs::write(folder.join("phonemod.ini"), format!("LARP_PARTS={parts}\nLARP_TEST_MOVE=Peewees@1\nLARP_TEST_KEYS={}\n", std::env::var("PS5_KEYS").unwrap_or_else(|_| "open@0.5|ok@0.8|down@1.1|ok@1.4|ok@1.7|back@2|back@2.3|r1@2.6|ok@2.9".into()))).unwrap();
     let at = shared(0);
     // SAFETY: one thread so far.
     let game = unsafe { fork() };
     if game == 0 {
         std::thread::Builder::new().stack_size(330 << 10).spawn(move || {
-            super::fakegame::title();
+            let copy = copygame::folder();
+            match &copy {
+                Some(copy) => copygame::title(copy),
+                None => super::fakegame::title(),
+            }
+            let hook = |c| match &copy {
+                // SAFETY: the channel is mapped, the title's natives are there.
+                Some(_) => copygame::as_game_thread(|| unsafe { helper::tick(c) }),
+                // SAFETY: as above.
+                None => unsafe { helper::tick(c) },
+            };
             let c = MAPPED.load(Relaxed) as *mut Channel;
+            let menu = std::env::var("PS5_PARTS").unwrap_or_default().split(',').any(|p| p == "menu");
+            let screen = super::fakemovie::begin();
             let (end, mut calls) = (Instant::now() + Duration::from_secs_f32(seconds), Vec::new());
             while Instant::now() < end {
                 let one = Instant::now();
-                // SAFETY: the channel is mapped, the title's natives are there.
-                unsafe { helper::tick(c) };
+                hook(c);
+                if copy.is_some() && calls.len() % 100 == 0 {
+                    copygame::clock_on();
+                }
                 calls.push(one.elapsed().as_nanos() as u64 / 1000);
                 std::thread::sleep(Duration::from_millis(4));
             }
@@ -344,26 +398,38 @@ fn the_mod_runs_beside_the_game() {
             let late = unsafe {
                 (*c).stop.store(1, Release);
                 for _ in 0..1000 {
-                    if (*c).turn.load(Acquire) == STOPPED || (*c).dead.load(Relaxed) != 0 {
+                    if (*c).turn.load(Acquire) == STOPPED && (*c).later.load(Acquire) == 0 || (*c).dead.load(Relaxed) != 0 {
                         break;
                     }
-                    helper::tick(c);
+                    hook(c);
                     std::thread::sleep(Duration::from_millis(1));
                 }
+                assert_eq!((*c).later.load(Acquire), 0, "what was put off is not done");
                 assert!((*c).turn.load(Acquire) == STOPPED && (*c).dead.load(Relaxed) == 0, "the last tick did not end");
                 (*c).late.load(Relaxed)
             };
+            super::fakemovie::end(screen, menu);
             calls.sort_unstable();
-            println!("natives called: {:?}", super::fakegame::called());
+            if copy.is_some() {
+                copygame::report();
+            } else {
+                let called = super::fakegame::called();
+                println!("natives called: {called:?}");
+                let held = called.iter().find(|n| n.0.ends_with("FREEZE_ENTITY_POSITION")).map_or(0, |n| n.1);
+                assert!(held % 2 == 0, "somebody is still held still");
+                // Moved once and let go; who has died or drives by then is not put back.
+                assert!(std::env::var_os("PS5_GONE").is_none() || held == 2, "{held} calls for one move");
+            }
             println!("game side: {} hook calls, in the middle {} us, 99 of 100 under {} us, longest {} us, went on without the mod {late} times",
                 calls.len(), calls[calls.len() / 2], calls[calls.len() * 99 / 100], calls[calls.len() - 1]);
         }).unwrap().join().unwrap();
         // SAFETY: done.
         unsafe { _exit(0) };
     }
-    CONTROL.title.store(super::fakegame::BASE as u64, Relaxed);
-    CONTROL.code_start.store(super::fakegame::BASE as u64, Relaxed);
-    CONTROL.code_end.store((super::fakegame::BASE + 0x8f6_c000) as u64, Relaxed);
+    let (base, code_end) = if copygame::folder().is_some() { (copygame::BASE, copygame::CODE_END) } else { (super::fakegame::BASE, super::fakegame::BASE + 0x8f6_c000) };
+    CONTROL.title.store(base as u64, Relaxed);
+    CONTROL.code_start.store(base as u64, Relaxed);
+    CONTROL.code_end.store(code_end as u64, Relaxed);
     FOLDER_HERE.set(folder.to_str().unwrap().to_owned().leak()).unwrap();
     tell_panics();
     // SAFETY: from `shared`.
@@ -377,7 +443,7 @@ fn the_mod_runs_beside_the_game() {
     let unmarked = UNMARKED.lock().unwrap();
     let names = super::fakegame::names();
     for ((at, arg), n) in unmarked.iter() {
-        let name = names.iter().find(|n| n.1 + super::fakegame::BASE == *at).map_or("?", |n| n.0);
+        let name = names.iter().find(|n| n.1 + base == *at).map_or("?", |n| n.0);
         println!("UNMARKED ADDRESS: {name} argument {arg}, {n} times");
     }
     println!("ticks: {}, slowest tick: {} us", outside::TICKS.load(Relaxed), CONTROL.slowest.load(Relaxed));
@@ -391,6 +457,11 @@ fn the_mod_runs_beside_the_game() {
 }
 
 pub fn main() {
+    if copygame::folder().is_some() {
+        the_mod_runs_beside_the_game();
+        println!("PASSED on a copy of the game's memory");
+        return;
+    }
     a_dead_payload_does_not_keep_a_lock();
     a_slow_or_ended_payload_does_not_stop_the_game();
     memory_goes_both_ways();
@@ -398,6 +469,7 @@ pub fn main() {
     a_refused_call_ends_only_the_mod();
     a_slow_tick_stays_with_its_script();
     a_tick_outlives_its_script();
+    what_was_put_off_is_done_without_the_payload();
     the_mod_runs_beside_the_game();
     println!("PASSED");
 }

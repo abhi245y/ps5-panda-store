@@ -65,6 +65,12 @@ fn on_tab(groups: &[Group], tab: usize) -> Vec<usize> {
     (0..groups.len()).filter(|&i| tab_of(&groups[i].name) == tab).collect()
 }
 
+/// Whether the home page's cursor is on a group, not on the price switch or the text list below them.
+pub fn on_a_group() -> bool {
+    let groups = groups(with(|a| a.by_price));
+    with(|a| a.level == Level::Home && a.home_at < on_tab(&groups, a.tab).len())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 enum Level {
     #[default]

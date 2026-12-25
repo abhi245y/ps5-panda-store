@@ -10,12 +10,13 @@ use crate::business::BUSINESSES;
 use crate::modaddr::{Addr, function, vise};
 use crate::shop::{call, in_one_go, look, put, same_script};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Seconds a text stays. Never -1: that one stays for good.
 const LIFE: f32 = 8.0;
-/// The next text at the same place at the earliest, should the game call the last one over too soon.
-const AGAIN_MS: u64 = 9_000;
+/// The next text at the earliest, should the game call the last one over too soon. Shorter than
+/// [`LIFE`]: the next is posted at the first look after the end, so that the line hardly blinks.
+const AGAIN_MS: u64 = 6_000;
 /// The feed's channel of help texts.
 const HELP: u64 = 4;
 const TEXT_BYTES: usize = 128;
@@ -203,9 +204,13 @@ pub(crate) fn tick(image: usize, handler: usize) {
 /// Once: what the mod counts as the player's money, for the log only. Reads, and changes nothing.
 pub(crate) fn tell_money(image: usize, handler: usize) {
     static TOLD: AtomicBool = AtomicBool::new(false);
-    if image == 0 || handler == 0 || !crate::modsave::ready() || TOLD.load(Ordering::Relaxed) {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let now = crate::shop::now_ms();
+    if image == 0 || handler == 0 || !crate::modsave::ready() || TOLD.load(Ordering::Relaxed) || now < NEXT.load(Ordering::Relaxed) {
         return;
     }
+    // It looks through the whole inventory: not at every call while there is no cash yet.
+    NEXT.store(now + 1_000, Ordering::Relaxed);
     // SAFETY: on the hook's script thread inside a native call; all of it only reads.
     unsafe {
         let me = call(handler, &[]);

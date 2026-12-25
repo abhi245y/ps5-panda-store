@@ -22,6 +22,7 @@ pub const HOLD: u32 = 6; // args[0] into the cell at `at`; until BACK the helper
 pub const BACK: u32 = 7;
 pub const STAY: u32 = 9; // the hook call does not end before LEAVE: all in between is one moment of one script
 pub const LEAVE: u32 = 10;
+pub const LATER: u32 = 11; // the native handler at `at` with `args`, in `size` ms, or sooner when the payload stops
 pub const CHANGE: u32 = 8; // `size` / 24 times (at, was, becomes) in `data`: all or none
 
 pub const DATA: usize = 0x4000;
@@ -49,14 +50,19 @@ pub struct Channel {
     /// Written by the helper at each hook call it uses: the thread block (fs:0) of the script thread that is
     /// in it. The game keeps the running script there, at fixed places below it.
     pub thread: AtomicU64,
+    /// Written by the helper: a LATER is still to be done.
+    pub later: AtomicU32,
+    pub _pad: u32,
     pub args: [u64; 32],
     pub results: [u64; 4],
     pub data: [u8; DATA],
 }
 
-/// The channel, then room for structures that outlive a tick, then the work thread's stack.
+/// The channel, then room for structures that outlive a tick, then the work thread's stack, then what
+/// is to be on the screen (drawlist.rs).
 pub const CHANNEL_BYTES: usize = 0x8000;
-pub const KEPT_BYTES: usize = 0x37_8000;
+pub const KEPT_BYTES: usize = 0x30_0000;
 pub const STACK_BYTES: usize = 0x80000;
-pub const SHARED_BYTES: usize = CHANNEL_BYTES + KEPT_BYTES + STACK_BYTES;
+pub const SCREEN_AT: usize = CHANNEL_BYTES + KEPT_BYTES + STACK_BYTES;
+pub const SHARED_BYTES: usize = SCREEN_AT + super::drawlist::SCREEN_BYTES;
 const _: () = assert!(size_of::<Channel>() <= CHANNEL_BYTES);
