@@ -25,10 +25,11 @@ The copies are the owner's own game: git-ignored, never uploaded, not on a serve
   was tried on 2026-12-26 and ends in the text lookup (0x8be9bc7): the two moments do not fit together.
 - The game's small heaps were copied while in use and do not fit together, so new memory comes from the stand.
 - `PS5_MOVIE=1` lets the helper draw with the game's own movie functions into its own movie, instead of the stand-in's.
-  State of 2026-12-26: finding the root, making the first shape and adding it go through in the game's code. Reading that shape's "graphics"
-  then stops in the script engine's books (0x1195d20, an empty entry). The likely cause is the copy, which was made while the game changed those
-  books; that is not proven. KEYS makes the same calls with the same arguments in the running game. So the rest of the drawing is only tested
-  against the stand-in's movie, and its first run in the game is a short one of its own (NEXT-RUNS.md, run 2).
+  Since 2026-12-26 the whole menu runs through it: every page drawn, all steps succeeded, everything hidden again. Two things stood in the way,
+  both of the stand and not of the mod. First, the copy was made while the game ran, and its display tree is torn: the root's own list has two
+  children that belong to another parent, and eleven others name the root as theirs. So the game's right place for our shape (10) lies behind
+  that list; the stand puts it at the list's end. Second, the system's table of letters was missing (colours in the text need it).
+  Nothing in these calls waits for another thread. What a picture of it looks like is not seen here.
 - Functions of the PS5's system are not there. Four that only look at memory are done in Rust; every other answers 0 and is listed at the end.
 - The world stands still. Only the clock is moved on, one second of the game for each 100 hook calls.
 - Two kinds of natives end the run there, because the thread is no true script of the game: those that belong to one script (map marks, place

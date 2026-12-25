@@ -75,6 +75,23 @@ fn stop<const N: usize>(what: &str, numbers: [u64; N]) -> ! {
     }
 }
 
+static USED: AtomicUsize = AtomicUsize::new(0);
+static ASKED: AtomicUsize = AtomicUsize::new(0);
+/// Puts a thing into a list of the display's tree: (list, place, thing).
+const INSERT: usize = 0x119_a640;
+/// The system's table of letters, from -1 on: 1 a digit of a number in base 16, 2 capital, 4 blank, 0x10 small, 0x20 a digit.
+static LETTERS: [u16; 257] = {
+    let mut t = [0u16; 257];
+    let mut b = 0usize;
+    while b < 128 {
+        let c = b as u8;
+        t[b + 1] = (c.is_ascii_hexdigit() as u16) | (c.is_ascii_uppercase() as u16) << 1 | ((c == b' ') as u16) << 2
+            | (c.is_ascii_lowercase() as u16) << 4 | (c.is_ascii_digit() as u16) << 5;
+        b += 1;
+    }
+    t
+};
+
 /// A look at an address that is not there, or a call into the system.
 unsafe extern "C" fn fault(signal: c_int, info: *const u64, context: *mut u64) {
     // SAFETY: the kernel's structures on this machine: the address in the third cell, the registers from the fifth
@@ -101,6 +118,7 @@ unsafe extern "C" fn fault(signal: c_int, info: *const u64, context: *mut u64) {
                     (0..*dx).for_each(|i| ((*di + i) as *mut u8).write_volatile(((*si + i) as *const u8).read_volatile()));
                     *di
                 }
+                0x8000_0e50 => LETTERS.as_ptr().add(1) as u64,
                 other => {
                     let from = (*sp as *const u64).read();
                     for place in &UNKNOWN {
@@ -115,6 +133,17 @@ unsafe extern "C" fn fault(signal: c_int, info: *const u64, context: *mut u64) {
             };
             *ip = (*sp as *const u64).read();
             *sp += 8;
+            return;
+        }
+        // The display's tree is torn in the copy: the root's own list has two children, which belong to another, and
+        // eleven others name the root as their parent (seen on 2026-12-26 in snap-roam2, without the mod). So the
+        // place for a new one, right in the game, lies behind that list. Here it becomes the list's end.
+        if signal == 5 && *ip == (BASE + INSERT + 1) as u64 {
+            let (one, two) = ((*di as *const u64).read(), (*di as *const u64).add(1).read());
+            let have = if one & 1 != 0 { ((one & !1) as *const u64).add(1).read() } else { u64::from(one != 0) + u64::from(two != 0) };
+            *si = (*si).min(have);
+            *sp -= 8;
+            (*sp as *mut u64).write(*r.add(10)); // the push rbp that stood here
             return;
         }
         if signal != 11 || at < 0x1_0000 || at >> 47 != 0 || *ip == at {
@@ -144,7 +173,6 @@ unsafe extern "C" fn fault(signal: c_int, info: *const u64, context: *mut u64) {
 extern "C" fn take(_: u64, n: usize, align: u32, _: u8) -> usize {
     const ROOM: usize = 256 << 20;
     static ALL: AtomicUsize = AtomicUsize::new(0);
-    static USED: AtomicUsize = AtomicUsize::new(0);
     let align = (align as usize).clamp(64, 4096).next_power_of_two();
     let mut all = ALL.load(Acquire);
     if all == 0 {
@@ -152,6 +180,7 @@ extern "C" fn take(_: u64, n: usize, align: u32, _: u8) -> usize {
         let new = unsafe { mmap(std::ptr::null_mut(), ROOM, 3, 0x22, -1, 0) } as usize;
         all = ALL.compare_exchange(0, new, AcqRel, Acquire).map_or_else(|v| v, |_| new);
     }
+    ASKED.fetch_add(n, Relaxed);
     let at = USED.fetch_add(n + 2 * align, Relaxed);
     if at + n + 2 * align > ROOM { 0 } else { (all + at).next_multiple_of(align) }
 }
@@ -197,6 +226,9 @@ pub fn title(copy: &Path) {
         // SAFETY: as above; all five begin with more than these twelve bytes of their own.
         unsafe { ((BASE + at) as *mut [u8; 12]).write(code) };
     }
+    // int3 in place of its push rbp; see `fault`.
+    // SAFETY: as above.
+    unsafe { ((BASE + INSERT) as *mut u8).write(0xcc) };
     #[repr(C)]
     struct Action {
         handler: usize,
@@ -266,6 +298,7 @@ pub fn as_game_thread(f: impl FnOnce()) {
 
 /// For the end of a run.
 pub fn report() {
+    println!("the game's code asked for {} KB of new memory; what it gave back is not counted", ASKED.load(Relaxed) >> 10);
     println!("the copy: {} pages missing, first {:x?}", MISSING.load(Relaxed), MISSED.iter().map(|m| m.load(Relaxed)).filter(|&m| m != 0).collect::<Vec<_>>());
     for [at, from] in UNKNOWN.iter().map(|u| [u[0].load(Relaxed), u[1].load(Relaxed)]).filter(|u| u[0] != 0) {
         println!("a system function answered 0: {at:#x}, last from {:#x}", from.wrapping_sub(BASE as u64));
