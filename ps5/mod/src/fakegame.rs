@@ -33,7 +33,14 @@ pub fn names() -> Vec<(&'static str, usize)> {
 
 /// Every native: which one is in the second argument, put there by its stub.
 unsafe extern "C" fn native(c: *mut Context, which: u32) {
-    *CALLS.lock().unwrap().entry(which).or_default() += 1;
+    let calls = {
+        let mut all = CALLS.lock().unwrap();
+        let n = all.entry(which).or_default();
+        *n += 1;
+        *n
+    };
+    // From the second time they are asked: PS5_GONE=dead or car.
+    let gone = |how: &str| calls > 1 && std::env::var("PS5_GONE").is_ok_and(|v| v == how);
     static NAMES: OnceLock<Vec<(&'static str, usize)>> = OnceLock::new();
     static CLOCK: OnceLock<Instant> = OnceLock::new();
     let ms = CLOCK.get_or_init(Instant::now).elapsed().as_millis() as u64;
@@ -51,6 +58,8 @@ unsafe extern "C" fn native(c: *mut Context, which: u32) {
         }
         "ENTITY::GET_ENTITY_COORDS" => r[..2].copy_from_slice(&[u64::from(10.5f32.to_bits()) | u64::from((-20.25f32).to_bits()) << 32, u64::from(3f32.to_bits())]),
         "ENTITY::DOES_ENTITY_EXIST" => r[0] = 1,
+        "PED::IS_PED_ON_FOOT" => r[0] = u64::from(!gone("car")),
+        "PED::IS_PED_DEAD_OR_DYING" => r[0] = u64::from(gone("dead")),
         "CLOCK::_GET_SECONDS_SINCE_BASE_YEAR" => r[0] = 1_900_000_000 + ms * 12 / 1000,
         "CLOCK::GET_MILLISECONDS_PER_GAME_MINUTE" => r[0] = 5000,
         _ => {}

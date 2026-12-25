@@ -1,0 +1,258 @@
+//! The game's own code on a copy of its memory, on this computer: `PS5_COPY=<folder>` for fakesplit.rs, a copy
+//! made by tools/copy_program.py. The natives are the real ones and see the world as it stood at the time of the copy;
+//! what they write stays in this process. The copies never leave the laptop, so this runs only there.
+//!
+//! What the copy lacks reads as zeros and is counted. Functions of the PS5's system are not there: the few that only
+//! look at memory are done here, every other answers 0. Nothing of the system's code is ever run.
+use std::ffi::{c_int, c_void};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::*};
+
+pub const BASE: usize = 0x40_0000;
+/// The end of the game's code, which may be run but not read on the PS5.
+pub const CODE_END: usize = 0x936_c000;
+
+pub fn folder() -> Option<PathBuf> {
+    std::env::var_os("PS5_COPY").map(PathBuf::from)
+}
+
+unsafe extern "C" {
+    fn mmap(at: *mut c_void, n: usize, prot: c_int, flags: c_int, fd: c_int, off: i64) -> *mut c_void;
+    fn sigaction(n: c_int, new: *const c_void, old: *mut c_void) -> c_int;
+    fn write(fd: c_int, from: *const c_void, n: usize) -> isize;
+    fn _exit(code: c_int) -> !;
+}
+const FIXED: c_int = 0x10_0000 | 2; // FIXED_NOREPLACE | PRIVATE
+
+fn map(folder: &Path, wanted: impl Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
+    use std::os::fd::AsRawFd;
+    let mut all = Vec::new();
+    for f in std::fs::read_dir(folder).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "bin")) {
+        let name = f.file_stem().unwrap().to_str().unwrap().to_owned();
+        let Some((a, b)) = name.split_once('-').and_then(|(a, b)| Some((usize::from_str_radix(a, 16).ok()?, usize::from_str_radix(b, 16).ok()?))) else { continue };
+        if !wanted(a, b) {
+            continue;
+        }
+        let file = std::fs::File::open(&f).unwrap();
+        assert_eq!(file.metadata().unwrap().len() as usize, b - a, "{name} is not whole");
+        // Only the game's own code may run: the system's would make calls that mean something else here.
+        let prot = if a < CODE_END { 7 } else { 3 };
+        // SAFETY: a new private mapping at an address free in a test process.
+        let p = unsafe { mmap(a as *mut c_void, b - a, prot, FIXED, file.as_raw_fd(), 0) };
+        assert_eq!(p as usize, a, "no room for {name}");
+        all.push((a, b));
+    }
+    all
+}
+
+pub static MISSING: AtomicUsize = AtomicUsize::new(0);
+pub static MISSED: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
+/// Functions of the system that were asked for and only answered 0, with where from.
+pub static UNKNOWN: [[AtomicU64; 2]; 64] = [const { [const { AtomicU64::new(0) }; 2] }; 64];
+
+fn is_system(at: u64) -> bool {
+    (0x8000_0000..0x9000_0000).contains(&at) || (0x8_0000_0000..0x9_0000_0000).contains(&at)
+}
+
+/// Says a few numbers and ends the process: from a signal, so without the usual printing.
+fn stop(what: &str, numbers: [u64; 3]) -> ! {
+    let mut line = [0u8; 160];
+    let mut n = 0;
+    let mut put = |b: u8| {
+        line[n.min(159)] = b;
+        n += 1;
+    };
+    what.bytes().for_each(&mut put);
+    for v in numbers {
+        put(b' ');
+        (0..12u32).rev().for_each(|k| put(b"0123456789abcdef"[(v >> (4 * k) & 15) as usize]));
+    }
+    put(b'\n');
+    // SAFETY: our line; then the end.
+    unsafe {
+        write(2, line.as_ptr().cast(), n.min(160));
+        _exit(9)
+    }
+}
+
+/// A look at an address that is not there, or a call into the system.
+unsafe extern "C" fn fault(signal: c_int, info: *const u64, context: *mut u64) {
+    // SAFETY: the kernel's structures on this machine: the address in the third cell, the registers from the fifth
+    // cell of the context on (r8 .. r15, di, si, bp, bx, dx, ax, cx, sp, ip).
+    unsafe {
+        let r = context.add(5);
+        let [di, si, dx, ax, sp, ip] = [8, 9, 12, 13, 15, 16].map(|i| r.add(i));
+        let at = info.add(2).read();
+        if signal == 11 && is_system(*ip) {
+            // Which is which: by what they were given, seen in tools/emulate.py on 2026-12-26.
+            *ax = match *ip {
+                0x8000_4440 => (0..).take_while(|&i| ((*di + i) as *const u8).read_volatile() != 0).count() as u64,
+                0x8000_50e0 | 0x8003_56b0 => {
+                    let mut i = 0;
+                    loop {
+                        let (a, b) = (((*di + i) as *const u8).read_volatile(), ((*si + i) as *const u8).read_volatile());
+                        if a != b || a == 0 {
+                            break (i64::from(a) - i64::from(b)) as u64;
+                        }
+                        i += 1;
+                    }
+                }
+                0x8000_3cd0 => {
+                    (0..*dx).for_each(|i| ((*di + i) as *mut u8).write_volatile(((*si + i) as *const u8).read_volatile()));
+                    *di
+                }
+                other => {
+                    let from = (*sp as *const u64).read();
+                    for place in &UNKNOWN {
+                        let there = place[0].compare_exchange(0, other, Relaxed, Relaxed).unwrap_or_else(|v| v);
+                        if there == 0 || there == other {
+                            place[1].store(from, Relaxed);
+                            break;
+                        }
+                    }
+                    0
+                }
+            };
+            *ip = (*sp as *const u64).read();
+            *sp += 8;
+            return;
+        }
+        if signal != 11 || at < 0x1_0000 || at >> 47 != 0 || *ip == at {
+            stop("the game's code stopped: signal, address, place", [signal as u64, at, (*ip).wrapping_sub(BASE as u64)]);
+        }
+        let n = MISSING.fetch_add(1, Relaxed);
+        if let Some(m) = MISSED.get(n) {
+            m.store(at, Relaxed);
+        }
+        if n > 20_000 || mmap((at & !0xfff) as *mut c_void, 0x1000, 3, FIXED | 0x20, -1, 0) as u64 != at & !0xfff {
+            stop("no room for a missing page: address, place, how many", [at, (*ip).wrapping_sub(BASE as u64), n as u64]);
+        }
+    }
+}
+
+/// The heap's two ways to hand out memory: (heap, size, alignment, zeroed), and (heap, near what, size).
+extern "C" fn take(_: u64, n: usize, align: u32, _: u8) -> usize {
+    const ROOM: usize = 256 << 20;
+    static ALL: AtomicUsize = AtomicUsize::new(0);
+    static USED: AtomicUsize = AtomicUsize::new(0);
+    let align = (align as usize).clamp(64, 4096).next_power_of_two();
+    let mut all = ALL.load(Acquire);
+    if all == 0 {
+        // SAFETY: new memory, zeroed; if two threads come at once one mapping is left unused.
+        let new = unsafe { mmap(std::ptr::null_mut(), ROOM, 3, 0x22, -1, 0) } as usize;
+        all = ALL.compare_exchange(0, new, AcqRel, Acquire).map_or_else(|v| v, |_| new);
+    }
+    let at = USED.fetch_add(n + 2 * align, Relaxed);
+    if at + n + 2 * align > ROOM { 0 } else { (all + at).next_multiple_of(align) }
+}
+extern "C" fn take_near(heap: u64, _: usize, n: usize) -> usize {
+    take(heap, n, 16, 0)
+}
+/// (heap, address, new size). How long the old one was is in books that this memory is not in, so `n` bytes are copied;
+/// what is behind it is mapped here, or gets zeroes from the fault handler.
+extern "C" fn take_again(heap: u64, old: usize, n: usize) -> usize {
+    let new = take(heap, n, 16, 0);
+    if old != 0 && new != 0 {
+        // SAFETY: as above; `new` is fresh and `n` long.
+        unsafe { std::ptr::copy(old as *const u8, new as *mut u8, n) };
+    }
+    new
+}
+
+/// (heap, address): nothing goes back, and the game's own blocks stay as they are.
+extern "C" fn keep(_: u64, _: usize) {}
+
+/// The copy in this process, ready to be called.
+pub fn title(copy: &Path) {
+    let program = copy.parent().expect("the copy lies beside the program");
+    let live = map(copy, |_, _| true);
+    // The older copy of the program itself only for what the game cannot change, as tools/emulate.py does.
+    let rest = map(program, |a, b| !live.iter().any(|&(c, d)| a < d && c < b));
+    println!("the game's memory: {} pieces of the copy, {} of the program", live.len(), rest.len());
+    // Its lock and unlock: nobody else is here. mov rax, rdi; ret
+    for at in [0x1000, 0x1050] {
+        // SAFETY: inside the program, mapped writable for this process alone.
+        unsafe { ((BASE + at) as *mut [u8; 4]).write([0x48, 0x89, 0xf8, 0xc3]) };
+    }
+    // Its small heaps were copied while the game used them, so their lists do not fit together. New memory comes
+    // from here. mov rax, target; jmp rax
+    for (at, to) in [(0x50_f450, take as *const () as usize), (0x50_eb50, take_near as *const () as usize), (0x137_e0b0, take_again as *const () as usize), (0x50_acc0, keep as *const () as usize)] {
+        let mut code = [0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0];
+        code[2..10].copy_from_slice(&to.to_le_bytes());
+        // SAFETY: as above; all four begin with more than these twelve bytes of their own.
+        unsafe { ((BASE + at) as *mut [u8; 12]).write(code) };
+    }
+    #[repr(C)]
+    struct Action {
+        handler: usize,
+        mask: [u64; 16],
+        flags: c_int,
+        restorer: usize,
+    }
+    let action = Action { handler: fault as *const () as usize, mask: [0; 16], flags: 4, restorer: 0 }; // SA_SIGINFO
+    for signal in [4, 7, 8, 11, 5] {
+        // SAFETY: the C library's structure on this machine.
+        assert_eq!(unsafe { sigaction(signal, (&raw const action).cast(), std::ptr::null_mut()) }, 0);
+    }
+}
+
+/// The machine of one of the game's scripts, from its list (PLAN.md, "Script threads"): all natives are called from it.
+fn a_script() -> usize {
+    const COUNT: usize = BASE + 0xe54_6310;
+    // SAFETY: the list lies in the copy: how many, then the table's address; 16 bytes each, the script second.
+    // A script has its machine at +0x390, and that has the script at +8.
+    unsafe {
+        let (n, table) = ((COUNT as *const u32).read() as usize, ((COUNT + 8) as *const usize).read());
+        (0..n.min(4096))
+            .map(|i| ((table + i * 16) as *const [usize; 2]).read())
+            .filter(|e| e[0] as u32 != 0 && e[1] != 0)
+            .map(|e| (e[1], ((e[1] + 0x390) as *const usize).read()))
+            .find(|&(script, machine)| machine != 0 && ((machine + 8) as *const usize).read() == script)
+            .map_or(0, |e| e.1)
+    }
+}
+
+/// The world stands still, but its clock goes on: one second of the game per call.
+pub fn clock_on() {
+    // SAFETY: the seconds that _GET_SECONDS_SINCE_BASE_YEAR adds up, in the copy.
+    unsafe { *((BASE + 0xdce_c6e8) as *mut i32) += 1 };
+}
+
+/// Runs `f` with thread-locals of the game's kind: zeros below the thread's block, so that its code
+/// neither sees nor changes this program's own. `f` must use no thread-local of ours.
+pub fn as_game_thread(f: impl FnOnce()) {
+    const BELOW: usize = 0x1_0000;
+    thread_local!(static ROOM: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+    let set = |to: usize| {
+        // SAFETY: arch_prctl(ARCH_SET_FS) for this thread, to a block made below or the one it had.
+        unsafe { std::arch::asm!("syscall", inlateout("rax") 158usize => _, in("rdi") 0x1002usize, in("rsi") to, out("rcx") _, out("r11") _) }
+    };
+    let own: usize;
+    // SAFETY: every thread's block begins with its own address.
+    unsafe { std::arch::asm!("mov {}, fs:[0]", out(reg) own) };
+    let block = match ROOM.get() {
+        0 => {
+            let room = Box::leak(vec![0u64; (BELOW + 0x1000) / 8].into_boxed_slice()).as_mut_ptr() as usize + BELOW;
+            // SAFETY: the C library's part of the block, so that its functions find what they look for.
+            unsafe {
+                std::ptr::copy_nonoverlapping(own as *const u8, room as *mut u8, 0x100);
+                (room as *mut usize).write(room);
+                ((room - 0x180) as *mut usize).write(a_script());
+            }
+            ROOM.set(room);
+            room
+        }
+        room => room,
+    };
+    set(block);
+    f();
+    set(own);
+}
+
+/// For the end of a run.
+pub fn report() {
+    println!("the copy: {} pages missing, first {:x?}", MISSING.load(Relaxed), MISSED.iter().map(|m| m.load(Relaxed)).filter(|&m| m != 0).collect::<Vec<_>>());
+    for [at, from] in UNKNOWN.iter().map(|u| [u[0].load(Relaxed), u[1].load(Relaxed)]).filter(|u| u[0] != 0) {
+        println!("a system function answered 0: {at:#x}, last from {:#x}", from.wrapping_sub(BASE as u64));
+    }
+}

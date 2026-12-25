@@ -1,0 +1,589 @@
+//! The shop's pages on the PS5's screen. The pages are PandaMart's own (settings/phoneapp.rs):
+//! here one of them becomes a list of shapes and texts, which the helper draws in the game
+//! (../../split/drawlist.rs, paint.rs). The part `menu`; what it takes from the player's
+//! controller is not written yet, so for now a test's keys drive it:
+//! `LARP_TEST_KEYS=open@20|down@22|ok@23|back@26|close@30` (seconds after the save is known).
+//! Nothing can be bought or changed here: [`allowed`].
+use super::channel::SCREEN_AT;
+use super::drawlist::*;
+use crate::shop::look;
+use larp_gpu::phonescreen::{self as pages, Page, Row, RowKind};
+use larp_hle::settings::{menu as key, ps5 as app, shop};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering::*};
+
+const _: () = assert!(size_of::<Screen>() < SCREEN_BYTES);
+
+// ---- The look: PandaMart's own colours (larp-gpu's phonescreen/page.rs), for a television ----
+const PANEL: [f32; 4] = [96.0, 60.0, 900.0, 960.0];
+const EDGE: f32 = 40.0;
+const TOP: f32 = 88.0;
+const BACK: u32 = 0xf40b_0c0f;
+const INK: u32 = 0xff_ffff;
+const NAME: u32 = 0xd2_d6dc;
+const PITCH: u32 = 0xd7_dae0;
+const SOFT: u32 = 0xb9_bec8;
+const DIM: u32 = 0x8a_909a;
+const GREEN: u32 = 0x3f_ae6a;
+const ON_GREEN: u32 = 0x03_160a;
+const WARN: u32 = 0xd9_a441;
+const HAIR: u32 = 0x24ff_ffff;
+const CHOSEN: u32 = 0x1eff_ffff;
+const SOLID: u32 = 0xff00_0000;
+
+/// How wide `text` is at `size`, a little more than it will be: the game's own font is not here
+/// to measure with. Texts are cut and broken by this.
+fn width(text: &str, size: u32, bold: bool) -> f32 {
+    let em: f32 = text
+        .chars()
+        .map(|c| match c {
+            'i' | 'j' | 'l' | '.' | ',' | ':' | ';' | '\'' | '|' | '!' => 0.27,
+            ' ' | 'f' | 't' | 'r' | 'I' | '(' | ')' | '-' | '/' => 0.36,
+            'm' | 'w' | 'M' | 'W' | '%' | '&' => 0.86,
+            'A'..='Z' => 0.65,
+            '0'..='9' | '$' => 0.56,
+            c if c.is_ascii() => 0.53,
+            _ => 0.62,
+        })
+        .sum();
+    em * size as f32 * if bold { 1.08 } else { 1.0 }
+}
+
+/// `text`, cut with "..." to `room`.
+fn cut(text: &str, size: u32, bold: bool, room: f32) -> String {
+    if width(text, size, bold) <= room {
+        return text.to_owned();
+    }
+    let mut s = text.to_owned();
+    while s.pop().is_some() && width(&s, size, bold) + width("...", size, bold) > room {}
+    format!("{}...", s.trim_end())
+}
+
+/// `text` in lines no wider than `room`.
+fn wrap(text: &str, size: u32, room: f32) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in text.split_whitespace() {
+        let line = lines.last_mut().expect("never empty");
+        let longer = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
+        if line.is_empty() || width(&longer, size, false) <= room {
+            *line = longer;
+        } else {
+            lines.push(word.to_owned());
+        }
+    }
+    lines
+}
+
+/// The page's words name an Xbox controller's buttons and signs the game's font may lack.
+fn words(text: &str) -> String {
+    let mut s = text.to_owned();
+    for (from, to) in [("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press X "), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "...")] {
+        s = s.replace(from, to);
+    }
+    s
+}
+
+/// A list being made. What does not fit any more is left out, never written beside it.
+struct Sheet(Box<List>);
+
+impl Sheet {
+    fn new() -> Sheet {
+        Sheet(Box::new(List { shapes: 0, texts: 0, shape: [Shape::default(); SHAPES], text: [Text::default(); TEXTS], bytes: [0; BYTES] }))
+    }
+
+    fn shape(&mut self, s: Shape) {
+        if let Some(place) = self.0.shape.get_mut(self.0.shapes as usize) {
+            *place = s;
+            self.0.shapes += 1;
+        }
+    }
+
+    fn fill(&mut self, [x, y, w, h]: [f32; 4], r: f32, fill: u32) {
+        self.shape(Shape { x, y, w, h, rx: r, ry: r, fill, ..Shape::default() });
+    }
+
+    fn ring(&mut self, [x, y, w, h]: [f32; 4], r: f32, line: u32, thick: f32) {
+        self.shape(Shape { x, y, w, h, rx: r, ry: r, fill: 0, line, thick });
+    }
+
+    fn oval(&mut self, cx: f32, cy: f32, rx: f32, ry: f32, fill: u32) {
+        self.shape(Shape { x: cx - rx, y: cy - ry, w: rx * 2.0, h: ry * 2.0, rx, ry, fill, ..Shape::default() });
+    }
+
+    fn text(&mut self, [x, y, w, h]: [f32; 4], size: u32, colour: u32, align: u32, bold: bool, text: &str) {
+        let text = cut(&words(text), size, bold, w);
+        let used = self.0.texts.checked_sub(1).map_or(0, |i| (self.0.text[i as usize].from + self.0.text[i as usize].len) as usize);
+        if text.is_empty() || self.0.texts as usize == TEXTS || used + text.len() > BYTES {
+            return;
+        }
+        self.0.bytes[used..used + text.len()].copy_from_slice(text.as_bytes());
+        self.0.text[self.0.texts as usize] = Text { x, y, w, h, size, colour, align, bold: bold.into(), from: used as u32, len: text.len() as u32 };
+        self.0.texts += 1;
+    }
+
+    /// The mod's mark, a panda's face, in a circle around (cx, cy).
+    fn panda(&mut self, cx: f32, cy: f32, r: f32) {
+        const BLACK: u32 = 0xff1c_1c1e;
+        const WHITE: u32 = 0xfff8_f8f6;
+        self.oval(cx, cy, r, r, SOLID | GREEN);
+        for side in [-1.0, 1.0] {
+            self.oval(cx + side * 0.5 * r, cy - 0.45 * r, 0.24 * r, 0.24 * r, BLACK);
+        }
+        self.oval(cx, cy + 0.1 * r, 0.66 * r, 0.57 * r, WHITE);
+        for side in [-1.0, 1.0] {
+            self.oval(cx + side * 0.25 * r, cy + 0.02 * r, 0.16 * r, 0.19 * r, BLACK);
+            self.oval(cx + side * 0.215 * r, cy - 0.02 * r, 0.05 * r, 0.05 * r, WHITE);
+        }
+        self.oval(cx, cy + 0.25 * r, 0.105 * r, 0.075 * r, BLACK);
+    }
+
+    /// A button of the controller with what it does, from `x` on; the place after it.
+    fn hint(&mut self, x: f32, y: f32, button: &str, does: &str) -> f32 {
+        let wide = if button.len() > 1 { 40.0 } else { 28.0 };
+        self.ring([x, y, wide, 28.0], if button.len() > 1 { 8.0 } else { 14.0 }, SOLID | SOFT, 2.0);
+        self.text([x - 6.0, y, wide + 12.0, 28.0], 17, INK, CENTRE, false, button);
+        let w = width(does, 20, false) + 8.0;
+        self.text([x + wide + 10.0, y, w, 28.0], 20, SOFT, LEFT, false, does);
+        x + wide + 10.0 + w + 24.0
+    }
+}
+
+const NOTE: u32 = 23;
+const NOTE_LINE: f32 = 32.0;
+
+/// A row's height, `room` wide.
+fn height(row: &Row, room: f32) -> f32 {
+    match row.kind {
+        RowKind::Note => 16.0 + NOTE_LINE * wrap(&words(row.detail.as_deref().unwrap_or(&row.label)), NOTE, room).len() as f32,
+        RowKind::Item | RowKind::Button if row.detail.is_some() => 82.0,
+        RowKind::Item => 62.0,
+        RowKind::Button => 66.0,
+        RowKind::Header => 44.0,
+        RowKind::State => 48.0,
+        RowKind::Bar => 66.0,
+    }
+}
+
+fn row(s: &mut Sheet, row: &Row, chosen: bool, [x, y, w, h]: [f32; 4]) {
+    let pad = 18.0;
+    let (left, room) = (x + pad, w - 2.0 * pad);
+    let value = row.value.as_deref().or(row.tag.as_deref()).map(words);
+    let value_w = value.as_deref().map_or(if row.more { 24.0 } else { 0.0 }, |v| (width(v, 25, false) + 8.0).min(room * 0.6));
+    let name_w = room - value_w - 16.0;
+    match row.kind {
+        RowKind::Note => {
+            for (i, line) in wrap(&words(row.detail.as_deref().unwrap_or(&row.label)), NOTE, w).iter().enumerate() {
+                s.text([x, y + 4.0 + i as f32 * NOTE_LINE, w, NOTE_LINE], NOTE, PITCH, LEFT, false, line);
+            }
+        }
+        RowKind::Header => s.text([x, y, w, h], 21, GREEN, LEFT, true, &row.label.to_uppercase()),
+        RowKind::State | RowKind::Bar => {
+            let line = if row.kind == RowKind::Bar { 40.0 } else { h };
+            s.text([x, y, w - value_w - 16.0, line], 24, SOFT, LEFT, false, &row.label);
+            if let Some(v) = &value {
+                s.text([x + w - value_w, y, value_w, line], 25, INK, RIGHT, false, v);
+            }
+            if row.kind == RowKind::Bar {
+                s.fill([x, y + 44.0, w, 8.0], 4.0, 0xff2a_2d34);
+                s.fill([x, y + 44.0, (w * row.fill.clamp(0.0, 1.0)).max(8.0), 8.0], 4.0, 0xff9a_a0aa);
+            } else {
+                s.fill([x, y + h - 1.0, w, 1.0], 0.0, HAIR);
+            }
+        }
+        RowKind::Item | RowKind::Button => {
+            let button = row.kind == RowKind::Button;
+            let area = [x, y + 3.0, w, h - 6.0];
+            let green = button && chosen && !row.disabled;
+            if green {
+                s.fill(area, 10.0, SOLID | GREEN);
+            } else if chosen {
+                s.fill(area, 10.0, CHOSEN);
+                s.ring(area, 10.0, 0xb0ff_ffff, 2.0);
+            } else if button {
+                s.ring(area, 10.0, 0x50ff_ffff, 1.5);
+            }
+            let (name, second, right) = if green { (ON_GREEN, ON_GREEN, ON_GREEN) } else { (if row.disabled { DIM } else if chosen { INK } else { NAME }, DIM, if row.tag.is_some() { DIM } else { INK }) };
+            let (top, tall) = if row.detail.is_some() { (y + 8.0, 38.0) } else { (y, h) };
+            s.text([left, top, name_w, tall], 27, name, LEFT, false, &row.label);
+            if let Some(d) = &row.detail {
+                s.text([left, y + 44.0, name_w, 28.0], 20, second, LEFT, false, d);
+            }
+            match &value {
+                Some(v) => s.text([left + room - value_w, y, value_w, h], 25, right, RIGHT, false, v),
+                None if row.more => s.text([left + room - 24.0, y, 24.0, h], 28, DIM, RIGHT, false, ">"),
+                None => {}
+            }
+        }
+    }
+}
+
+/// The page as a list for the screen.
+pub fn sheet(page: &Page) -> Box<List> {
+    let mut s = Sheet::new();
+    let [px, py, pw, ph] = PANEL;
+    let (x, w) = (px + EDGE, pw - 2.0 * EDGE);
+    s.fill(PANEL, 18.0, BACK);
+    s.fill([px + 18.0, py, pw - 36.0, 4.0], 0.0, SOLID | GREEN);
+    // Where we are, and the money when the mod knows it.
+    let money_w = page.money.as_deref().map_or(0.0, |m| width(m, 26, false) + 8.0);
+    if let Some(m) = &page.money {
+        s.text([x + w - money_w, TOP, money_w, 34.0], 26, INK, RIGHT, false, m);
+    }
+    if let Some(k) = &page.kicker {
+        s.text([x, TOP, w - money_w - 20.0, 30.0], 20, GREEN, LEFT, false, k);
+    }
+    let mark = if page.title_mark { 62.0 } else { 0.0 };
+    if page.title_mark {
+        s.panda(x + 24.0, TOP + 60.0, 24.0);
+    }
+    s.text([x + mark, TOP + 32.0, w - mark, 56.0], 42, INK, LEFT, true, &page.title);
+    let mut y = TOP + 100.0;
+    if !page.tabs.is_empty() {
+        let gap = 20.0;
+        let wide: Vec<f32> = page.tabs.iter().map(|t| width(t, 21, false)).collect();
+        // L1 and R1 at the ends, the tabs between them; so many that the chosen one shows.
+        let room = w - 2.0 * 58.0;
+        let mut from = 0;
+        while from < page.tab && wide[from..=page.tab.min(wide.len() - 1)].iter().map(|t| t + gap).sum::<f32>() > room {
+            from += 1;
+        }
+        for (at, name) in [(x, "L1"), (x + w - 40.0, "R1")] {
+            s.ring([at, y + 4.0, 40.0, 28.0], 8.0, SOLID | DIM, 2.0);
+            s.text([at - 6.0, y + 4.0, 52.0, 28.0], 17, SOFT, CENTRE, false, name);
+        }
+        let mut at = x + 58.0;
+        for (i, name) in page.tabs.iter().enumerate().skip(from) {
+            if at + wide[i] > x + 58.0 + room {
+                break;
+            }
+            s.text([at, y, wide[i] + 6.0, 36.0], 21, if i == page.tab { INK } else { DIM }, LEFT, false, name);
+            if i == page.tab {
+                s.fill([at, y + 38.0, wide[i], 3.0], 0.0, SOLID | GREEN);
+            }
+            at += wide[i] + gap;
+        }
+        y += 50.0;
+    }
+    s.fill([x, y, w, 1.0], 0.0, HAIR);
+    y += 12.0;
+    // The foot, and the shop's answer above it.
+    let foot = py + ph - 62.0;
+    let mut end = foot - 14.0;
+    s.fill([x, foot - 8.0, w, 1.0], 0.0, HAIR);
+    let mut at = s.hint(x, foot + 10.0, "X", if page.chosen.is_some() { "Select" } else { "-" });
+    at = s.hint(at, foot + 10.0, "O", if page.title_mark { "Close" } else { "Back" });
+    if let Some(f) = page.footer.as_deref().filter(|_| at < x + w - 120.0) {
+        s.text([at, foot + 10.0, x + w - at, 28.0], 18, DIM, RIGHT, false, f);
+    }
+    if let Some(n) = &page.notice {
+        let lines = wrap(&words(n), 22, w - 48.0);
+        let lines = &lines[..lines.len().min(4)];
+        let h = 24.0 + 30.0 * lines.len() as f32;
+        end -= h + 8.0;
+        s.fill([x, end + 8.0, w, h], 10.0, 0xff15_171c);
+        s.ring([x, end + 8.0, w, h], 10.0, SOLID | if page.notice_refused { WARN } else { 0x6a_6f78 }, 2.0);
+        for (i, line) in lines.iter().enumerate() {
+            s.text([x + 24.0, end + 20.0 + 30.0 * i as f32, w - 48.0, 30.0], 22, INK, LEFT, false, line);
+        }
+    }
+    // The rows from the first one that lets the chosen one be seen, with one more after it.
+    let gap = 4.0;
+    let tall: Vec<f32> = page.rows.iter().map(|r| height(r, w) + gap).collect();
+    let all: f32 = tall.iter().sum();
+    let chosen = page.chosen.unwrap_or(0).min(page.rows.len().saturating_sub(1));
+    let below = (chosen + 1).min(page.rows.len().saturating_sub(1));
+    let mut first = 0;
+    while first < chosen && tall[first..=below].iter().sum::<f32>() > end - y {
+        first += 1;
+    }
+    let bar = all > end - y;
+    let rows_w = if bar { w - 22.0 } else { w };
+    let (begin, mut seen) = (y, 0.0);
+    for (i, r) in page.rows.iter().enumerate().skip(first) {
+        if y + tall[i] - gap > end {
+            break;
+        }
+        row(&mut s, r, page.chosen == Some(i), [x, y, rows_w, tall[i] - gap]);
+        y += tall[i];
+        seen += tall[i];
+    }
+    if bar && all > 0.0 {
+        let track = end - begin;
+        let above: f32 = tall[..first].iter().sum();
+        s.fill([x + w - 6.0, begin, 6.0, track], 3.0, HAIR);
+        s.fill([x + w - 6.0, begin + track * above / all, 6.0, (track * seen / all).max(24.0)], 3.0, SOLID | DIM);
+    }
+    s.0
+}
+
+// ---- Onto the shared memory ----
+
+fn screen() -> Option<*mut Screen> {
+    let c = super::outside::base()?;
+    // SAFETY: the mapping has SHARED_BYTES.
+    Some(unsafe { c.add(SCREEN_AT) }.cast())
+}
+
+/// Gives the helper another list, or none.
+fn publish(list: Option<&List>) {
+    let Some(s) = screen() else { return };
+    // SAFETY: the list is ours to write while `seq` is odd; the helper looks at `seq` before and after it copies.
+    unsafe {
+        let Some(list) = list else {
+            (*s).on.store(0, Release);
+            return;
+        };
+        let n = (*s).seq.load(Relaxed);
+        (*s).seq.store(n | 1, Relaxed);
+        std::sync::atomic::fence(Release);
+        std::ptr::copy_nonoverlapping(list, &raw mut (*s).list, 1);
+        (*s).seq.store((n | 1).wrapping_add(1).max(2), Release);
+        (*s).on.store(1, Release);
+    }
+}
+
+// Offsets in the PS5's 01.002.001 (KEYS' notes, seen again in the memory copies of 2026-12-25).
+/// The game's list of screen movies: +0x1c how many, +0x20 the array.
+const MOVIES: usize = 0xe76_f4d0;
+/// The file that the game's own on-screen display comes from, as its name says it.
+const HUD_FILE: &[u8] = b",824569,";
+
+/// The object by which the game takes its on-screen display's movie; of several the one with the most in it.
+///
+/// # Safety
+/// On the work thread within a tick.
+unsafe fn find_hud(image: usize) -> u64 {
+    // SAFETY: `look` copies through the kernel and gives zeroes for what is not there.
+    unsafe {
+        let p = |at: usize| if at & 7 == 0 && (0x40_0000..1 << 47).contains(&at) { look::<usize>(at) } else { 0 };
+        let list = p(image + MOVIES);
+        if list == 0 {
+            return 0;
+        }
+        let (n, entries) = (look::<u32>(list + 0x1c) as usize, p(list + 0x20));
+        let (mut best, mut most) = (0, 9);
+        for i in 0..if entries == 0 { 0 } else { n.min(64) } {
+            let hud = match p(entries + 8 * i) { 0 => 0, e => p(e + 0x1348) };
+            let holder = if hud == 0 { 0 } else { p(hud + 0xc0) };
+            let name = match if holder == 0 { 0 } else { p(holder + 0x48) } { 0 => 0, info => look::<usize>(info + 0x68) };
+            if name < 0x40_0000 {
+                continue;
+            }
+            // In two steps: what lies behind the end of its page may not be there.
+            let (at, mut name) = (name, [0u8; 96]);
+            let (first, rest) = name.split_at_mut((4096 - at % 4096).min(96));
+            if !super::outside::read(at, first) || !first.contains(&0) && !super::outside::read(at + first.len(), rest) {
+                continue;
+            }
+            if !name.split(|&b| b == 0).next().is_some_and(|n| n.windows(HUD_FILE.len()).any(|w| w == HUD_FILE)) {
+                continue;
+            }
+            let full = [0x58, 0xd8, 0].into_iter().fold(holder, |at, step| if at == 0 { 0 } else { p(at + step) });
+            let children = if full == 0 { 0 } else { look::<u32>(full + 0xe0) };
+            if children > most {
+                (best, most) = (hud as u64, children);
+            }
+        }
+        best
+    }
+}
+
+// ---- What a test presses ----
+
+/// Whether this press may go to the pages. Nothing that buys, books or changes a setting: the parts
+/// behind those are not proven on the PS5, and a test must not reach them by mistake. `group`: the home page's
+/// cursor is on one; its other rows switch the prices off and open the PC's text list.
+fn allowed(act: u32, level: &str, group: bool) -> bool {
+    act & key::CONFIRM == 0 || level == "List" || level == "Home" && group
+}
+
+fn named(name: &str) -> Option<u32> {
+    Some(match name {
+        "up" => key::UP,
+        "down" => key::DOWN,
+        "left" => key::LEFT,
+        "right" => key::RIGHT,
+        "ok" => key::CONFIRM,
+        "back" => key::BACK,
+        "l1" => key::PREV_PAGE,
+        "r1" => key::NEXT_PAGE,
+        "open" => OPEN,
+        "close" => CLOSE,
+        _ => return None,
+    })
+}
+const OPEN: u32 = 1 << 30;
+const CLOSE: u32 = 1 << 31;
+
+/// `<key>@<seconds>|...` in the order of time, the next one last.
+fn keys(text: &str) -> Vec<(u64, u32)> {
+    let mut v: Vec<(u64, u32)> = text
+        .split('|')
+        .filter(|p| !p.trim().is_empty())
+        .filter_map(|p| {
+            let r = p.trim().split_once('@').and_then(|(k, s)| Some(((s.trim().parse::<f32>().ok().filter(|s| (0.0..=180.0).contains(s))? * 1000.0) as u64, named(k.trim())?)));
+            if r.is_none() {
+                tracing::warn!("menu: not understood: {p}");
+            }
+            r
+        })
+        .collect();
+    v.sort_by_key(|k| std::cmp::Reverse(k.0));
+    v
+}
+
+struct State {
+    began: Option<u64>,
+    keys: Vec<(u64, u32)>,
+    number: u64,
+    next_find: u64,
+    told: (u32, u32),
+}
+static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, told: (0, 0) });
+/// How many lists were given to the helper.
+pub static LISTS: AtomicU64 = AtomicU64::new(0);
+
+/// On every tick of the part `menu`.
+pub(crate) fn tick(image: usize) {
+    let Some(s) = screen() else { return };
+    // SAFETY: atomics in the mapped memory, here and below.
+    unsafe { (*s).beat.fetch_add(1, Release) };
+    if image == 0 || !crate::shop::save_known() {
+        return;
+    }
+    let now = crate::shop::now_ms();
+    let Ok(mut st) = STATE.try_lock() else { return };
+    let began = match st.began {
+        Some(b) => b,
+        None => {
+            pages::only_pages();
+            st.keys = keys(&larp_core::given::var("LARP_TEST_KEYS").unwrap_or_default());
+            tracing::info!("menu: {} keys", st.keys.len());
+            *st.began.insert(now)
+        }
+    };
+    if now >= st.next_find {
+        st.next_find = now + 1_000;
+        // SAFETY: on the work thread within a tick.
+        let hud = unsafe { find_hud(image) };
+        // SAFETY: as above.
+        let was = unsafe { (*s).hud.swap(hud, AcqRel) };
+        if was != hud {
+            tracing::info!("menu: the game's on-screen display is at {hud:#x} (was {was:#x})");
+        }
+    }
+    let mut act = 0;
+    if st.keys.last().is_some_and(|k| now - began >= k.0) {
+        act = st.keys.pop().map_or(0, |k| k.1);
+    }
+    match act {
+        OPEN => app::open(),
+        CLOSE => app::close(),
+        _ if app::is_open() => {
+            let (_, level, at) = shop::phone_app();
+            if !allowed(act, &level, app::on_a_group()) {
+                tracing::info!("menu: a press on \"{at}\" ({level}) is left out: not on the PS5 yet");
+                act = 0;
+            }
+            app::input(act);
+            if act != 0 {
+                // Let go again at once: a key held would repeat.
+                app::input(0);
+            }
+        }
+        _ => {}
+    }
+    if pages::number() != st.number {
+        let (number, page) = pages::page();
+        st.number = number;
+        let list = page.filter(|p| !p.home_icon).map(|p| sheet(&p));
+        #[cfg(feature = "fakegame")]
+        if let Some(l) = &list {
+            dump(l);
+        }
+        publish(list.as_deref());
+        LISTS.fetch_add(1, Relaxed);
+    }
+    // SAFETY: as above.
+    let told = unsafe { ((*s).drawn.load(Relaxed), (*s).failed.load(Relaxed)) };
+    if told != st.told {
+        tracing::info!("menu: drawn {} times, failed at step {}", told.0, told.1);
+        st.told = told;
+    }
+}
+
+/// The list as text, for tools/drawlist.py.
+#[cfg(any(test, feature = "fakegame"))]
+pub fn written(l: &List) -> String {
+    use std::fmt::Write;
+    let mut o = String::new();
+    for s in &l.shape[..l.shapes as usize] {
+        let _ = writeln!(o, "S {} {} {} {} {} {} {:08x} {:08x} {}", s.x, s.y, s.w, s.h, s.rx, s.ry, s.fill, s.line, s.thick);
+    }
+    for t in &l.text[..l.texts as usize] {
+        let text = std::str::from_utf8(&l.bytes[t.from as usize..(t.from + t.len) as usize]).unwrap_or("?");
+        let _ = writeln!(o, "T {} {} {} {} {} {:06x} {} {} {text}", t.x, t.y, t.w, t.h, t.size, t.colour, t.align, t.bold);
+    }
+    o
+}
+
+/// `PS5_LISTS=<folder>`: each list into a file there.
+#[cfg(feature = "fakegame")]
+fn dump(l: &List) {
+    if let Some(dir) = std::env::var_os("PS5_LISTS") {
+        let n = LISTS.load(Relaxed);
+        let _ = std::fs::write(std::path::Path::new(&dir).join(format!("list-{n:03}.txt")), written(l));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn long_page(chosen: usize) -> Page {
+        let rows = (0..300).map(|i| Row { detail: (i % 3 == 0).then(|| "In stock & <new>".into()), value: Some(format!("${i},000")), ..Row::item(None, format!("Item number {i} with a very long name that cannot fit on one line of the page at all")) }).collect();
+        Page { title: "Cars".into(), rows, chosen: Some(chosen), kicker: Some("300 listings".into()), footer: Some("1 of 300".into()), tabs: (0..8).map(|i| format!("Businesses {i}")).collect(), tab: chosen % 8, notice: Some("Sold. ".repeat(60)), ..Page::default() }
+    }
+
+    fn whole(l: &List) {
+        let [px, py, pw, ph] = PANEL;
+        assert!((l.shapes as usize) < SHAPES && (l.texts as usize) < TEXTS, "{} shapes, {} texts", l.shapes, l.texts);
+        for s in &l.shape[..l.shapes as usize] {
+            assert!(s.w > 0.0 && s.h > 0.0 && s.x >= px && s.y >= py && s.x + s.w <= px + pw + 0.1 && s.y + s.h <= py + ph + 0.1, "{s:?}");
+        }
+        for t in &l.text[..l.texts as usize] {
+            let text = std::str::from_utf8(&l.bytes[t.from as usize..(t.from + t.len) as usize]).unwrap();
+            assert!(t.x >= px && t.y >= py && t.x + t.w <= px + pw + 0.1 && t.y + t.h <= py + ph + 0.1, "{t:?} {text}");
+            assert!(width(text, t.size, t.bold != 0) <= t.w + 0.1, "{text}");
+        }
+    }
+
+    #[test]
+    fn every_place_in_a_long_list_fits_and_shows_the_chosen_row() {
+        for chosen in (0..300).step_by(7).chain([298, 299]) {
+            let l = sheet(&long_page(chosen));
+            whole(&l);
+            let shown = written(&l);
+            assert!(shown.contains(&format!("Item number {chosen} ")), "{chosen}:\n{shown}");
+        }
+    }
+
+    #[test]
+    fn an_empty_page_and_odd_rows_fit_too() {
+        whole(&sheet(&Page::default()));
+        let rows = [RowKind::Note, RowKind::Header, RowKind::State, RowKind::Bar, RowKind::Button]
+            .map(|k| Row { value: Some("V".repeat(90)), detail: Some("Hold Y at its door. ".repeat(20)), fill: 7.0, ..Row::of(k, None, "L".repeat(90)) });
+        let l = sheet(&Page { rows: rows.into(), title: "T".repeat(200), money: Some("$1,234,567".into()), ..Page::default() });
+        whole(&l);
+        assert!(written(&l).contains("Hold Triangle") && !written(&l).contains("Hold Y"));
+    }
+
+    #[test]
+    fn a_test_cannot_buy() {
+        assert_eq!(keys("ok@3|open@1.5|what@2|down@"), [(3000, key::CONFIRM), (1500, OPEN)]);
+        assert!(allowed(key::CONFIRM, "Home", true) && allowed(key::CONFIRM, "List", false) && allowed(key::DOWN, "Item", false));
+        for (level, group) in [("Item", true), ("Item", false), ("Home", false), ("", true)] {
+            assert!(!allowed(key::CONFIRM, level, group), "{level} {group}");
+        }
+    }
+}

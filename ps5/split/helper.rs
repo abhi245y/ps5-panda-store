@@ -32,7 +32,7 @@ unsafe extern "C" {
     fn close(fd: c_int) -> c_int;
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     let mut t = Time { s: 0, ns: 0 };
     // SAFETY: an output of ours. CLOCK_MONOTONIC.
     unsafe { clock_gettime(if cfg!(target_os = "linux") { 1 } else { 4 }, &mut t) };
@@ -147,6 +147,30 @@ unsafe fn put_back(at: u64, v: *const u64) {
     }
 }
 
+/// LATER: the handler (0 for none), the first four arguments, and the time.
+static LATER_CALL: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+
+/// Does what LATER put off, when its time has come or the payload stops. It needs no payload any more: so what
+/// a part must undo (a player held still) is undone even if that program is killed.
+///
+/// # Safety
+/// As [`tick`], with BUSY held.
+unsafe fn overdue(c: *mut Channel) {
+    let [at, a, b, d, e, due] = LATER_CALL.each_ref().map(|v| v.load(Relaxed));
+    // SAFETY: by contract: atomics, then a native of the game on its script thread.
+    unsafe {
+        if at == 0 || ((*c).stop.load(Acquire) == 0 && (*c).dead.load(Acquire) == 0 && now() < due) {
+            return;
+        }
+        LATER_CALL[0].store(0, Relaxed);
+        let (mut args, mut results) = ([a, b, d, e], [0u64; 4]);
+        let mut context = Context { args: args.as_mut_ptr(), results: results.as_mut_ptr(), argc: 4, reserved: 0 };
+        let handler: extern "C" fn(*mut Context) = core::mem::transmute(at as usize);
+        handler(&mut context);
+        (*c).later.store(0, Release);
+    }
+}
+
 type Function = extern "C" fn(u64, u64, u64, u64, u64, u64, u64) -> u64;
 /// The payload sends functions of the game that take up to seven whole numbers;
 /// one that takes fewer does not look at the rest.
@@ -212,6 +236,15 @@ unsafe fn serve(c: *mut Channel) {
                 }
             }
             BACK => ok = settle(at),
+            LATER => {
+                // Not once it is to stop: there may be no more call in which to do it.
+                ok = LATER_CALL[0].load(Relaxed) == 0 && (*c).stop.load(Acquire) == 0;
+                if ok {
+                    let due = now() + size as u64 * 1_000_000;
+                    LATER_CALL.iter().zip([at, a[0], a[1], a[2], a[3], due]).for_each(|(cell, v)| cell.store(v, Relaxed));
+                    (*c).later.store(1, Release);
+                }
+            }
             STAY => ok = owe([0; 3]),
             LEAVE => ok = settle(0),
             CHANGE => ok = size <= DATA && size % 24 == 0 && change(data as *const [u64; 3], size / 24),
@@ -278,10 +311,14 @@ pub unsafe fn tick(c: *mut Channel) {
     let (turn, stop, dead, late) = unsafe { (&(*c).turn, &(*c).stop, &(*c).dead, &(*c).late) };
     // SAFETY: as above.
     unsafe { (*c).hits.fetch_add(1, Relaxed) };
-    if dead.load(Relaxed) != 0 || turn.load(Relaxed) == STOPPED || BUSY.swap(true, AcqRel) {
+    let over = || dead.load(Acquire) != 0 || turn.load(Acquire) == STOPPED;
+    if over() && LATER_CALL[0].load(Relaxed) == 0 || BUSY.swap(true, AcqRel) {
         return;
     }
-    if dead.load(Acquire) != 0 {
+    // Also in the middle of a tick: a payload that was killed there leaves the turn as it is.
+    // SAFETY: by contract; BUSY is ours.
+    unsafe { overdue(c) };
+    if over() {
         // another script's call gave up between the two looks
         BUSY.store(false, Release);
         return;

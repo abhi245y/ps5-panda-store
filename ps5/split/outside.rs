@@ -148,6 +148,22 @@ pub fn in_one_go<R>(f: impl FnOnce() -> R) -> R {
     r
 }
 
+/// The native at `at` is called with these (at most four) `args` in `ms` milliseconds, by the helper alone: also when
+/// this program is gone by then, and sooner when it stops. False when one is still waiting.
+pub fn later(at: usize, args: &[u64], ms: u32) -> bool {
+    let Some(c) = channel().filter(|_| in_game(at) && args.len() <= 4) else { return false };
+    // SAFETY: our turn.
+    unsafe { (*c).size = ms };
+    ask(c, LATER, at, args).0
+}
+
+/// Whether the helper still has such a call to make.
+fn owes() -> bool {
+    let c = CHANNEL.load(Acquire);
+    // SAFETY: an atomic in the mapped channel.
+    !c.is_null() && unsafe { (*c).later.load(Acquire) } != 0
+}
+
 /// Whether this tick is still in the script it began in. Sure only within [`in_one_go`].
 pub fn same_script() -> bool {
     // SAFETY: an atomic in the mapped channel.
@@ -183,6 +199,12 @@ pub fn change(changes: &[(usize, i64, i64)]) -> bool {
         (*c).size = changes.len() as u32 * 24;
         ask(c, CHANGE, 0, &[]).0
     }
+}
+
+/// Where the shared memory lies, once it is there.
+pub fn base() -> Option<*mut u8> {
+    let c = CHANNEL.load(Acquire);
+    (!c.is_null()).then_some(c.cast())
 }
 
 /// Memory of `n` cells the game may keep using, for as long as the payload runs.
@@ -296,13 +318,13 @@ fn stopped(c: *mut Channel) -> bool {
     turn.compare_exchange(IDLE, STOPPED, AcqRel, Acquire).unwrap_or_else(|now| if now == STOPPED { IDLE } else { now }) == IDLE
 }
 
-/// Ends the ticks, from any thread. True once the last one is over.
+/// Ends the ticks, from any thread. True once the last one is over and the helper has done what was put off.
 pub fn stop() -> bool {
     let c = CHANNEL.load(Acquire);
     // SAFETY: atomics in the mapped channel.
     c.is_null() || unsafe {
         (*c).stop.store(1, Release);
-        stopped(c)
+        stopped(c) && !owes()
     }
 }
 
