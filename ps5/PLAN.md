@@ -224,10 +224,11 @@ The save part found 3 stacks, $6,531; the game's map screen shows $5,077 in the 
 - The PC mod's rule (`by_bank_figure` in `shopmoney.rs`) takes the accounts that add up to the game's own two bank figures. Those are 5,077 and 0
   (measured in the game on 2026-12-25), and only the $5,077 account fits. The savings and the $4 are left out: spendable is $5,077, as on the
   screen. Worked out by hand; the rule itself has not run on the PS5.
-- Next proof: a run that only logs `money: the player's money found ...` and must say 1 stack, $5,077, before any buying part is on.
+- Proved in the game 2026-12-25 06:19 (part `tellmoney`, reads only): "1 of 3 cash stacks are the player's, $5,077 of $6,531; confirmed true;
+  wallet none; accounts [33894998]", found by the bank figure. This is one save, with Lucia as the player and an empty wallet: Jason is not checked.
 
 ## Next visible step
-1. **Text at a business**: built, waits for its run in the game (part `shophelp`, `apps/larp/src/shophelp.rs`). The game's own help box says
+1. **Text at a business**: works in the game since 2026-12-25 (part `shophelp`, `apps/larp/src/shophelp.rs`). The game's own help box says
    "... is for sale for ..." within 5 m of a business, on foot; no button and no buying. See "The help box" below.
 2. **The shop page**: on the PC the mod paints it into a picture over the game. On the PS5 it needs a place to show that picture. KEYS draws
    with the game's own HUD (boxes, text, pictures) and does that inside the game; Dcord's overlay lives in the system's screen program, on
@@ -250,7 +251,19 @@ take a text away and ask for its state are from the native list of rage.tools (M
 
 - The text has a life of 8 seconds and is posted again while the player stays. So it goes by itself, however the mod ends: nothing of the mod
   is needed for that. When the player goes more than 7 m away, it is taken away at once.
-- All steps ran without a fault on a copy of the game's memory on the laptop: the text got id 3, and taking it away queued a removal of channel 4,
-  id 3. How it looks, how long it stays and whether the removal works on the screen: only the game can show.
-- Part `tellmoney` logs once `money: only looked: ...`: which cash stacks the mod counts as the player's. It reads only. Until that line says
-  1 stack, $5,077, nothing that spends money may run.
+- **Run in GTA VI, 2026-12-25 06:19 to 06:22, passed** (85f6499, parts `modsave,shophelp,tellmoney`, 180 s). The box on the left said "The Peewees -
+  Belville partnership is for sale for $150,000.". Just past 7 m the text was taken away by its id, and it came back at 4.8 m. The last text
+  outlived the mod and was gone in the picture 9 seconds later. 51,316 hook calls, slowest tick 6,894 us, the game's free memory unchanged at
+  2,048 KB, all nine save slots unchanged.
+- To fix with the next change: the next text comes 9 seconds after the last one, which is over after 8. So it blinks for 1 to 2 seconds. State 6
+  has proved right each time, so the wait can be shorter.
+- To Codex with the next change: the two last small fixes in 85f6499 (no more texts after a failed attach; the money line tries again
+  while it sees no cash), which nobody looked at.
+- Part `tellmoney` logs once `money: only looked: ...`: which cash stacks the mod counts as the player's. It reads only.
+
+### Licences: a question for the user
+- PandaMart is GPL-3.0-or-later. FruitBasket is GPL-3.0; its README does not say "or later".
+- Taken from FruitBasket: how a text item is laid out, the order of the steps and the addresses, as described in its notes. No code was copied;
+  `shophelp.rs` was written for this port. PandaMart already is under the GPL, so sharing the port means sharing its source either way.
+- Open: if parts of FruitBasket itself are ever used, the whole may only be passed on under version 3, not "or later". Does the user want
+  that, or should the port stay free of FruitBasket's code? Only matters before the repository becomes public or a build is given to others.
