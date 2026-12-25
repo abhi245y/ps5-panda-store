@@ -77,6 +77,9 @@ pub struct Screen {
     /// Written by the payload: hide everything, for good. And by the helper once that is so: only then may the hook go.
     pub leave: AtomicU32,
     pub left: AtomicU32,
+    /// Written by the helper: how often the movie was not this thread's alone, so nothing was done.
+    pub others: AtomicU32,
+    _pad: u32,
     pub list: List,
 }
 

@@ -5,6 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 far=ps5-panda-store-build
+exec 9< "$0"; flock -n 9 || { echo "another tests.sh is running; they share a folder"; exit 1; }
 git ls-files -z -co --exclude-standard | while IFS= read -r -d '' f; do if [ -e "$f" ]; then printf '%s\0' "$f"; fi; done |
     tar cz --null -T - | ssh -o BatchMode=yes -o ServerAliveInterval=20 remote-server "rm -rf ~/$far/src-tests && mkdir -p ~/$far/src-tests ~/$far/target-tests && tar xzf - -C ~/$far/src-tests"
 ssh -n -o BatchMode=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=6 remote-server "cd ~/$far && { sudo -n docker image inspect $far-tests > /dev/null 2>&1 || sudo -n docker build -t $far-tests - < src-tests/ps5/docker/Dockerfile.tests > image-tests.log 2>&1; } && \

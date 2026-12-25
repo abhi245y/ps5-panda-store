@@ -133,6 +133,7 @@ fn real() -> bool {
 pub fn begin() -> [std::thread::JoinHandle<()>; 2] {
     let own = [(&paint::ROOT, root as *const () as u64), (&paint::CREATE, create as *const () as u64), (&paint::GET, get as *const () as u64), (&paint::SET, set as *const () as u64), (&paint::CALL, call as *const () as u64)];
     if !real() {
+        paint::STANDIN.store(1, Relaxed);
         own.iter().for_each(|(place, f)| place.store(*f, Relaxed));
     }
     if super::copygame::folder().is_none() {
@@ -145,7 +146,17 @@ pub fn begin() -> [std::thread::JoinHandle<()>; 2] {
                 // SAFETY: mapped by the test. The game takes whatever the payload found.
                 let take = || unsafe {
                     let s = s as *mut Screen;
-                    paint::paint(s, (*s).hud.load(Relaxed), false);
+                    let hud = (*s).hud.load(Relaxed);
+                    if !real() {
+                        return paint::paint(s, hud, false, true);
+                    }
+                    // As the hook does it: the game's own function takes it, and gives it back after.
+                    if hud != 0 {
+                        let of = |rva: usize| std::mem::transmute::<usize, extern "C" fn(u64) -> u64>(super::copygame::BASE + rva);
+                        of(0x175_3b30)(hud);
+                        paint::paint(s, hud, false, paint::mine(hud));
+                        of(0x175_3790)(hud);
+                    }
                 };
                 if !real() {
                     take();
@@ -163,7 +174,7 @@ fn hidden_on_every_way_out(s: &Screen) {
     let hud = s.hud.load(Relaxed);
     let on = || IT.lock().unwrap().things.values().filter(|t| t.1 && t.2).count();
     // SAFETY: mapped by the test; the last list is still in it.
-    let take = || unsafe { paint::paint((&raw const *s).cast_mut(), hud, false) };
+    let take = || unsafe { paint::paint((&raw const *s).cast_mut(), hud, false, true) };
     let show = || {
         s.hud.store(hud, Relaxed);
         s.on.store(1, Relaxed);
@@ -171,6 +182,12 @@ fn hidden_on_every_way_out(s: &Screen) {
         s.seq.fetch_add(2, Relaxed);
         take();
     };
+    // While another thread has the movie nothing is touched, neither to draw nor to hide.
+    s.hud.store(hud, Relaxed);
+    let (calls, others) = (IT.lock().unwrap().calls, s.others.load(Relaxed));
+    // SAFETY: as above.
+    unsafe { paint::paint((&raw const *s).cast_mut(), hud, false, false) };
+    assert!(IT.lock().unwrap().calls == calls && s.others.load(Relaxed) == others + 1, "touched while another has it");
     show();
     assert!(on() > 0 && s.painted.load(Relaxed) == hud, "nothing was drawn");
     s.hud.store(0, Relaxed);
@@ -183,6 +200,26 @@ fn hidden_on_every_way_out(s: &Screen) {
     assert!(on() == 0 && s.left.load(Relaxed) == 1, "it left and the menu stayed");
     show();
     assert_eq!(on(), 0, "drawn after it left");
+    // Another movie, in whose tree the new shape is missing: given up at once, and for good.
+    // SAFETY: such an object is that long; see `list`.
+    let twin = Box::leak(Box::new(unsafe { *(hud as *const [u64; 0x300]) })) as *const _ as u64;
+    let before = IT.lock().unwrap().things.len();
+    s.left.store(0, Relaxed);
+    s.leave.store(0, Relaxed);
+    for tree in [2, 1] {
+        paint::STANDIN.store(tree, Relaxed);
+        s.hud.store(twin, Relaxed);
+        s.on.store(1, Relaxed);
+        s.beat.fetch_add(1, Relaxed);
+        s.seq.fetch_add(2, Relaxed);
+        // SAFETY: as above.
+        unsafe { paint::paint((&raw const *s).cast_mut(), twin, false, true) };
+        let mut it = IT.lock().unwrap();
+        let new = it.things.len() - before;
+        assert!(s.failed.load(Relaxed) == 12 && s.painted.load(Relaxed) == 0 && s.shown.load(Relaxed) == 0 && new <= 2, "went on without a place in the tree: {new}");
+        it.things.values_mut().for_each(|t| t.2 = false); // that one empty shape
+    }
+    s.failed.store(0, Relaxed);
 }
 
 /// After the payload's last tick: what was drawn, and that nothing of it stays.
@@ -193,7 +230,7 @@ pub fn end(threads: [std::thread::JoinHandle<()>; 2], menu: bool) {
     OVER.store(true, Relaxed);
     threads.into_iter().for_each(|t| t.join().unwrap());
     if real() {
-        println!("the game's own movie: drawn {} times, failed at step {}, still painted {:#x}", s.drawn.load(Relaxed), s.failed.load(Relaxed), s.painted.load(Relaxed));
+        println!("the game's own movie: drawn {} times, failed at step {}, not alone {} times, still painted {:#x}", s.drawn.load(Relaxed), s.failed.load(Relaxed), s.others.load(Relaxed), s.painted.load(Relaxed));
         assert_eq!((s.failed.load(Relaxed), menu), (0, s.drawn.load(Relaxed) > 0));
         return;
     }

@@ -135,7 +135,7 @@ pub extern "C" fn screen_hook(object: u64) -> u64 {
     if CONTROL.state.load(Acquire) == READY {
         let stop = CONTROL.stop.load(Acquire) != 0;
         // SAFETY: mapped by `join` for good; the game has just taken the movie of `object`.
-        unsafe { paint::paint((CONTROL.shared.load(Relaxed) as usize + channel::SCREEN_AT) as *mut drawlist::Screen, object, stop) };
+        unsafe { paint::paint((CONTROL.shared.load(Relaxed) as usize + channel::SCREEN_AT) as *mut drawlist::Screen, object, stop, paint::mine(object)) };
     }
     CONTROL.inside.fetch_sub(1, AcqRel);
     result
