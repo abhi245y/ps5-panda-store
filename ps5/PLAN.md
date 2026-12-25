@@ -227,9 +227,30 @@ The save part found 3 stacks, $6,531; the game's map screen shows $5,077 in the 
 - Next proof: a run that only logs `money: the player's money found ...` and must say 1 stack, $5,077, before any buying part is on.
 
 ## Next visible step
-1. **Text at a business** (recommended): the game's own help box, top left, with PandaMart's line, for example "The Vault is for sale for ...".
-   Own text in that box was seen on the PS5 in the KEYS project on 2026-12-20. It is made only from the game's own functions, nothing of ours is
-   called back, so it fits the split. First only the text, no button and no buying.
+1. **Text at a business**: built, waits for its run in the game (part `shophelp`, `apps/larp/src/shophelp.rs`). The game's own help box says
+   "... is for sale for ..." within 5 m of a business, on foot; no button and no buying. See "The help box" below.
 2. **The shop page**: on the PC the mod paints it into a picture over the game. On the PS5 it needs a place to show that picture. KEYS draws
    with the game's own HUD (boxes, text, pictures) and does that inside the game; Dcord's overlay lives in the system's screen program, on
    firmware 13.00 only, and knows nothing of the game's phone. Best way to look at: a runtime texture shown by the game's HUD.
+
+## The help box
+Sources: the item's layout and the steps are from FruitBasket, `docs/internals.md`, "Game toasts" (GPL-3.0), which tried them on a console on
+2026-12-13; KEYS posts the same way and gave the life of a text at +0x44 (its GAME-UI.md and `image/game.c`). The names of the two natives that
+take a text away and ask for its state are from the native list of rage.tools (MIT). The addresses were checked in our own copy of the program.
+
+| Step | PS5 01.002.001 (offset) |
+|---|---|
+| the feed, a pointer to a fixed object | 0xC31F9C0 to 0xAF8E960 |
+| new item of 0x58 bytes; base constructor (item, channel 4, pointer to one number, 0) | 0x6B700; 0x21CB260 |
+| its two vtables at +0 and +0x10; its delete, which frees the text and the item | 0xA0E5E90, 0xA0E5D70; 0x21C65A0 |
+| life in seconds at +0x44 (-1 stays for good); text at +0x50, from the same allocator | |
+| post (feed, 4, item): the text's id, or 0; the item is the feed's in both cases | 0x21CC510 |
+| `_CLEAR_MESSAGE_REQUEST` (4, id) takes away that text only | 0x6D52730 |
+| `_GET_MESSAGE_REQUEST_STATUS` (4, id): 0 not yet, 4 shows, 6 over | 0x6D52820 |
+
+- The text has a life of 8 seconds and is posted again while the player stays. So it goes by itself, however the mod ends: nothing of the mod
+  is needed for that. When the player goes more than 7 m away, it is taken away at once.
+- All steps ran without a fault on a copy of the game's memory on the laptop: the text got id 3, and taking it away queued a removal of channel 4,
+  id 3. How it looks, how long it stays and whether the removal works on the screen: only the game can show.
+- Part `tellmoney` logs once `money: only looked: ...`: which cash stacks the mod counts as the player's. It reads only. Until that line says
+  1 stack, $5,077, nothing that spends money may run.

@@ -667,14 +667,17 @@ pub(crate) unsafe fn shown_bank(image: usize) -> Option<[i64; 2]> {
         let count: BucketCount = std::mem::transmute(crate::modaddr::function(image + BUCKET_COUNT));
         let lock: Lock = std::mem::transmute(crate::modaddr::function(image + LOCK));
         let unlock: Lock = std::mem::transmute(crate::modaddr::function(image + UNLOCK));
-        lock(image + COMMAND_LOCK);
-        let entity = entity_of(handle);
-        // The PS5's gives the entity's holder (0x3BA9446 onwards: the bank's own sum).
-        #[cfg(feature = "ps5")]
-        let entity = if entity == 0 { 0 } else { read_u64(entity + 0x18).unwrap_or(0) as usize };
-        let r = (entity != 0).then(|| [count(entity, CASH, BUCKETS[0]), count(entity, CASH, BUCKETS[1])]);
-        unlock(image + COMMAND_LOCK);
-        r
+        // The title must not go on with the lock held.
+        crate::shop::in_one_go(|| {
+            lock(image + COMMAND_LOCK);
+            let entity = entity_of(handle);
+            // The PS5's gives the entity's holder (0x3BA9446 onwards: the bank's own sum).
+            #[cfg(feature = "ps5")]
+            let entity = if entity == 0 { 0 } else { read_u64(entity + 0x18).unwrap_or(0) as usize };
+            let r = (entity != 0).then(|| [count(entity, CASH, BUCKETS[0]), count(entity, CASH, BUCKETS[1])]);
+            unlock(image + COMMAND_LOCK);
+            r
+        })
     }
 }
 
@@ -931,6 +934,32 @@ unsafe fn purse(image: usize, inventory: u32, all: &[Item]) -> Purse {
         result.leave_unshown();
         result
     }
+}
+
+/// Logs what the mod counts as the player's money; false if there is no cash to see yet. Reads only.
+///
+/// # Safety
+/// As `call`.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn tell(image: usize, inventory: u32) -> bool {
+    // SAFETY: by contract.
+    let all = unsafe { stacks(image, inventory) };
+    if all.is_empty() {
+        return false;
+    }
+    // SAFETY: as above.
+    let p = unsafe { purse(image, inventory, &all) };
+    tracing::info!(
+        "money: only looked: {} of {} cash stacks are the player's, {} of {}; confirmed {}; wallet {}; accounts {:08x?}",
+        p.mine.len(),
+        all.len(),
+        money(total(&p.mine)),
+        money(total(&all)),
+        p.confirmed,
+        p.wallet.map_or_else(|| "none".to_owned(), |_| money(p.pocket)),
+        p.ids.iter().filter(|x| p.mine.iter().any(|c| c.parent == x.0)).map(|x| x.1).collect::<Vec<_>>()
+    );
+    true
 }
 
 // The wallet parent and slot were measured independently of stack GUIDs
