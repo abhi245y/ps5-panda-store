@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Makes pictures of what the PS5's menu puts on the screen, on a computer: drawlist.py OUT-FOLDER LIST.txt...
+The lists come from the stand-in game (PS5_LISTS=folder, ../mod/src/menu.rs). BACKGROUND=picture.png lays them over a
+picture of the game. The font is a similar one, not the game's own: letters are a little different there. Needs Pillow."""
+import os, sys
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageFont
+W, H, S = 1920, 1080, 2  # drawn twice as large, then made smaller: smooth edges
+def font(bold, size, found={}):
+    if (bold, size) not in found:
+        names = ["OpenSans-Bold", "NotoSans-Bold", "DejaVuSans-Bold"] if bold else ["OpenSans-Regular", "NotoSans-Regular", "DejaVuSans"]
+        every = found.setdefault("files", {f.stem: f for d in ("/usr/share/fonts", Path.home() / ".local/share/fonts") for f in Path(d).rglob("*.ttf")})
+        file = next((every[n] for n in names if n in every), None)
+        found[bold, size] = ImageFont.truetype(str(file), size) if file else ImageFont.load_default(size)
+    return found[bold, size]
+def colour(argb): return (argb >> 16 & 255, argb >> 8 & 255, argb & 255, argb >> 24)
+def picture(lines, back):
+    img = back.copy()
+    for line in lines:
+        kind, rest = line.rstrip("\n").split(" ", 1)
+        if kind == "S":
+            x, y, w, h, rx, ry, fill, edge, thick = rest.split()
+            x, y, w, h, rx, ry, thick = (float(v) * S for v in (x, y, w, h, rx, ry, thick)); box = (x, y, x + w, y + h)
+            over = Image.new("RGBA", img.size); d = ImageDraw.Draw(over); a, b = colour(int(fill, 16)), colour(int(edge, 16))
+            pen = dict(fill=a if a[3] else None, outline=b if thick else None, width=round(thick))
+            if rx * 2 >= w - 1 and ry * 2 >= h - 1: d.ellipse(box, **pen)
+            else: d.rounded_rectangle(box, min(rx, w / 2, h / 2), **pen)
+            img.alpha_composite(over)
+        else:
+            x, y, w, h, size, rgb, align, bold, text = rest.split(" ", 8)
+            x, y, w, h = (float(v) * S for v in (x, y, w, h)); f = font(bold == "1", int(size) * S)
+            at = {"0": (x, "l"), "1": (x + w / 2, "m"), "2": (x + w, "r")}[align]
+            ImageDraw.Draw(img).text((at[0], y + h / 2), text, fill=colour(int(rgb, 16) | 255 << 24), font=f, anchor=at[1] + "m")
+    return img.resize((W, H), Image.LANCZOS).convert("RGB")
+def main(out, *lists):
+    out = Path(out); out.mkdir(parents=True, exist_ok=True)
+    back = os.environ.get("BACKGROUND")
+    back = (Image.open(back).convert("RGBA") if back else Image.new("RGBA", (W, H), (70, 92, 104, 255))).resize((W * S, H * S))
+    for f in map(Path, lists):
+        picture(f.read_text().splitlines(), back).save(out / (f.stem + ".png")); print(out / (f.stem + ".png"))
+if __name__ == "__main__":
+    if len(sys.argv) < 3: sys.exit(__doc__)
+    main(*sys.argv[1:])
