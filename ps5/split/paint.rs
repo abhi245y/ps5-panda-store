@@ -197,9 +197,8 @@ unsafe fn html(out: *mut u8, t: &Text, text: *const u8, n: usize) -> bool {
     all(if t.bold != 0 { b"$font22" } else { b"$font30" });
     all(b"\" size=\"");
     let size = (t.size * 2).clamp(10, 999);
-    for d in [size / 100, size / 10 % 10, size % 10] {
-        all(&[b'0' + d as u8]);
-    }
+    let digits = [size / 100, size / 10 % 10, size % 10].map(|d| b'0' + d as u8);
+    all(if size < 100 { &digits[1..] } else { &digits }); // no zero in front: some read that as another kind of number
     all(b"\" color=\"#");
     for k in (0..6u32).rev() {
         let d = (t.colour >> (4 * k) & 15) as u8;
