@@ -43,17 +43,26 @@ pub static STANDIN: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU3
 /// Whether the movie the game took by `object` is this thread's, and taken only once: +0x20 the thread that has it, +0x28
 /// how often it is taken. The lock of the on-screen display's movie is an empty one (its function at 0x12d0 only
 /// returns), so taking it keeps nobody out; but both cells are kept, and the game itself compares them. It keeps the
-/// thread's number at fs:[-0x10], and at fs:[-8] whether it is there (0x1753b30).
+/// thread's number 0x10 below the address in fs:[0], and 8 below it whether it is there (0x1753b30). That address is not
+/// where fs points: in a dump of the game (2026-12-26) one thread had fs at 0x8ff81c080 and 0x6ff820000 in fs:[0].
+/// The answer: 0 yes; 1 this thread's number is not known; 2 another thread has it; 3 it is not taken just once.
 ///
 /// # Safety
 /// From the hook, right after the game's function has taken it.
-pub unsafe fn mine(object: u64) -> bool {
-    let (known, me): (u8, u64);
+pub unsafe fn mine(object: u64) -> usize {
+    let own: u64;
     // SAFETY: the game's program has these for every thread; `object` was used by the game a moment ago.
     unsafe {
-        core::arch::asm!("mov {0}, byte ptr fs:[-8]", "mov {1}, qword ptr fs:[-0x10]", out(reg_byte) known, out(reg) me,
-            options(nostack, readonly, preserves_flags));
-        address(object) && known != 0 && ((object + 0x20) as *const u64).read_volatile() == me && ((object + 0x28) as *const u32).read_volatile() == 1
+        core::arch::asm!("mov {}, qword ptr fs:[0]", out(reg) own, options(nostack, readonly, preserves_flags));
+        if !address(object) || !address(own) || ((own - 8) as *const u8).read_volatile() == 0 {
+            1
+        } else if ((object + 0x20) as *const u64).read_volatile() != ((own - 0x10) as *const u64).read_volatile() {
+            2
+        } else if ((object + 0x28) as *const u32).read_volatile() != 1 {
+            3
+        } else {
+            0
+        }
     }
 }
 
@@ -366,11 +375,11 @@ unsafe fn draw(o: *mut Own) -> u32 {
     }
 }
 
-/// After the game took the movie of `object_taken`. `stop`: hide, whatever the list says.
+/// After the game took the movie of `object_taken`. `stop`: hide, whatever the list says. `mine`: the answer of [`mine`].
 ///
 /// # Safety
 /// `s` is the mapped [`Screen`] with [`SCREEN_BYTES`]; we are inside the game's call for that object.
-pub unsafe fn paint(s: *mut Screen, object_taken: u64, stop: bool, mine: bool, free: fn() -> u64) {
+pub unsafe fn paint(s: *mut Screen, object_taken: u64, stop: bool, mine: usize, free: fn() -> u64) {
     // SAFETY: atomics while the memory is mapped, which is for good.
     let (hud, painted, leave, left) = unsafe { ((*s).hud.load(Acquire), &(*s).painted, &(*s).leave, &(*s).left) };
     let leaving = || stop || leave.load(Acquire) != 0;
@@ -386,11 +395,11 @@ pub unsafe fn paint(s: *mut Screen, object_taken: u64, stop: bool, mine: bool, f
     unsafe {
         // Looked at again: another thread may have finished between.
         if left.load(Acquire) == 0 {
-            if ours() && mine {
+            if ours() && mine == 0 {
                 step(s, object_taken, leaving(), object_taken == hud, free);
             } else if ours() {
                 // Neither drawing nor hiding while another thread, or this one further out, is at it: next time.
-                (*s).others.fetch_add(1, Relaxed);
+                (*s).others[mine - 1].fetch_add(1, Relaxed);
             }
             if done() {
                 left.store(1, Release);

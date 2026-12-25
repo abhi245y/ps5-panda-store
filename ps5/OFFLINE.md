@@ -52,3 +52,6 @@ Memory copies are made with `tools/copy_program.py` while the game runs; that ne
 | The same on a second save | that nothing depends on this one |
 
 Today `snap-roam2` has the heap and `snap-roam3` the texts, both from the same run; the other three copies hold the program's own data only.
+
+Thread blocks: on the PS5 fs does not point where fs:[0] says (seen in a dump, 2026-12-26). The game's thread-locals lie below the address in
+fs:[0]. The stand did not have this difference, so a check of the menu's passed here and refused every time in the game; now it has it.
