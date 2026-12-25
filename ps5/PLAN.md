@@ -230,9 +230,13 @@ The save part found 3 stacks, $6,531; the game's map screen shows $5,077 in the 
 ## Next visible step
 1. **Text at a business**: works in the game since 2026-12-25 (part `shophelp`, `apps/larp/src/shophelp.rs`). The game's own help box says
    "... is for sale for ..." within 5 m of a business, on foot; no button and no buying. See "The help box" below.
-2. **The shop page**: on the PC the mod paints it into a picture over the game. On the PS5 it needs a place to show that picture. KEYS draws
-   with the game's own HUD (boxes, text, pictures) and does that inside the game; Dcord's overlay lives in the system's screen program, on
-   firmware 13.00 only, and knows nothing of the game's phone. Best way to look at: a runtime texture shown by the game's HUD.
+2. **The shop page** (part `menu`): written on 2026-12-26, not yet seen in the game. PandaMart's own pages, drawn as boxes and texts by the
+   game's own on-screen display. How, sources, limits: MENU.md.
+
+## Test moves
+Part `testmove` with `LARP_TEST_MOVE=<business or x,y,z[,heading]>@<seconds>|...` puts the player at a place, to save the walk in a test. Off by
+default, changes the position only. On foot and alive or not at all; held still for 5 s while the ground loads; put back if they are not there
+or fall. The five natives are in `data/ps5-natives.tsv`, the order is from KEYS' own notes. Not yet run in the game.
 
 ## The help box
 Sources: the item's layout and the steps are from FruitBasket, `docs/internals.md`, "Game toasts" (GPL-3.0), which tried them on a console on
@@ -255,12 +259,11 @@ take a text away and ask for its state are from the native list of rage.tools (M
   Belville partnership is for sale for $150,000.". Just past 7 m the text was taken away by its id, and it came back at 4.8 m. The last text
   outlived the mod and was gone in the picture 9 seconds later. 51,316 hook calls, slowest tick 6,894 us, the game's free memory unchanged at
   2,048 KB, all nine save slots unchanged.
-- The log does not say which part took the 6,894 us. `tellmoney` runs once and makes many calls, so it is the first to look at: a guess, not
-  measured. The log line should name the part next time.
-- First point of the next change: the next text comes 9 seconds after the last one, which is over after 8. So it blinks for 1 to 2 seconds. State 6
-  has proved right each time, so the wait can be shorter.
-- To Codex with the next change: the two last small fixes in 85f6499 (no more texts after a failed attach; the money line tries again
-  while it sees no cash), which nobody looked at.
+- The log of that run does not say which part took the 6,894 us. Since 2026-12-26 the line "slowest tick so far" names it. Not yet run in the game.
+- That run waited 9 seconds for the next text, 1 to 2 seconds longer than a text lives, so it blinked. Now it asks for the text's state after 6 seconds.
+  Not yet run in the game.
+- Codex read the two last small fixes of 85f6499 (no more texts after a failed attach; the money line tries again while it sees no cash) on
+  2026-12-26: no fault found.
 - Part `tellmoney` logs once `money: only looked: ...`: which cash stacks the mod counts as the player's. It reads only.
 
 ### Licences: a question for the user

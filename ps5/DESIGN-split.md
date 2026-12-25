@@ -37,6 +37,11 @@ lets the game go on.
   `shop::in_one_go` (the script frame of `with_program`): the hook call does not end before it.
 - **Shutdown** (`payload/main.c`): the last tick ends, the hook comes out, the process is left by `_exit`. It does not wait for a mutex of
   the mod, because a stopped work thread may hold it for good, and it does not unmap the shared memory, where that thread's stack is.
+- **Later** (`outside::later`): one native that the helper calls by itself after so many milliseconds, or at once when the payload stops or
+  gives up. For what must be undone whatever happens: `testmove` asks for "let the player go" before it holds them still. While that is open the
+  payload does not take the hook out.
+- **The second hook** (part `menu` only): on the game's call that takes a screen movie. It draws the list in the shared memory (`paint.rs`)
+  and leaves only after the helper has said that nothing shows any more. MENU.md
 - **If the payload dies** while the hook is in: the helper gives back what was owed within 0.1 s and from then on only passes calls on.
   Close the game normally; do not start the payload again before that. If a game function itself never returns, nothing outside can
   help: that is so on the PC too.

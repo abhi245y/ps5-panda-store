@@ -1,0 +1,3 @@
+# Adds what the stand-in tests need: programs for an ordinary 64-bit PC with Linux, that need nothing else there.
+FROM ps5-panda-store-build
+RUN rustup target add x86_64-unknown-linux-musl && chmod -R a+rwX /rust
