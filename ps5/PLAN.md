@@ -271,8 +271,10 @@ take a text away and ask for its state are from the native list of rage.tools (M
 - The menu drew nothing: its check whether the display is this thread's alone read the thread's number beside fs, the game keeps it beside the
   address in fs:[0]. Proven from the game's dump, corrected in the next commit, and the stand has the same difference now (OFFLINE.md).
 - Known: two things stay in the game on purpose until it is closed: the helper's code and the shared memory. No thread, no open file, no hook.
-- Known: at the close after it the system reported 0xa0024301 (it could not suspend the game in time, graphics busy). The same code came on
-  2026-11-27, before this mod existed. Whether the mod makes it more likely is open.
+- Known, and not caused by the mod alone: at the close the system reports 0xa0024301, it could not suspend the game in time (error screen, press OK).
+  Three closing logs of this night, two of them without this mod (04:25, 05:16) and one after it (05:00), show the same steps in the same order: the
+  suspend is cancelled, "timed out", 0xa0024301, then 0xa002830f, then the game is killed.
+  The graphics chip was reported busy in two of the three, with and without the mod. Whether the mod makes the error more frequent is open.
 
 ### Licences: a question for the user
 - PandaMart is GPL-3.0-or-later. FruitBasket is GPL-3.0; its README does not say "or later".
