@@ -196,3 +196,40 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
 - The markers stay when the payload leaves, until the game closes.
 - `modaddr::function` hands out functions of seven whole numbers, and callers use them with their own, shorter types. That works with this
   machine's calling convention, but Rust does not promise it. Accepted for now, as for all such calls in the split.
+
+## Night of 2026-12-25, second part: PandaMart's markers are on GTA VI's map (build 58ae822)
+- Server tests 8 of 8 (split and one program, each with no parts, `modsave`, `modsave,shopmap`, all parts). The stand-in does not reach the
+  first look at the inventory, so it makes no marker: those two things are proven only by the runs below.
+- `modsave` alone, 60 s, fresh story game: passed. Slowest tick 4.6 ms. `modsave,shopmap`, 180 s, fresh game: passed, 41 markers, slowest tick
+  4.5 ms. So the slow tick is probably the save part's first look, not the map part; the log does not name the part. Game memory left unchanged
+  (2,048 KB), nine story slots byte for byte as before. `Player` and `sce_sdmemory` differ after each session; the system writes the second when
+  the game is suspended, why the first changes is open.
+- Label texts proven on the running game: all 15 labels of the businesses and operations give the right words. Homes have no name of their own
+  yet and show "for sale" nowhere: `name_blip` checks code that cannot be read on the PS5 (`shophud.rs`).
+- The markers stand in the map's "Personal" group but are not entries of its list.
+- **Closing the game is proven by the process list**, never by a picture. A payload started for longer than about 60 s goes on after the
+  sender gives up: its own log on the PS5 decides.
+
+## Money: the three cash stacks (rule of 2026-12-25)
+**No part that spends money, or shows it as spendable, runs in the game before its own log shows the player's money as the game shows it.**
+The save part found 3 stacks, $6,531; the game's map screen shows $5,077 in the bank and $0 in the wallet (player: Lucia).
+
+| Stack | Where it lies in the inventory | What it is |
+| --- | --- | --- |
+| $5,077 | `sp_player` > `bank_checking` (0x33d93b8c) > 0x33894998 | the bank figure on the screen |
+| $1,450 | `sp_player` > `bank_savings` (0x3cc125de) > 0xcfefdcf1 | Family Savings: the game's story list shows $1,450 of $5,000 |
+| $4 | `sp_player` > `character` in place 0xd07c7f8d > wallet 0xed7f9a66 | a character's wallet. There are two; the other one (place 0xdea71bfa) is empty |
+
+- Lucia's wallet shows $0, so the $4 is most likely Jason's. By elimination, not read from a field that names the character.
+- The PC mod's rule (`by_bank_figure` in `shopmoney.rs`) takes the accounts that add up to the game's own two bank figures. Those are 5,077 and 0
+  (measured in the game on 2026-12-25), and only the $5,077 account fits. The savings and the $4 are left out: spendable is $5,077, as on the
+  screen. Worked out by hand; the rule itself has not run on the PS5.
+- Next proof: a run that only logs `money: the player's money found ...` and must say 1 stack, $5,077, before any buying part is on.
+
+## Next visible step
+1. **Text at a business** (recommended): the game's own help box, top left, with PandaMart's line, for example "The Vault is for sale for ...".
+   Own text in that box was seen on the PS5 in the KEYS project on 2026-12-20. It is made only from the game's own functions, nothing of ours is
+   called back, so it fits the split. First only the text, no button and no buying.
+2. **The shop page**: on the PC the mod paints it into a picture over the game. On the PS5 it needs a place to show that picture. KEYS draws
+   with the game's own HUD (boxes, text, pictures) and does that inside the game; Dcord's overlay lives in the system's screen program, on
+   firmware 13.00 only, and knows nothing of the game's phone. Best way to look at: a runtime texture shown by the game's HUD.
