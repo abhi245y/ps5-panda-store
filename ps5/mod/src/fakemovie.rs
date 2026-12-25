@@ -205,25 +205,29 @@ fn hidden_on_every_way_out(s: &Screen) {
     assert!(on() == 0 && s.left.load(Relaxed) == 1, "it left and the menu stayed");
     show();
     assert_eq!(on(), 0, "drawn after it left");
-    // Another movie, in whose tree the new shape is missing: given up at once, and for good.
-    // SAFETY: such an object is that long; see `list`.
-    let twin = Box::leak(Box::new(unsafe { *(hud as *const [u64; 0x300]) })) as *const _ as u64;
-    let before = IT.lock().unwrap().things.len();
+    // Why nothing is drawn, each time in another movie: ten drawings made, less than 1 MB free, the new shape missing in
+    // the display's tree. After that last one never again, in no movie.
     s.left.store(0, Relaxed);
     s.leave.store(0, Relaxed);
-    for tree in [2, 1] {
+    let plenty: fn() -> u64 = || 2 << 20;
+    for (drawn, free, tree, step, new) in [(1_000, plenty, 1, 14, 0), (0, || (1 << 20) - 1, 1, 13, 0), (0, plenty, 2, 12, 2), (0, plenty, 1, 12, 0)] {
+        // SAFETY: such an object is that long; see `list`.
+        let other = Box::leak(Box::new(unsafe { *(hud as *const [u64; 0x300]) })) as *const _ as u64;
+        let before = IT.lock().unwrap().things.len();
         paint::STANDIN.store(tree, Relaxed);
-        s.hud.store(twin, Relaxed);
+        s.drawn.store(drawn, Relaxed);
+        s.hud.store(other, Relaxed);
         s.on.store(1, Relaxed);
         s.beat.fetch_add(1, Relaxed);
         s.seq.fetch_add(2, Relaxed);
         // SAFETY: as above.
-        unsafe { paint::paint((&raw const *s).cast_mut(), twin, false, true, || 2 << 20) };
+        unsafe { paint::paint((&raw const *s).cast_mut(), other, false, true, free) };
         let mut it = IT.lock().unwrap();
-        let new = it.things.len() - before;
-        assert!(s.failed.load(Relaxed) == 12 && s.painted.load(Relaxed) == 0 && s.shown.load(Relaxed) == 0 && new <= 2, "went on without a place in the tree: {new}");
+        assert_eq!((s.failed.load(Relaxed), it.things.len() - before), (step, new), "the step, and what was made in the movie");
+        assert!(s.painted.load(Relaxed) == 0 && s.shown.load(Relaxed) == 0);
         it.things.values_mut().for_each(|t| t.2 = false); // that one empty shape
     }
+    s.drawn.store(1, Relaxed);
     s.failed.store(0, Relaxed);
 }
 
