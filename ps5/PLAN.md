@@ -255,7 +255,9 @@ take a text away and ask for its state are from the native list of rage.tools (M
   Belville partnership is for sale for $150,000.". Just past 7 m the text was taken away by its id, and it came back at 4.8 m. The last text
   outlived the mod and was gone in the picture 9 seconds later. 51,316 hook calls, slowest tick 6,894 us, the game's free memory unchanged at
   2,048 KB, all nine save slots unchanged.
-- To fix with the next change: the next text comes 9 seconds after the last one, which is over after 8. So it blinks for 1 to 2 seconds. State 6
+- The log does not say which part took the 6,894 us. `tellmoney` runs once and makes many calls, so it is the first to look at: a guess, not
+  measured. The log line should name the part next time.
+- First point of the next change: the next text comes 9 seconds after the last one, which is over after 8. So it blinks for 1 to 2 seconds. State 6
   has proved right each time, so the wait can be shorter.
 - To Codex with the next change: the two last small fixes in 85f6499 (no more texts after a failed attach; the money line tries again
   while it sees no cash), which nobody looked at.
