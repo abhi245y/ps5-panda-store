@@ -4284,8 +4284,17 @@ fn unlock_probe(now: u64) {
         // What lies in personal storage: its two vehicle slots decide whether a vehicle can be added.
         #[cfg(feature = "ps5")]
         {
-            log_tree(image, inventory, "storage", personal_storage(), 2, 0);
-            tracing::info!("shop unlock {pass}: vehicle slots {VEHICLE_SLOTS:x?}, free {:x?}, free garage spot {:x?}", free_slot(&children(image, inventory, personal_storage())), free_garage_spot(image, inventory));
+            let model = |id: u32| include_str!("vehicles.tsv").lines().filter_map(|l| l.split_once('\t')).find(|(k, _)| u32::from_str_radix(k.trim_start_matches("0x"), 16) == Ok(id)).map_or("?", |x| x.1.trim());
+            let list = |of: [u32; 4]| children(image, inventory, of).iter().map(|c| format!("{} {:08x}:{:08x} slot {:08x}", model(c.id), c.guid[2], c.guid[3], c.slot)).collect::<Vec<_>>().join(", ");
+            tracing::info!("shop look {pass}: storage: {}", list(personal_storage()));
+            let mut top = personal_storage();
+            while let Some(i) = get_item(image, inventory, top).filter(|i| i.parent[2..] != [0, 0] && get_item(image, inventory, i.parent).is_some()) {
+                top = i.parent;
+            }
+            for g in garages(image, inventory, top) {
+                tracing::info!("shop look {pass}: garage {:08x}:{:08x} of {:08x}: {}; taken {:x?}", g.garage.guid[2], g.garage.guid[3], g.property, list(g.garage.guid), g.taken);
+            }
+            tracing::info!("shop look {pass}: a new vehicle goes to {:x?}, free storage slot {:x?}", free_garage_spot(image, inventory), free_slot(&children(image, inventory, personal_storage())));
         }
         // The cash, before and after it is let through; 5 s later the second pass shows it as it was.
         #[cfg(feature = "ps5")]
