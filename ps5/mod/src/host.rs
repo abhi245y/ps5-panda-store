@@ -294,6 +294,9 @@ mod specs;
 #[cfg(all(feature = "split", feature = "fakegame"))]
 #[path = "../../split/paint.rs"]
 pub mod paint;
+#[cfg(all(test, feature = "split", feature = "fakegame"))]
+#[path = "../../split/pad.rs"]
+mod pad;
 #[cfg(all(feature = "split", feature = "fakegame"))]
 #[path = "fakemovie.rs"]
 pub mod fakemovie;

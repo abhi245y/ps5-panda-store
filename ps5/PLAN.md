@@ -230,7 +230,7 @@ The save part found 3 stacks, $6,531; the game's map screen shows $5,077 in the 
 ## Next visible step
 1. **Text at a business**: works in the game since 2026-12-25 (part `shophelp`, `apps/larp/src/shophelp.rs`). The game's own help box says
    "... is for sale for ..." within 5 m of a business, on foot; no button and no buying. See "The help box" below.
-2. **The shop page** (part `menu`): written on 2026-12-26, not yet seen in the game. PandaMart's own pages, drawn as boxes and texts by the
+2. **The shop page** (part `menu`): works in the game since 2026-12-26 05:30, with test keys. PandaMart's own pages, drawn as boxes and texts by the
    game's own on-screen display. How, sources, limits: MENU.md.
 
 ## Test moves
@@ -274,7 +274,9 @@ take a text away and ask for its state are from the native list of rage.tools (M
 - Known, and not caused by the mod alone: at the close the system reports 0xa0024301, it could not suspend the game in time (error screen, press OK).
   Three closing logs of this night, two of them without this mod (04:25, 05:16) and one after it (05:00), show the same steps in the same order: the
   suspend is cancelled, "timed out", 0xa0024301, then 0xa002830f, then the game is killed.
-  The graphics chip was reported busy in two of the three, with and without the mod. Whether the mod makes the error more frequent is open.
+  The graphics chip was reported busy in two of the three, with and without the mod. It is a known fault of the game (CE-108255-1). The user has a
+  repair for it, `patch-server.elf` and `patch-web.elf`, loaded since 06:25 of that day: with it the game closed in 3 seconds without the error
+  (06:31, told by the Coordinator). If the error comes while both run, that is new and counts.
 
 ### Licences: a question for the user
 - PandaMart is GPL-3.0-or-later. FruitBasket is GPL-3.0; its README does not say "or later".

@@ -1,6 +1,7 @@
 # The shop's menu on the PS5
 
-State, 2026-12-26: written, tested against a stand-in screen, **not yet seen in the game**.
+State, 2026-12-26: **seen in the game** (build 7127da6, runs 2 to 4 in NEXT-RUNS.md): pages, real names, real prices, $5,077. Driven by test
+keys only; nothing can be bought. Since then, not yet on the PS5: the second window, the game's own button pictures, the vehicle values.
 
 ## How it works
 
@@ -8,7 +9,8 @@ State, 2026-12-26: written, tested against a stand-in screen, **not yet seen in 
    prices, notices) from the shop's data and takes key presses. Nothing of that was written again.
 2. On the PC a painter makes a picture of the page for the phone's screen. That needs a texture in the game's memory; on
    the PS5 only about 2 MB are free there. So `mod/src/menu.rs` turns the page into a **list**: boxes and short texts
-   on a 1920 x 1080 screen (`split/drawlist.rs`), at most 128 boxes and 72 texts.
+   on a 1920 x 1080 screen (`split/drawlist.rs`), at most 160 boxes, 96 texts,
+   24 button pictures and one photograph.
 3. The list lies in the shared memory. The helper in the game (`split/paint.rs`) reads it and puts it into the movie
    of the game's own on-screen display: one `flash.display.Shape` for the boxes, one `flash.text.TextField` per text.
    The helper knows nothing of the shop; what it keeps lies in the shared memory too, so the menu takes none of the
@@ -50,6 +52,9 @@ owner's own project KEYS (`ps5-homestead`: ENGINE.md, GAME-UI.md; facts and note
 | Object by name, create, get, set, call | 0x8ddf110, 0x1d4f9b0, 0x1d49810, 0x1d4c170, 0x1d516d0 | first bytes; the payload compares them before each run. "Object by name" was run on a memory copy (`tools/emulate.py`) and found the movie's root |
 | List of movies | 0xe76f4d0 | in the whole memory copy exactly one movie has the display's file name and 10 or more children |
 
+| Button pictures; loader and address of a picture | class names; `img://` | KEYS' `image/pad_glyphs.inc`, `image/ui.c`, ENGINE.md 95 to 146 |
+| Handling table, its parts, weight | 0xc57ee48 | ML6 `include/gta6/handling.h` (MIT); read in the memory copy |
+
 KEYS stays a clean-room project: nothing of PandaMart goes there.
 
 ## Trying it without a PS5
@@ -59,16 +64,102 @@ KEYS stays a clean-room project: nothing of PandaMart goes there.
 - `PS5_LISTS=folder` keeps every list, `tools/drawlist.py` makes pictures of them. `PS5_KEYS` says what is pressed.
 - In the game: `LARP_PARTS=modsave,menu` and `LARP_TEST_KEYS=open@20|down@22|ok@24|back@27|close@30` in phonemod.ini.
 
+## The second window
+
+Beside the list stands what the cursor is on: photograph, name, price, facts, the shop's text. On an entry's own page it leaves out what the page
+says already. It is as tall as its contents. `Chosen` (settings/phoneapp.rs) gives the shop's part, `mod/src/specs.rs` the game's:
+
+| Shown | From | Backed by |
+|---|---|---|
+| Class | `GET_VEHICLE_CLASS_FROM_NAME`, called | run on the memory copy for all 147 vehicles of the list; the names of the classes are ours, by what is in each (6: Banshee, Comet, Elegy; 14: Dinghy, Squalo). 0 is also "none": not shown |
+| Top speed | handling part 0x6fdd2f18, +0x9c, then the curve of `GET_VEHICLE_ESTIMATED_MAX_SPEED` (0x6db4ec0) | that function reads this very field; its curve's points are 100, 200, 260 and 300 mph in m/s, so the unit is sure. A Comet: 174 mph. Boats and aircraft go another way in it (0x81026f0), not read yet: not shown |
+| Weight | handling part 0xb4e0f8b0, +0x8 | ML6's `handling.h` (MIT) names it, "pushed to physics at spawn"; the numbers fit (bicycle to bus) |
+
+The handling table: a pointer at 0xc57ee48, the count (1,098) 8 behind it; an entry has the model's joaat at +8. The whole table is always in memory.
+
+**Not shown: acceleration, braking, grip.** The numbers are there (engine part 0x88d3a1a3: +0x20 looks like torque in Nm, 705 for a Comet and 36 for a
+Sanchez; part 0xedf48412 +0xb4 looks like braking), but no function was found that says so, and the list of natives has none for them. The
+game was not seen to show such bars anywhere. Until one of that is found they would be guesses under a sure name. `GET_VEHICLE_MODEL_NUMBER_OF_SEATS` gave
+6 for a Comet on the copy: not used either.
+
+## The buttons' pictures
+
+The class `platform_ps5.input_icons.Main_Button_<n>` in the display's movie, as KEYS found and showed them on a PS5: 30 cross, 31 circle, 34 L1, 36 R1.
+64 of the movie's units wide. Each clip stays at one address and is used again; when the movie does not give one, `no_icons` says at which step and the
+payload draws its own. On the memory copy the game's function answers yes and gives nothing back for this class (step 2), as for the picture loader:
+only classes that were in use when the copy was made can be created there. So that way back is what the copy proves; the pictures themselves only the PS5.
+
+## Photographs
+
+- **The game has none for this.** Its item database (`_ITEMDATABASE_FILLOUT_UI_DATA`, the table at [0xdcedb10]+0x110) has pictures for 3,742 of 22,412
+  items, for none of the shop's 147 vehicles, 61 buildings and 32 pets.
+- **PandaMart's release has them**: `PandaMart-v8.zip`, folder `plugins/catalog`: 147 vehicles, 89 buildings, 32 pets and a few more, mostly 640 x 360 PNG, each
+  named by the item's key. The player would copy that folder to the PS5, as on the PC. Nothing of it is in this repository. Its NOTICE.txt names no
+  licence for the photographs: they are pictures of the game, so they are not passed on by us. Without the folder the window has no picture.
+- **In memory** one is 640 x 368 dots as BC1 in 4 KB tiles: 640 x 384, 120 KB, in direct memory. The shared memory (0x78000 for the screen's part) cannot carry one: a second piece is needed.
+- **The way** (KEYS, tried on a PS5): direct memory, a texture (0x1bcbcd0), a dictionary for it (0x3fcf5d0, 0x3fcfb00), then `flash.display.Loader` with
+  `img://<dictionary>/<texture>`. A loader keeps its picture for good.
+- **Nothing says when the display is done with a picture** (open in KEYS too). So none is given back or written over: a fixed number, 32 (4 MB), and at the limit the
+  window shows without one. More only after the free direct memory was measured in the game, which nobody has done.
+
+## The controller: design
+
+Only written down. Before any of it runs on the PS5 the user has seen the menu.
+
+**Where.** The game reads each pad at 0x84123b0 through the import slot 0xa3ea780 (scePadRead; one other caller, 0x6f52802). Replacing that pointer is a
+change of data, like the two hooks that are there. KEYS has the same place. The other way, the scripts' `DISABLE_CONTROL_ACTION`, is given up: the
+control's numbers are not known for the PS5, a late tick lets a press through, and in the pause page no script runs at all.
+
+**Who decides.** The hook, inside the game, alone: the payload is outside and may answer late. It calls the game's own function first and then either
+passes the pad on or gives a neutral one: no buttons, both sticks in the middle, triggers 0; touch and motion as they are.
+
+| It gives a neutral pad only while all of this is true | So it ends by itself when |
+|---|---|
+| the payload's flag "menu has the pad" is set | the menu closes |
+| the payload's beat is younger than 500 ms | the payload hangs, is killed, or the game's scripts sleep (pause, loading) |
+| the menu really shows (`painted` is not 0) | nothing is on the screen, for whatever reason |
+| the pad is connected and the call went well | it is unplugged: passed on as it is |
+
+**Presses for the menu.** The hook adds newly pressed buttons to a word in the shared memory and never takes one out; the payload swaps it for 0 at its tick. So
+a short press between two ticks is not lost. Held directions repeat as on the PC (phoneapp.rs).
+
+**Giving back.** After the menu closes the buttons that are still down stay hidden until each was let go once, at the longest 2 s. Else the circle that closes
+the menu would also act in the game.
+
+| Case | What happens |
+|---|---|
+| Death, arrest, a cutscene, a mission starts, getting into a car | the payload sees it at its next tick (on foot, alive and in control: the shop's own rule), closes the menu, gives back |
+| Phone call | the same, by the phone's state; if it is not seen, the player closes with circle and the phone still rings |
+| Pause menu | cannot open while the pad is taken. If the system opens it: no beat, given back after 500 ms, the menu hides |
+| PS button | the system takes that itself, the hook does not touch it |
+| Payload stopped in order | flag off, buttons let go or 2 s, pointer put back, only then the helper goes: the same order as the screen's hook |
+| Payload killed | the beat stops, given back after 500 ms; the hook stays and only passes on |
+
+**Opening.** On the PC the page opens with the phone. Which button opens it here is the user's choice.
+
+**Not known yet:** which thread reads the pad and how often; whether anything else in the game reads it by another way (0x6f52802); what bit 31 of the buttons
+("taken by the system") does to the readers of 0xe065fc8. All three can be counted by a hook that only looks: that is the first run.
+
+## Old drawings
+
+On the stand every further drawing leaves about 10 KB. In the game they should come back: the display keeps versions of its tree (holder +0x5330). 0x1193730
+closes one, the drawing thread takes it (0x4f9600), and the next close frees what was drawn (0x509370). The stand has no drawing thread, so there nothing is
+freed. In the memory copy the thirteen screen movies hold 3 to 5 versions each after up to 9,064. **To be read once in the running game**: the log now writes the
+heap's use and the versions every 2 seconds. Until then the limit of 10 drawings a run stays.
+
+## The 39 ms tick
+
+One tick of run 4 took 39 ms. It is the payload's own time, mostly the first reading of the state files (32 ms, once). The game does not wait for it: at most 3 ms, then it goes on
+without the mod ("went on without the mod" in the log). Nothing to change.
+
 ## Not there yet
 
-- **The controller.** Presses come from the test keys only. The game must not act on a press that the menu takes, so this is a step
-  of its own. Two ways: the scripts' own natives (DISABLE_CONTROL_ACTION, IS_CONTROL_JUST_PRESSED), which end by
-  themselves with the payload, or a hook on the reading of the controller, as KEYS has. The first is to be tried first.
+- **The controller.** Presses come from the test keys only. The design is below; nothing of it is in the game.
 - **Buying and settings.** A press that would buy, open a link or change a setting is left out (`menu.rs`, `allowed`),
   until money is proven to go the right way.
-- **Photos.** They need textures in the game's memory.
+- **Photographs.** The window has the place, the helper the calls. The texture behind them is not made: "Photographs" below.
 - **Show on the map** (a waypoint to the chosen place): the markers are on the map already; the button is left out with the others.
-- Text widths are estimates of the game's font. After the first picture from the game: compare and correct `width`.
+- Text widths: the plain font measured in the PS5's pictures (0.70 to 0.73 of the first estimate, `width` uses 0.8). The bold one is not measured.
 
 ## What FruitBasket would make easier
 

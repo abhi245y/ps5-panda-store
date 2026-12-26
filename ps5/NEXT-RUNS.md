@@ -10,7 +10,18 @@ a picture, the saves compared again. Two crashes of the same kind end that path.
 | 3 | as 2, `LARP_TEST_KEYS=open@15\|down@27\|ok@30\|down@33\|back@36\|r1@39\|close@50`, `PS5_SECONDS=60` | six drawings (ten is the limit in this build) | each page in a picture; texts fit their places; what a drawing takes comes back, or the menu stays small until that is solved |
 | 4 | as 3 with `shopnames,shopphone`, every key 25 s later | the game's names and prices | real car names; $5,077 at the top |
 
-Run 1 is done and judged before run 2 is loaded: only run 2 to 4 have the second hook.
+**All four passed in the night of 2026-12-26** (run 1 with 16b7434, runs 2 to 4 with 7127da6): 1, 6 and 6 drawings, none refused, both hooks out, slowest
+ticks 7.6, 8.9 and 39.4 ms, map, weapon wheel and phone whole afterwards, $5,077 before and after, all nine save slots the same.
+
+| Next | phonemod.ini | What is new in it | Passed when |
+|---|---|---|---|
+| 5 | as 4, in a build after 7127da6 | the second window; the game's button pictures; the display's heap in the log | window and pictures are seen; the heap and the versions stop growing after a few drawings |
+| 6 | as 5, without a limit of 10 | only if run 5 shows that old drawings come back | 30 pages, the same heap |
+| 7 | a hook on the pad that only counts | after the user has seen the menu | the three open questions in MENU.md, "The controller" |
+
+Before every run: `patch-server.elf` and `patch-web.elf` run on the PS5 (the user's repair for the game's closing error). They are never stopped by a test.
+
+Only run 2 to 4 have the second hook, run 1 does not.
 
 If the log says that a hook stays in: load nothing more, close the game normally.
 
