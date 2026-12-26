@@ -1583,8 +1583,8 @@ static PROBE: AtomicBool = AtomicBool::new(false);
 
 /// A purchase under way: what is waited for.
 enum Step {
-    /// The add request; the vehicle items personal storage had before it.
-    Add { had: Vec<[u32; 4]> },
+    /// The add request; the vehicle items personal storage had before it, and (PS5) whether it was seen to have ended.
+    Add { had: Vec<[u32; 4]>, ended: bool },
     /// The request that gives the bought item its parked-vehicle data.
     Data,
     /// The move into the garage.
@@ -1613,6 +1613,52 @@ struct Buy {
     free: bool,
     /// Cash stacks not tried yet, best last.
     payers: Vec<Item>,
+    /// Whose purchase it is (PS5, [`who`]).
+    who: [u64; 3],
+}
+
+/// The player's ped and inventory. After a load the ped is another one: on the PS5, where loads are not told to the mod
+/// (modsave.rs), that is how a purchase knows that it belongs to a world that is gone.
+///
+/// # Safety
+/// As `call`.
+unsafe fn who(image: usize) -> [u64; 3] {
+    // SAFETY: by contract; reads.
+    unsafe {
+        let me = call(ORIGINAL.load(Ordering::Acquire), &[]);
+        [me[0], me[1], call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] & 0xffff_ffff]
+    }
+}
+
+/// What to do about a paid vehicle on the PS5, looked at anew each time. It is asked for ONCE: whatever goes wrong, never a
+/// second add, so never two vehicles.
+#[derive(Debug, PartialEq)]
+enum Paid {
+    Wait,
+    /// The request's way goes on as everywhere.
+    Go,
+    /// The vehicle is not there: the price is given back.
+    Back(&'static str),
+    /// The vehicle is there: the price is not given back.
+    Kept,
+    /// Another world: nothing is asked for and nothing given back; that world has the money it was saved with.
+    Drop,
+}
+
+/// `there`: the bought vehicle is in the inventory. `adding`: the add request is the one waited for. `state` is the
+/// request's (6 refused, 5 done, None gone), `waited` the seconds since it was sent or, for an add, seen to have ended.
+fn paid_next(same: bool, adding: bool, there: bool, state: Option<i32>, waited: u64) -> Paid {
+    match (adding, state) {
+        _ if !same => Paid::Drop,
+        (true, Some(5) | None) if there => Paid::Go,
+        (true, Some(6)) => Paid::Back("The game refused the purchase."),
+        (true, _) if waited < 30 => Paid::Wait,
+        // Asked for and not seen: a vehicle that comes later stays the player's. Better that than money for nothing.
+        (true, _) => Paid::Back("The game did not deliver it."),
+        (false, Some(5) | None) => Paid::Go,
+        (false, Some(6)) => Paid::Kept,
+        (false, _) => if waited < 30 { Paid::Wait } else { Paid::Kept },
+    }
 }
 
 static BUY: std::sync::Mutex<Option<Buy>> = std::sync::Mutex::new(None);
@@ -1855,7 +1901,7 @@ unsafe fn buy_start(image: usize, key: u32) -> Result<Buy, String> {
             return Err("No bank account found. Nothing was taken.".into());
         };
         cash.drain(..cash.len().saturating_sub(3));
-        let had = children(image, inventory, personal_storage()).into_iter().map(|c| c.guid).collect();
+        let had: Vec<_> = children(image, inventory, personal_storage()).into_iter().map(|c| c.guid).collect();
         // The ways the database lets this item be had: the cash one the
         // shop uses, and one that takes nothing (run 51).
         let n = (call(image + COSTS_COUNT, &[u64::from(key), 0])[0] as u32).min(8);
@@ -1907,7 +1953,7 @@ unsafe fn buy_start(image: usize, key: u32) -> Result<Buy, String> {
         if request == 0 {
             return Err("The game refused the purchase.".into());
         }
-        Ok(Buy { bid: None, step: Step::Add { had }, inventory, key, request, since: Instant::now(), bought: [0; 4], garage, slot, property, vehicle_type, paid_from: payer.guid, cash_before: payer.count, cash_at: (payer.parent, payer.slot), free: menu::free() && !free_key, payers: cash })
+        Ok(Buy { bid: None, step: Step::Add { had, ended: false }, inventory, key, request, since: Instant::now(), bought: [0; 4], garage, slot, property, vehicle_type, paid_from: payer.guid, cash_before: payer.count, cash_at: (payer.parent, payer.slot), free: menu::free() && !free_key, payers: cash, who: who(image) })
     }
 }
 
@@ -1994,7 +2040,7 @@ unsafe fn buy_next(image: usize, b: &mut Buy) -> Result<bool, String> {
     // SAFETY: by contract.
     unsafe {
         let sent = match &b.step {
-            Step::Add { had } => {
+            Step::Add { had, .. } => {
                 let new = children(image, b.inventory, personal_storage()).into_iter().find(|c| c.id == b.key && !had.contains(&c.guid));
                 let Some(new) = new else {
                     // It may only not show yet, as below: a second add too early would be a second vehicle.
@@ -2043,6 +2089,10 @@ unsafe fn buy_next(image: usize, b: &mut Buy) -> Result<bool, String> {
         tracing::info!("shop buy: item {:08x}:{:08x}: next request {:#x}", b.bought[2], b.bought[3], b.request);
         if b.request == 0 { Err("The game refused the purchase. Look for the vehicle in My Vehicles.".into()) } else { Ok(false) }
     }
+}
+
+fn not_parked(name: &str) -> String {
+    format!("{name} is yours, but the game did not park it. Look in My Vehicles.")
 }
 
 /// On the script thread, ten times a second: starts the purchase the menu
@@ -2278,6 +2328,37 @@ fn buy_tick() {
             }
         }
         let state = request_state(image, b.inventory, b.request);
+        // On the PS5 everything here is paid (above: nothing without a price).
+        if cfg!(feature = "ps5") {
+            let there = match &mut b.step {
+                Step::Add { had, ended } => {
+                    if !*ended && matches!(state, Some(5) | None) {
+                        *ended = true;
+                        b.since = Instant::now(); // it has its time to show from here on
+                    }
+                    children(image, b.inventory, personal_storage()).iter().any(|c| c.id == b.key && !had.contains(&c.guid))
+                }
+                _ => true,
+            };
+            let failed = match paid_next(who(image) == b.who, matches!(b.step, Step::Add { .. }), there, state, b.since.elapsed().as_secs()) {
+                Paid::Wait => return,
+                // The refund is asked for once, so not while another payment is out.
+                Paid::Back(_) if !crate::shopmoney::idle() => return,
+                Paid::Go => None,
+                Paid::Back(why) => Some(format!("{} not bought. {why}{}", name(b.key), give_back(image, b.inventory, b.key))),
+                Paid::Kept => Some(not_parked(&name(b.key))),
+                Paid::Drop => Some(String::new()),
+            };
+            if let Some(text) = failed {
+                tracing::warn!("shop buy: item {:#x} ended at state {state:?}: {}", b.key, if text.is_empty() { "the player is another one: dropped" } else { &text });
+                *PAID.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                *guard = None;
+                if !text.is_empty() {
+                    menu::status(text);
+                }
+                return;
+            }
+        }
         let refund = match b.step {
             Step::Refund { paid } => Some(paid),
             _ => None,
@@ -2326,8 +2407,14 @@ fn buy_tick() {
             }
             Err(why) => {
                 tracing::warn!("shop buy: item {:#x} failed: {why}", b.key);
-                let back = give_back(image, b.inventory, b.key);
-                let text = format!("{} not bought. {why}{back}", name(b.key));
+                // On the PS5 only a step after the add can come here: the vehicle is there, so its price is not given back.
+                let text = if cfg!(feature = "ps5") {
+                    *PAID.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    not_parked(&name(b.key))
+                } else {
+                    let back = give_back(image, b.inventory, b.key);
+                    format!("{} not bought. {why}{back}", name(b.key))
+                };
                 *guard = None;
                 menu::status(text);
             }
@@ -2417,6 +2504,8 @@ struct Payment {
     ticket: u64,
     save: u64,
     bid: Option<crate::shopconcierge::Bid>,
+    /// Who pays (PS5, [`who`]).
+    who: [u64; 3],
 }
 static PREPAY: std::sync::Mutex<Option<Payment>> = std::sync::Mutex::new(None);
 /// The purchase under way whose price was taken: (key, price). It is had by
@@ -2543,7 +2632,7 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
         match crate::shopmoney::start(image, inventory, crate::shopmoney::Ask::Charge(price), "a shop purchase") {
             Ok(ticket) => {
                 tracing::info!("shop pay: {name} ({key:#x}): taking the game's price {} first", crate::shopmoney::money(i64::from(price)));
-                *PREPAY.lock().unwrap_or_else(|e| e.into_inner()) = Some(Payment { key, price, ticket, save, bid });
+                *PREPAY.lock().unwrap_or_else(|e| e.into_inner()) = Some(Payment { key, price, ticket, save, bid, who: who(image) });
                 menu::status_args("Paying {0} for {1}.", &[&larp_i18n::money(i64::from(price)), &name]);
             }
             Err(why) => {
@@ -2589,7 +2678,7 @@ unsafe fn finish_hangar(image: usize, key: u32, price: u32, save: u64) {
 /// As `call`.
 unsafe fn prepay_tick(image: usize) -> bool {
     let mut pre = PREPAY.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(Payment { key, price, ticket, save, bid }) = *pre else { return false };
+    let Some(Payment { key, price, ticket, save, bid, who: payer }) = *pre else { return false };
     let Some(o) = crate::shopmoney::take(ticket) else { return true };
     // Make ownership visible before releasing the payment slot. A second
     // press cannot start another charge between receipt and activation.
@@ -2605,6 +2694,11 @@ unsafe fn prepay_tick(image: usize) -> bool {
     let name = menu::catalog().iter().find(|e| e.key == key).map_or_else(|| format!("{key:#x}"), menu::shown);
     if (bid.is_some() || cfg!(feature = "ps5")) && (save != crate::modsave::generation() || !crate::modsave::ready()) {
         tracing::warn!("shop pay: save changed during checkout, discarding the old ticket");
+        return false;
+    }
+    // SAFETY: by contract.
+    if cfg!(feature = "ps5") && unsafe { who(image) } != payer {
+        tracing::warn!("shop pay: {name}: the player is another one since the payment, nothing is bought");
         return false;
     }
     if !o.charged() {
@@ -4041,6 +4135,23 @@ mod purchase_tests {
             assert!(r.faults.is_empty(), "{:?}", r.faults);
             assert_eq!(r.values[setting as usize], 23_456.0, "{name}");
         }
+    }
+
+    #[test]
+    fn a_paid_vehicle_is_asked_for_once_and_paid_for_once() {
+        // Another save was loaded: nothing at all, whatever the request says.
+        for (adding, there, state) in [(true, false, Some(6)), (true, true, Some(5)), (false, true, None), (true, false, Some(1))] {
+            assert_eq!(paid_next(false, adding, there, state, 99), Paid::Drop);
+        }
+        // Ended, but it does not show yet: wait, then the money back. Never a second add: there is no such answer.
+        assert_eq!([0, 29].map(|s| paid_next(true, true, false, Some(5), s)), [Paid::Wait, Paid::Wait]);
+        assert!([Some(5), None, Some(1), Some(6)].iter().all(|&s| matches!(paid_next(true, true, false, s, 30), Paid::Back(_))));
+        assert!(matches!(paid_next(true, true, false, Some(6), 0), Paid::Back(_)));
+        assert_eq!([Some(5), None].map(|s| paid_next(true, true, true, s, 0)), [Paid::Go, Paid::Go]);
+        // It is there and only the parking failed: no money back.
+        assert_eq!(paid_next(true, false, true, Some(6), 0), Paid::Kept);
+        assert_eq!([29, 30].map(|s| paid_next(true, false, true, Some(1), s)), [Paid::Wait, Paid::Kept]);
+        assert_eq!(paid_next(true, false, true, Some(5), 40), Paid::Go);
     }
 
     #[test]
