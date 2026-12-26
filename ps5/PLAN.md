@@ -229,16 +229,17 @@ The save part found 3 stacks, $6,531; the game's map screen shows $5,077 in the 
 
 ## Private alpha: PROPOSED, WAITING FOR THE USER (2026-12-26)
 
-Photographs are nice, not required. Homes, businesses, staff and pets come after it.
+The user wants photographs in it (2026-12-26). Buying homes, businesses, staff and pets comes after it.
 
-1. The new menu once on the PS5 (run 5), with proof that the game gets its memory back after each page; then without the limit of 10 drawings (run 6).
+1. The new menu once on the PS5: done, run 5 on 2026-12-26 (36e85e2). Then 30 pages, opened and closed several times, with photographs (run 6).
 2. The real controller. First a run in which the hook only counts, and the four open cases in MENU.md solved, each with a test. The user picks the button.
 3. A full copy of the nine save slots with checksums, checked for completeness, and written steps to put them back. Before any purchase.
 4. One vehicle bought with the game's money: price, money before and after in the log and on the screen, the vehicle there, all of it still right after save,
    close and start. Then one that costs too much: refused, money unchanged. The user confirms the first purchase.
 5. Jason as well as Lucia, and one longer session without a crash.
 6. Simple install, a way to remove it, a save backup for others.
-7. The licence question settled before anyone gets a copy.
+7. The licence question settled before anyone gets a copy. **For the user to decide:** may the photographs go out with it? They are PandaMart's, pictures of the
+   game, and its NOTICE.txt names no licence for them. Otherwise each player makes the file from PandaMart's own release with `tools/photos.py`.
 
 **Does one cheap vehicle need ROOM_CHECK and UNLOCK_GATE? Read in the code only, nothing tried:** not if two things are true, and both can be asked before any
 money moves.

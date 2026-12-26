@@ -16,8 +16,11 @@ ticks 7.6, 8.9 and 39.4 ms, map, weapon wheel and phone whole afterwards, $5,077
 | Next | phonemod.ini | What is new in it | Passed when |
 |---|---|---|---|
 | 5 | as 4, in a build with the early names; `LARP_TEST_KEYS=open@70\|down@80\|ok@90\|down@100\|down@110\|back@120\|r1@130\|close@150`, `PS5_SECONDS=165` | the second window; the game's button pictures; the game's names; the display's heap in the log | 7 drawings, none without a press; window, pictures and names ("Avarus", not "avarus") are seen; the heap and the versions stop growing after a few drawings |
-| 6 | as 5, without a limit of 10 | only if run 5 shows that old drawings come back | 30 pages, the same heap |
+| 6 | as 5, with `photos.bin` in the folder and no limit of 10 | photographs, 256 KB of the game's direct memory; the second use of a place; closing and opening again | 30 pages in at least three openings; the third and later photographs are the right ones; the displays' heap the same after each closing |
 | 7 | a hook on the pad that only counts | after the user has seen the menu | the three open questions in MENU.md, "The controller" |
+
+**Run 5 passed** (2026-12-26, 36e85e2): version accepted, 7 drawings, the game's names, prices and button pictures, $5,077, slowest tick 27.6 ms, both hooks out, no
+crash, all nine save slots the same.
 
 Before every run: `patch-server.elf` and `patch-web.elf` run on the PS5 (the user's repair for the game's closing error). They are never stopped by a test.
 

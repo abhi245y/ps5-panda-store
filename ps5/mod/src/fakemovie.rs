@@ -194,7 +194,6 @@ pub fn begin() -> [std::thread::JoinHandle<()>; 2] {
 /// The payload loses the movie while the menu shows, then finds it again, then leaves.
 fn hidden_on_every_way_out(s: &Screen) {
     let hud = s.hud.load(Relaxed);
-    let drawn = s.drawn.swap(0, Relaxed);
     let on = || IT.lock().unwrap().things.values().filter(|t| t.1 && t.2).count();
     // SAFETY: mapped by the test; the last list is still in it.
     let take = || unsafe { paint::paint((&raw const *s).cast_mut(), hud, false, 0, || 2 << 20) };
@@ -249,17 +248,17 @@ fn hidden_on_every_way_out(s: &Screen) {
     s.seq.fetch_add(2, Relaxed);
     take();
     assert_eq!(on(), 0, "drawn after it left");
-    // Why nothing is drawn, each time in another movie: ten drawings made, less than 1 MB free, the new shape missing in
+    // Why nothing is drawn, each time in another movie: less than 1 MB free, the new shape missing in
     // the display's tree. After that last one never again, in no movie.
     s.left.store(0, Relaxed);
     s.leave.store(0, Relaxed);
     let plenty: fn() -> u64 = || 2 << 20;
-    for (count, free, tree, step, new) in [(1_000, plenty, 1, 14, 0), (0, || (1 << 20) - 1, 1, 13, 0), (0, plenty, 2, 12, 2), (0, plenty, 1, 12, 0)] {
+    let little: fn() -> u64 = || (1 << 20) - 1;
+    for (free, tree, step, new) in [(little, 1, 13, 0), (plenty, 2, 12, 2), (plenty, 1, 12, 0)] {
         // SAFETY: such an object is that long; see `list`.
         let other = Box::leak(Box::new(unsafe { *(hud as *const [u64; 0x300]) })) as *const _ as u64;
         let before = IT.lock().unwrap().things.len();
         paint::STANDIN.store(tree, Relaxed);
-        s.drawn.store(count, Relaxed);
         s.hud.store(other, Relaxed);
         s.on.store(1, Relaxed);
         s.beat.fetch_add(1, Relaxed);
@@ -271,7 +270,6 @@ fn hidden_on_every_way_out(s: &Screen) {
         assert!(s.painted.load(Relaxed) == 0 && s.shown.load(Relaxed) == 0);
         it.things.values_mut().for_each(|t| t.2 = false); // that one empty shape
     }
-    s.drawn.store(drawn, Relaxed);
     s.failed.store(0, Relaxed);
 }
 

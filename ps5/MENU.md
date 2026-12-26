@@ -96,17 +96,18 @@ only classes that were in use when the copy was made can be created there. So th
 - **PandaMart's release has them**: `PandaMart-v8.zip`, folder `plugins/catalog`: 147 vehicles, 89 buildings, 32 pets and a few more, mostly 640 x 360 PNG, each
   named by the item's key. The player would copy that folder to the PS5, as on the PC. Nothing of it is in this repository. Its NOTICE.txt names no
   licence for the photographs: they are pictures of the game, so they are not passed on by us. Without the folder the window has no picture.
-- **In memory** one is 640 x 368 dots as BC1 in 4 KB tiles: 640 x 384, 120 KB, in direct memory. The shared memory (0x78000 for the screen's part) cannot carry one: a second piece is needed.
-- **The way** (KEYS, tried on a PS5): direct memory, a texture (0x1bcbcd0), a dictionary for it (0x3fcf5d0, 0x3fcfb00), then `flash.display.Loader` with
-  `img://<dictionary>/<texture>`. A loader keeps its picture for good.
-- **How many: not 32.** That number (4 MB) stood here on 2026-12-26 and was wrong: the largest free piece of direct memory measured in the game was
-  1 MB (PLAN.md, 2026-12-24, one moment, with the 528 KB test loaded). All photographs kept for good cannot be the way, with 147 vehicles in the list.
-- **Proposed instead, not tried:** two places of 128 KB (256 KB in all), each with one texture and one loader made once. For another entry: hide the
-  loader, write the new pixels into the place that is not shown, show it some frames later. Nothing is given back while the game runs, so nothing can point at
-  memory that is gone; what is not known is whether the picture then shows old or mixed pixels for a moment (the graphics chip's own copy of them).
-  KEYS left this way out for that reason. Only the PS5 can answer it. If the memory is refused, or it does not look clean: a window without a photograph.
-- **Reach:** the game's code has jumps to the three memory calls (0x8f669f0 allocate, 0x8f66a00 size, 0x8f66a10 map), so the payload can ask for them as for
-  any function. Missing: the texture's constructor takes eight arguments, the helper passes seven.
+- **In memory** one is 640 x 384 dots as BC1 in 4 KB tiles, 120 KB, in direct memory.
+- **The way** (`mod/src/photos.rs`; KEYS', tried on a PS5): direct memory, a texture (0x1bcbcd0), a dictionary for it (0x3fcf5d0, 0x3fcfb00), then
+  `flash.display.Loader` with `img://<dictionary>/<texture>`. A loader keeps its picture for good. The calls run in the same hook call of a script as all others;
+  the thread cells these functions use fill themselves (read in the program).
+- **Memory.** The largest free piece of direct memory measured in the game was 1 MB (PLAN.md, 2026-12-24, one moment). KEYS asks for 9.4 MB and got it on
+  some starts, on others not. So this asks once for 256 KB: two places, each with one texture made once. The next photograph is written into the place that
+  is not shown. Nothing is given back while the game runs, so nothing can point at memory that is gone. A new start in the same run of the game finds its
+  dictionary again and takes the places over. Refused, or anything looks different from KEYS' notes: no photographs in that run, the rest of the menu stays.
+- **Only the PS5 can answer** whether the new dots show in a loader that already has its picture: KEYS never wrote over a texture in use. The third photograph
+  of a run is the first that needs it. If the old one stays, the way out is a texture for each photograph shown.
+- **The file:** `tools/photos.py` makes `photos.bin` (30 MB, 246 photographs: vehicles, buildings, pets and the few others) out of the release's `catalog` folder, on the
+  laptop. It belongs into /data/pandamart. Neither goes into this repository, and whether it may go out with an alpha is a question for the user (PLAN.md).
 
 ## The controller: design
 
@@ -159,8 +160,11 @@ the menu would also act in the game.
 
 On the stand every further drawing leaves about 10 KB. In the game they should come back: the display keeps versions of its tree (holder +0x5330). 0x1193730
 closes one, the drawing thread takes it (0x4f9600), and the next close frees what was drawn (0x509370). The stand has no drawing thread, so there nothing is
-freed. In the memory copy the thirteen screen movies hold 3 to 5 versions each after up to 9,064. **To be read once in the running game**: the log now writes the
-heap's use and the versions every 2 seconds. Until then the limit of 10 drawings a run stays.
+freed. In the memory copy the thirteen screen movies hold 3 to 5 versions each after up to 9,064. **In the running game they do** (run 5, 2026-12-26): four versions kept all the
+time, the count of freed ones going up, and the displays' heap at 3,784 KB before, 3,957 KB with the first page, 3,927 to 3,984 KB over seven drawings.
+After closing 3,982 KB: about 190 KB stay. By the code that is one block and not one for each opening: the helper makes a text, a box, a button and a
+picture once for each of the display's movies, hides them on closing and uses the same again (`paint.rs`, `Own`). Run 6 opens and closes several times to show it.
+The limit of 10 drawings a run is gone since then; less than 1 MB of free memory still stops all drawing.
 
 ## The 39 ms tick
 
@@ -172,9 +176,7 @@ without the mod ("went on without the mod" in the log). Nothing to change.
 - **The controller.** Presses come from the test keys only. The design is below; nothing of it is in the game.
 - **Buying and settings.** Their rows are grey and say "Not available yet". A press that would buy, open a link or change a setting is left out (`menu.rs`, `allowed`),
   until money is proven to go the right way.
-- **Photographs.** The window has the place, the helper the calls. The texture behind them is not made: "Photographs" below.
-- **Show on the map** (a waypoint to the chosen place): the markers are on the map already; the button is left out with the others.
-- Text widths: the plain font measured in the PS5's pictures (0.70 to 0.73 of the first estimate, `width` uses 0.8). The bold one is not measured.
+- **Photographs** are built and not yet tried on the PS5: "Photographs" above.
 
 ## What FruitBasket would make easier
 
