@@ -962,7 +962,9 @@ fn work(original: usize) {
     step(&"requests");
     crate::modaddr::tick(IMAGE.load(Ordering::Relaxed), original);
     #[cfg(feature = "ps5")]
-    crate::ps5::unlock::tick(IMAGE.load(Ordering::Relaxed));
+    if !crate::ps5::unlock::tick(IMAGE.load(Ordering::Relaxed)) {
+        return;
+    }
     if part(&"buy") {
         buy_from_environment();
         ask_from_environment();
@@ -4222,7 +4224,7 @@ fn unlock_probe(now: u64) {
         _ => return,
     };
     // `<seconds>` in place of 1: the first pass then.
-    let given = larp_core::given::var("LARP_SHOP_UNLOCK").and_then(|v| v.parse::<u64>().ok());
+    let given = larp_core::given::var("LARP_SHOP_UNLOCK").and_then(|v| v.parse::<u64>().ok()).filter(|&v| v == 1 || cfg!(feature = "ps5"));
     let due = match given { Some(s @ 2..) => s * 1000 + if due == 100_000 { 0 } else { 5_000 }, _ => due };
     if now < due || given.is_none_or(|v| v == 0) {
         return;
@@ -4241,7 +4243,7 @@ fn unlock_probe(now: u64) {
                 u8::from(owned.contains(&key)), ask(vise::UNLOCK::_UNLOCK_IS_VALID), ask(vise::UNLOCK::UNLOCK_IS_UNLOCK_FLAG_SET), ask(vise::UNLOCK::UNLOCK_IS_UNLOCKED), ask(vise::UNLOCK::UNLOCK_IS_VISIBLE), ask(vise::UNLOCK::_UNLOCK_IS_NEW), ask(vise::UNLOCK::_UNLOCK_IS_LOOTABLE)
             );
         }
-        let locked: Vec<&str> = include_str!("vehicles.tsv").lines().filter_map(|l| l.split_once('\t')).filter(|(k, _)| {
+        let locked: Vec<&str> = include_str!("vehicles.tsv").lines().filter(|_| cfg!(feature = "ps5")).filter_map(|l| l.split_once('\t')).filter(|(k, _)| {
             u32::from_str_radix(k.trim_start_matches("0x"), 16).is_ok_and(|k| call(image + vise::UNLOCK::UNLOCK_IS_UNLOCK_FLAG_SET, &[u64::from(k), 0])[0] & 0xff == 0)
         }).map(|x| x.1).collect();
         // The cash, before and after it is let through; 5 s later the second pass shows it as it was.
