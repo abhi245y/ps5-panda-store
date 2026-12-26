@@ -98,9 +98,6 @@ const VALUES: usize = 11 * SHAPES + 10 * TEXTS + 5 * ICONS + 6;
 const HTML: usize = 640;
 /// The step of [`draw`] that finds the display tree not whole; after it no movie is drawn in again.
 const NOT_PLACED: u32 = 12;
-/// Drawings in one run, then step 14. A guard for the tests, until the game's own numbers are known (step 13: less than
-/// 1 MB free before a drawing). A drawing is made when something on the page changes, not at every frame.
-const MOST: u32 = 10;
 const FOR_GOOD: u32 = 2;
 /// The payload gone or the game's scripts asleep (its pause menu): hidden after this.
 const SILENT_NS: u64 = 500_000_000;
@@ -646,10 +643,9 @@ unsafe fn step(s: *mut Screen, object_taken: u64, leaving: bool, current: bool, 
             core::ptr::copy_nonoverlapping(&raw const (*s).list, &raw mut (*o).list, 1);
             core::sync::atomic::fence(Acquire);
             if (*s).seq.load(Relaxed) == want {
+                // A drawing is made when something on the page changes, not at every frame.
                 let failed = if free() < 1 << 20 {
                     13
-                } else if (*s).drawn.load(Relaxed) >= MOST {
-                    14
                 } else {
                     painted.store(object_taken, Release); // before the first of it can show
                     draw(s, o)

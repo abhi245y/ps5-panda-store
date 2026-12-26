@@ -218,11 +218,17 @@ fn a_slow_or_ended_payload_does_not_stop_the_game() {
 }
 
 /// Memory is copied both ways, and what is not there is refused.
+extern "C" fn eight(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64) -> u64 {
+    [a, b, c, d, e, f, g, h].iter().fold(0, |n, v| n * 10 + v)
+}
+
 fn memory_goes_both_ways() {
     static THERE: [AtomicU64; 3000] = [const { AtomicU64::new(7) }; 3000];
     static ANSWER: AtomicU32 = AtomicU32::new(0);
     let at = shared(3);
     let c: *mut Channel = at.cast();
+    CONTROL.code_start.store(eight as *const () as u64, Relaxed);
+    CONTROL.code_end.store(eight as *const () as u64 + 1, Relaxed);
     beside(c, 0.4, || {
         start(at, || {
             let there = THERE.as_ptr() as usize;
@@ -236,7 +242,12 @@ fn memory_goes_both_ways() {
                 && THERE[0].load(Relaxed) == 7 // this process has its own
                 && !outside::read(0x10, &mut got[..8])
                 && !outside::write(0x10, &new[..8])
-                && outside::read(there, &mut got[..8]);
+                && outside::read(there, &mut got[..8])
+                && {
+                    // SAFETY: the same function there.
+                    let f: extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64) -> u64 = unsafe { std::mem::transmute(outside::function(eight as *const () as usize)) };
+                    f(1, 2, 3, 4, 5, 6, 7, 8) == 12_345_678
+                };
             ANSWER.store(if ok { 42 } else { 1 }, Relaxed);
             outside::kept(1)[0] = u64::from(ANSWER.load(Relaxed));
             false
@@ -365,6 +376,9 @@ fn the_mod_runs_beside_the_game() {
     let folder = std::env::temp_dir().join(format!("pandamart-split-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("phonemod.ini"), format!("LARP_PARTS={parts}\nLARP_TEST_MOVE=Peewees@1\nLARP_TEST_KEYS={}\n", std::env::var("PS5_KEYS").unwrap_or_else(|_| "open@0.5|ok@0.8|down@1.1|ok@1.4|ok@1.7|back@2|back@2.3|r1@2.6|ok@2.9".into()))).unwrap();
+    if let Some(p) = std::env::var_os("PS5_PHOTOS") {
+        std::os::unix::fs::symlink(p, folder.join("photos.bin")).unwrap();
+    }
     let at = shared(0);
     // SAFETY: one thread so far.
     let game = unsafe { fork() };
@@ -456,6 +470,9 @@ fn the_mod_runs_beside_the_game() {
     assert!(!whole || log.contains("world: began"), "the world never began");
     assert!(!log.contains("a missing function was called") && !log.contains("away from the work thread"));
     assert!(unmarked.is_empty(), "the game was given addresses of this process");
+    if let Some(n) = std::env::var("PS5_FILLED").ok().and_then(|v| v.parse::<u64>().ok()) {
+        assert_eq!(super::photos::FILLED.load(Relaxed), n, "photographs written into the game");
+    }
 }
 
 pub fn main() {

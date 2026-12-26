@@ -13,7 +13,7 @@ pub const STOPPED: u32 = 4; // nobody's, for good: the payload has ended its las
 
 /// [`Channel::op`]
 pub const NATIVE: u32 = 0; // the native handler at `at` with `args`
-pub const FUNCTION: u32 = 1; // the function at `at` with the first seven `args`
+pub const FUNCTION: u32 = 1; // the function at `at` with the first eight `args`
 pub const LOCK: u32 = 2; // as FUNCTION, and `also` undoes it
 pub const UNLOCK: u32 = 3;
 pub const READ: u32 = 4; // `size` bytes at `at` into `data`

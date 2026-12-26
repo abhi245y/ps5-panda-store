@@ -125,7 +125,7 @@ fn settle(at: u64) -> bool {
     }
     OWED.store(n, Relaxed);
     if f != 0 {
-        function(f)(a, 0, 0, 0, 0, 0, 0);
+        function(f)(a, 0, 0, 0, 0, 0, 0, 0);
     } else if a != 0 {
         // SAFETY: HOLD has written to it in this same hook call.
         unsafe { put_back(a, &raw const v) };
@@ -171,8 +171,8 @@ unsafe fn overdue(c: *mut Channel) {
     }
 }
 
-type Function = extern "C" fn(u64, u64, u64, u64, u64, u64, u64) -> u64;
-/// The payload sends functions of the game that take up to seven whole numbers;
+type Function = extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
+/// The payload sends functions of the game that take up to eight whole numbers;
 /// one that takes fewer does not look at the rest.
 fn function(at: u64) -> Function {
     // SAFETY: as above.
@@ -220,11 +220,11 @@ unsafe fn serve(c: *mut Channel) {
                 let handler: extern "C" fn(*mut Context) = core::mem::transmute(at as usize);
                 handler(&mut context);
             }
-            FUNCTION => (*c).results[0] = function(at)(a[0], a[1], a[2], a[3], a[4], a[5], a[6]),
+            FUNCTION => (*c).results[0] = function(at)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]),
             LOCK => {
                 ok = owe([(*c).also, a[0], 0]);
                 if ok {
-                    (*c).results[0] = function(at)(a[0], 0, 0, 0, 0, 0, 0);
+                    (*c).results[0] = function(at)(a[0], 0, 0, 0, 0, 0, 0, 0);
                 }
             }
             UNLOCK => ok = settle(a[0]),

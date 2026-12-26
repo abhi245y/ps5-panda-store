@@ -226,11 +226,11 @@ pub static UNLOCK_AT: AtomicUsize = AtomicUsize::new(0);
 const STUBS: usize = 64;
 static TARGETS: [AtomicUsize; STUBS] = [const { AtomicUsize::new(0) }; STUBS];
 
-/// Takes what a caller may pass, up to seven whole numbers: one with fewer leaves the
+/// Takes what a caller may pass, up to eight whole numbers: one with fewer leaves the
 /// rest as it was, and the function there does not look at it.
-extern "C" fn stub<const N: usize>(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64) -> u64 {
+extern "C" fn stub<const N: usize>(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64) -> u64 {
     let Some(ch) = channel() else { return 0 };
-    let (at, args) = (TARGETS[N].load(Relaxed), [a, b, c, d, e, f, g]);
+    let (at, args) = (TARGETS[N].load(Relaxed), [a, b, c, d, e, f, g, h]);
     if !in_game(at) {
         end_here(ch, "a call of something that is no code of the game");
     }
@@ -245,7 +245,7 @@ extern "C" fn stub<const N: usize>(a: u64, b: u64, c: u64, d: u64, e: u64, f: u6
 }
 
 /// A function here that calls the game's function at `at` there. The mod's own types for
-/// these functions stay as they are: all take up to seven whole numbers or addresses.
+/// these functions stay as they are: all take up to eight whole numbers or addresses.
 pub fn function(at: usize) -> usize {
     macro_rules! table { ($($n:literal)*) => { [$(stub::<$n> as *const () as usize),*] } }
     static TABLE: std::sync::LazyLock<[usize; STUBS]> = std::sync::LazyLock::new(|| {

@@ -259,6 +259,26 @@ extern "C" fn keep(_: u64, at: usize) {
     }
 }
 
+/// The system's direct memory as photos.rs asks for it; with PS5_NO_DIRECT it is all taken.
+extern "C" fn direct(from: u64, to: u64, n: u64, align: u64, kind: c_int, at: *mut u64) -> c_int {
+    assert_eq!((from, to, n % 0x1_0000, align, kind), (0, 1 << 33, 0, 0x1_0000, 0xb));
+    if std::env::var_os("PS5_NO_DIRECT").is_some() {
+        return 0x8002_0023_u32 as c_int;
+    }
+    // SAFETY: the caller's cell.
+    unsafe { at.write(0x7000_0000) };
+    0
+}
+extern "C" fn direct_size() -> u64 {
+    1 << 33
+}
+extern "C" fn direct_map(at: *mut u64, n: usize, prot: c_int, flags: c_int, physical: u64, align: u64) -> c_int {
+    assert_eq!((prot, flags, physical, align), (0xf3, 0x40_0000, 0x7000_0000, 0x1_0000));
+    // SAFETY: new memory at a place of its own, on a border of 64 KB; the caller's cell.
+    unsafe { at.write(mmap(0x30_0000_0000 as *mut c_void, n, 3, FIXED | 0x20, -1, 0) as u64) };
+    0
+}
+
 /// The copy in this process, ready to be called.
 pub fn title(copy: &Path) {
     let program = copy.parent().expect("the copy lies beside the program");
@@ -274,7 +294,9 @@ pub fn title(copy: &Path) {
     // Its small heaps were copied while the game used them, so their lists do not fit together. New memory comes
     // from here. mov rax, target; jmp rax
     for (at, to) in [(0x50_f450, take as *const () as usize), (0x50_eb50, take_near as *const () as usize), (0x137_e0b0, take_again as *const () as usize), (0x50_acc0, keep as *const () as usize),
-        (0x50_d8b0, take_plain as *const () as usize), (0x345_7840, take_aligned as *const () as usize), (0x50_fc00, take_pages as *const () as usize)] {
+        (0x50_d8b0, take_plain as *const () as usize), (0x345_7840, take_aligned as *const () as usize), (0x50_fc00, take_pages as *const () as usize),
+        // Direct memory (photos.rs): jumps of 16 bytes to the system.
+        (0x8f6_69f0, direct as *const () as usize), (0x8f6_6a00, direct_size as *const () as usize), (0x8f6_6a10, direct_map as *const () as usize)] {
         let mut code = [0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0];
         code[2..10].copy_from_slice(&to.to_le_bytes());
         // SAFETY: as above; all of them begin with more than these twelve bytes of their own.

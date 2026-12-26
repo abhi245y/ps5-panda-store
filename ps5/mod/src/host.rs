@@ -291,6 +291,9 @@ pub mod menu;
 #[cfg(feature = "split")]
 #[path = "specs.rs"]
 mod specs;
+#[cfg(feature = "split")]
+#[path = "photos.rs"]
+pub mod photos;
 #[cfg(all(feature = "split", feature = "fakegame"))]
 #[path = "../../split/paint.rs"]
 pub mod paint;

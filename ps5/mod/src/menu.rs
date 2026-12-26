@@ -278,15 +278,15 @@ struct Side {
     /// Names and values, and how much of a bar is full.
     facts: Vec<(String, String, Option<f32>)>,
     text: String,
-    /// The photograph's file, only when the helper can show it.
-    picture: Option<std::path::PathBuf>,
+    /// The photograph, once it is in the game (photos.rs): its dictionary and its number there.
+    picture: Option<(i64, i32)>,
 }
 
 /// The bar's full length: a round number a little above the fastest car of the shop's list.
 const FASTEST: f32 = 200.0;
 
 /// `c` with what the game says of it. None when beside its own page there is only the name left to say.
-fn side(c: app::Chosen, specs: super::specs::Specs) -> Option<Side> {
+fn side(c: app::Chosen, specs: super::specs::Specs, picture: Option<(i64, i32)>) -> Option<Side> {
     let mut facts = Vec::new();
     if let Some(v) = specs.class {
         facts.push(("Class".to_owned(), v.to_owned(), None));
@@ -310,13 +310,9 @@ fn side(c: app::Chosen, specs: super::specs::Specs) -> Option<Side> {
     }
     let (price, owned) = (c.price, c.owned);
     let price = if owned.as_deref() == Some(price.as_str()) || price.starts_with("Owned") { String::new() } else { price };
-    let picture = c.picture.filter(|p| PICTURES && p.is_file());
     let bare = c.page && facts.is_empty() && picture.is_none();
     (!bare).then(|| Side { key: c.key, kicker: c.group, title: c.name, price, owned, facts, text: text.join(" "), picture })
 }
-
-/// The game does not get pictures yet: how is written in ../../MENU.md, "Pictures". Here they show in the drawings only.
-const PICTURES: bool = cfg!(feature = "fakegame");
 
 fn beside(s: &mut Sheet, d: &Side) {
     let [px, py, pw, most] = SIDE;
@@ -340,10 +336,9 @@ fn beside(s: &mut Sheet, d: &Side) {
     let tall = (begin + facts + text + 28.0 - py).min(most);
     s.fill([px, py, pw, tall], 18.0, BACK);
     s.fill([px + 18.0, py, pw - 36.0, 4.0], 0.0, SOLID | GREEN);
-    if d.picture.is_some() {
+    if let Some((dictionary, texture)) = d.picture {
         s.fill(photo, 0.0, 0xff15_171c);
-        // Each photograph a dictionary of its own, by the entry's key, with one texture in it.
-        s.0.picture = Picture { dictionary: d.key.into(), texture: 1, wide: 640, high: 360, x: photo[0], y: photo[1], w: photo[2], h: photo[3] };
+        s.0.picture = Picture { dictionary, texture, wide: super::photos::WIDE, high: super::photos::HIGH, x: photo[0], y: photo[1], w: photo[2], h: photo[3] };
     }
     s.text([x, head, w, 30.0], 23, GREEN, LEFT, false, &d.kicker);
     s.text([x, head + 30.0, w, 52.0], 38, INK, LEFT, true, &d.title);
@@ -711,14 +706,17 @@ pub(crate) fn tick(image: usize) {
             locked(p, &shop::phone_app().1);
         }
         // SAFETY: on the work thread within a tick.
-        let beside = page.as_ref().and_then(|_| app::at_cursor()).map(|c| unsafe { (super::specs::of(image, c.key), c) }).and_then(|(v, c)| side(c, v));
+        let beside = page.as_ref().and_then(|_| app::at_cursor()).map(|c| unsafe { (super::specs::of(image, c.key), c) }).and_then(|(v, c)| {
+            let picture = super::photos::show(image, c.key);
+            side(c, v, picture)
+        });
         if moved || changed || beside != st.side {
             st.side = beside.clone();
             let list = page.map(|p| sheet(&p, beside.as_ref()));
             if list != st.last {
                 #[cfg(feature = "fakegame")]
                 if let Some(l) = &list {
-                    dump(l, beside.and_then(|b| b.picture));
+                    dump(l, beside.filter(|b| b.picture.is_some()).and_then(|_| app::at_cursor()).and_then(|c| c.picture));
                 }
                 publish(list.as_deref());
                 LISTS.fetch_add(1, Relaxed);
@@ -791,7 +789,7 @@ mod tests {
             owned: (n % 3 == 0).then(|| "Yours x2".into()),
             facts: (0..n % 9).map(|i| (format!("Fact {i}"), "V".repeat(40), (i % 2 == 0).then_some(3.0))).collect(),
             text: "Words of the shop. ".repeat(n % 100),
-            picture: (n % 4 < 2).then(|| "x.png".into()),
+            picture: (n % 4 < 2).then_some((9, 1)),
         }
     }
 
@@ -845,11 +843,12 @@ mod tests {
     fn beside_an_entrys_own_page_only_the_price_is_said_again() {
         let c = app::Chosen { key: 1, name: "Comet".into(), group: "Cars".into(), price: "$100".into(), owned: None, about: "A car.".into(), lines: vec!["Doors: 2.".into(), "It is fast.".into()], picture: None, page: false };
         let v = crate::ps5::specs::Specs { class: Some("Sports car"), mph: Some(174), kg: Some(1700) };
-        let d = side(c.clone(), v).unwrap();
+        let d = side(c.clone(), v, None).unwrap();
         assert_eq!((d.facts.len(), d.text.as_str(), d.price.as_str()), (4, "A car. It is fast.", "$100"));
         let c = app::Chosen { page: true, ..c };
-        assert_eq!(side(c.clone(), Default::default()), None);
-        let d = side(c, v).unwrap();
+        assert_eq!(side(c.clone(), Default::default(), None), None);
+        assert!(side(c.clone(), Default::default(), Some((9, 1))).is_some(), "a photograph alone is worth the window");
+        let d = side(c, v, None).unwrap();
         assert_eq!((d.facts.len(), d.text.as_str(), d.price.as_str()), (3, "", "$100"));
     }
 
