@@ -71,7 +71,7 @@ pub(crate) mod daily;
 pub(crate) mod vault;
 use crate::modaddr::{Addr, internal, vise};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use crate::shop::{Item, call, joaat};
@@ -1703,6 +1703,24 @@ static ENDED: AtomicU64 = AtomicU64::new(0);
 static FROZEN: Mutex<Vec<[u32; 4]>> = Mutex::new(Vec::new());
 static TAKES: Mutex<Vec<[u32; 4]>> = Mutex::new(Vec::new());
 
+/// The mod is about to end. 1: nothing more is charged, money on its way back still comes. 2: nothing is under way any
+/// more, and nothing new begins.
+static CLOSING: AtomicU8 = AtomicU8::new(0);
+
+pub(crate) fn close(level: u8) {
+    CLOSING.fetch_max(level, Ordering::AcqRel);
+}
+
+#[cfg(feature = "split")]
+pub(crate) fn is_closed() -> bool {
+    CLOSING.load(Ordering::Acquire) != 0
+}
+
+/// Whether the mod's end stands in the way of `ask`.
+fn closed(level: u8, ask: &Ask) -> bool {
+    level > 1 || level == 1 && !matches!(ask, Ask::Income(_))
+}
+
 /// No request out and no outcome waiting for its owner: money and the
 /// owners' state agree now.
 pub(crate) fn idle() -> bool {
@@ -1871,6 +1889,9 @@ pub(crate) unsafe fn buy(image: usize, inventory: u32, slip: larp_hle::settings:
 /// player's.
 pub(crate) unsafe fn start(image: usize, inventory: u32, ask: Ask, who: &'static str) -> Result<u64, String> {
     let mut job = JOB.lock().unwrap_or_else(|e| e.into_inner());
+    if closed(CLOSING.load(Ordering::Acquire), &ask) {
+        return Err("The shop is closing. Nothing was charged.".into());
+    }
     if daily::busy() || vault::busy() || job.is_some() {
         return Err("Another payment is in progress. Try again in a moment.".into());
     }
@@ -2319,6 +2340,11 @@ pub(crate) unsafe fn phone_money(image: usize, inventory: u32) -> (i64, i64) {
 #[cfg(test)]
 mod payment_tests {
     use super::*;
+
+    #[test]
+    fn a_closing_shop_takes_nothing_and_still_gives_back() {
+        assert!(closed(1, &Ask::Charge(1)) && !closed(1, &Ask::Income(1)) && !closed(0, &Ask::Charge(1)) && closed(2, &Ask::Income(1)));
+    }
 
     fn cash(n: u32, count: i64) -> Item {
         Item { id: CASH, guid: [0x8000_0000, 0, 1, n], parent: [n; 4], count, slot: 1 }

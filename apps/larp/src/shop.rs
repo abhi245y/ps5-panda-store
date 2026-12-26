@@ -1616,6 +1616,8 @@ struct Buy {
     request: u64,
     since: Instant,
     bought: [u32; 4],
+    /// What it is added to: personal storage, or the garage itself ([`first_place`]).
+    into: [u32; 4],
     garage: [u32; 4],
     slot: u32,
     property: u32,
@@ -1632,6 +1634,11 @@ struct Buy {
     who: [u64; 3],
     /// PS5: since when there is no player ([`pause`]).
     away: Option<Instant>,
+}
+
+/// Whether `c` is the bought `key`: not there before (`had`), and in `spot` if it was added to one.
+fn came(key: u32, spot: Option<u32>, c: &Item, had: &[[u32; 4]]) -> bool {
+    c.id == key && !had.contains(&c.guid) && spot.is_none_or(|s| c.slot == s)
 }
 
 /// The time without a player does not count: while `here` is false `since` stands still. True when there is a player.
@@ -1713,6 +1720,17 @@ struct Owed {
 static OWED: std::sync::Mutex<Option<Owed>> = std::sync::Mutex::new(None);
 /// PS5: who paid for the purchase under way (`PAID`); only that player gets money back.
 static PAYER: std::sync::Mutex<[u64; 3]> = std::sync::Mutex::new([0; 3]);
+
+/// Nothing paid for is still to come, and no money is on its way back. Never waits. Only right between two ticks, on
+/// the thread that makes them.
+#[cfg(feature = "split")]
+pub(crate) fn settled() -> bool {
+    OWED.try_lock().is_ok_and(|x| x.is_none())
+        && PREPAY.try_lock().is_ok_and(|x| x.is_none())
+        && BUY.try_lock().is_ok_and(|x| x.is_none())
+        && HOUSE.try_lock().is_ok_and(|x| x.is_none())
+        && crate::shopmoney::idle()
+}
 
 /// What is still owed after a try that brought `came`, and whether to try again.
 fn still_owed(left: u32, came: i64, tries: u32) -> (u32, bool) {
@@ -1970,7 +1988,7 @@ unsafe fn buy_start(image: usize, key: u32, paid_by: Option<[u64; 3]>) -> Result
         if get_item(image, inventory, personal_storage()).is_none() {
             return Err("This save has no garage the shop can use. Nothing was taken.".into());
         }
-        if let Some(why) = title_refuses(image, inventory, key, true) {
+        if let Some(why) = title_refuses(image, key) {
             return Err(why.into());
         }
         let mut top = personal_storage();
@@ -2012,7 +2030,12 @@ unsafe fn buy_start(image: usize, key: u32, paid_by: Option<[u64; 3]>) -> Result
             return Err("No bank account found. Nothing was taken.".into());
         };
         cash.drain(..cash.len().saturating_sub(3));
-        let had: Vec<_> = children(image, inventory, personal_storage()).into_iter().map(|c| c.guid).collect();
+        let mut below = children(image, inventory, personal_storage());
+        let into = first_place(cfg!(feature = "ps5"), &below, garage, slot);
+        if let Some(i) = into {
+            below = children(image, inventory, i.0);
+        }
+        let had: Vec<_> = below.into_iter().map(|c| c.guid).collect();
         // The ways the database lets this item be had: the cash one the
         // shop uses, and one that takes nothing (run 51).
         let n = (call(image + COSTS_COUNT, &[u64::from(key), 0])[0] as u32).min(8);
@@ -2063,12 +2086,18 @@ unsafe fn buy_start(image: usize, key: u32, paid_by: Option<[u64; 3]>) -> Result
         if cfg!(feature = "ps5") && paid_by.is_some_and(|p| p != [me[0], me[1], u64::from(inventory)] || same_player(who(image), p) != Some(true)) {
             return Err("The game changed the player.".into());
         }
-        let request = call(image + ADD_REQUEST, &[u64::from(inventory), add_struct(key, Some(payer.guid)) as u64])[0] & 0xffff_ffff;
+        let request = call(image + ADD_REQUEST, &[u64::from(inventory), match into {
+            Some((garage, slot)) => add_struct_to(key, 1, garage, slot, Some(payer.guid)),
+            None => add_struct(key, Some(payer.guid)),
+        } as u64])[0] & 0xffff_ffff;
+        if into.is_some() {
+            tracing::info!("shop buy: item {key:#x}: both places of the storage are taken: straight into the garage");
+        }
         tracing::info!("shop buy: item {key:#x}: add request {request:#x}, paying from {:08x}:{:08x} ({}), garage {:08x}:{:08x} slot {slot:#x} property {property:#x}", payer.guid[2], payer.guid[3], payer.count, garage[2], garage[3]);
         if request == 0 {
             return Err("The game refused the purchase.".into());
         }
-        Ok(Buy { bid: None, step: Step::Add { had, ended: false }, inventory, key, request, since: Instant::now(), bought: [0; 4], garage, slot, property, vehicle_type, paid_from: payer.guid, cash_before: payer.count, cash_at: (payer.parent, payer.slot), free: menu::free() && !free_key, payers: cash, who: [me[0], me[1], u64::from(inventory)], away: None })
+        Ok(Buy { bid: None, into: into.map_or(personal_storage(), |i| i.0), step: Step::Add { had, ended: false }, inventory, key, request, since: Instant::now(), bought: [0; 4], garage, slot, property, vehicle_type, paid_from: payer.guid, cash_before: payer.count, cash_at: (payer.parent, payer.slot), free: menu::free() && !free_key, payers: cash, who: [me[0], me[1], u64::from(inventory)], away: None })
     }
 }
 
@@ -2158,7 +2187,7 @@ unsafe fn buy_next(image: usize, b: &mut Buy) -> Result<bool, String> {
             Step::Add { had, .. } => {
                 // (On the PS5 `buy_tick` has seen it already.)
                 let seen = (b.bought != [0; 4]).then_some(b.bought);
-                let Some(new) = seen.or_else(|| children(image, b.inventory, personal_storage()).into_iter().find(|c| c.id == b.key && !had.contains(&c.guid)).map(|c| c.guid)) else {
+                let Some(new) = seen.or_else(|| children(image, b.inventory, b.into).into_iter().find(|c| came(b.key, (b.into == b.garage).then_some(b.slot), c, had)).map(|c| c.guid)) else {
                     // It may only not show yet, as below: a second add too early would be a second vehicle.
                     // On the PS5 it is never asked for again: `paid_next` ends it.
                     if cfg!(feature = "ps5") || b.since.elapsed().as_secs() < 3 {
@@ -2176,13 +2205,20 @@ unsafe fn buy_next(image: usize, b: &mut Buy) -> Result<bool, String> {
             }
             Step::Data => {
                 b.step = Step::Move;
+                if b.into == b.garage {
+                    // It is there already: only looked at, as after a move.
+                    b.since = Instant::now();
+                    return Ok(false);
+                }
                 call(image + MOVE_REQUEST, &[u64::from(b.inventory), move_struct(b.bought, b.garage, b.slot) as u64])
             }
             Step::Move => {
                 // A vanished request is not proof of parking. Allow the
                 // replicated inventory to catch up before reporting failure.
                 let parked = get_item(image, b.inventory, b.bought)
-                    .is_some_and(|v| v.id == b.key && v.parent == b.garage && v.slot == b.slot);
+                    .is_some_and(|v| v.id == b.key && v.parent == b.garage && v.slot == b.slot)
+                    // Added there, its place proves nothing about the step before: its record must name the spot too.
+                    && (b.into != b.garage || vehicle_data(image, b.inventory, b.bought).is_some_and(|d| d[0] != 0 && (d[1] >> 32) as u32 == b.slot && d[5] as u32 == b.property));
                 if !parked {
                     if b.since.elapsed().as_secs() < 3 {
                         return Ok(false);
@@ -2464,7 +2500,7 @@ fn buy_now(now: u64) {
                         b.since = Instant::now(); // it has its time to show from here on
                     }
                     // Seen once is there for good: a later look may fail to read it.
-                    if b.bought == [0; 4] && let Some(c) = children(image, b.inventory, personal_storage()).iter().find(|c| c.id == b.key && !had.contains(&c.guid)) {
+                    if b.bought == [0; 4] && let Some(c) = children(image, b.inventory, b.into).iter().find(|c| came(b.key, (b.into == b.garage).then_some(b.slot), c, had)) {
                         b.bought = c.guid;
                     }
                     b.bought != [0; 4]
@@ -2750,7 +2786,7 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
             }
         }
         if HOUSES.contains(&key) || HOMES.contains(&key) {
-            if let Some(why) = title_refuses(image, inventory, key, false) {
+            if let Some(why) = title_refuses(image, key) {
                 menu::status_args("{0} not bought. {1}", &[&name, &why]);
                 return true;
             }
@@ -2903,19 +2939,11 @@ unsafe fn prepay_tick(image: usize) -> bool {
     false
 }
 
-/// Why the title would refuse to add `key`. On the PS5 ROOM_CHECK is not ours, and only what the title's unlock list
-/// has can be let through (unlock.rs), so this is asked before the money and once more before the add. Elsewhere the
-/// hooks answer: never a reason.
-///
-/// # Safety
-/// As `call`.
-unsafe fn title_refuses(image: usize, inventory: u32, key: u32, vehicle: bool) -> Option<&'static str> {
+/// Why the title would refuse to add `key`. On the PS5 only what the title's unlock list has can be let through
+/// (unlock.rs), so this is asked before the money and once more before the add. Elsewhere the hook answers: never a reason.
+fn title_refuses(image: usize, key: u32) -> Option<&'static str> {
     if !cfg!(feature = "ps5") {
         return None;
-    }
-    // SAFETY: by contract; reads.
-    if vehicle && unsafe { free_slot(&children(image, inventory, personal_storage())) }.is_none() {
-        return Some("Your vehicle storage is full.");
     }
     #[cfg(feature = "ps5")]
     if !crate::ps5::unlock::known(image, key) {
@@ -2955,7 +2983,7 @@ unsafe fn vehicle_check(image: usize, inventory: u32, key: u32) -> Result<(), St
         if !has_free {
             return Err("This vehicle cannot be delivered. Nothing was taken.".into());
         }
-        if let Some(why) = title_refuses(image, inventory, key, true) {
+        if let Some(why) = title_refuses(image, key) {
             return Err(format!("{why} Nothing was taken."));
         }
         Ok(())
@@ -4162,6 +4190,13 @@ static ROOM_CHECK_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 /// The item whose add may over-fill its slot (no slot had room), 0 none.
 static OVERFILL: AtomicU32 = AtomicU32::new(0);
 
+/// Where a bought vehicle is added when it is not to go through personal storage: into the free garage spot itself. On the
+/// PS5 when both places of the storage (`below`) are taken: ROOM_CHECK, which lets a third one in on the PC, is not ours
+/// there. The title's own room check looks at the spot, so nothing that stands in it can be lost.
+fn first_place(ps5: bool, below: &[Item], garage: [u32; 4], slot: u32) -> Option<([u32; 4], u32)> {
+    (ps5 && free_slot(below).is_none()).then_some((garage, slot))
+}
+
 /// The first of personal storage's two vehicle slots that nothing in it takes.
 fn free_slot(below: &[Item]) -> Option<u32> {
     VEHICLE_SLOTS[..2].iter().copied().find(|s| !below.iter().any(|c| c.slot == *s))
@@ -4246,6 +4281,12 @@ fn unlock_probe(now: u64) {
         let locked: Vec<&str> = include_str!("vehicles.tsv").lines().filter(|_| cfg!(feature = "ps5")).filter_map(|l| l.split_once('\t')).filter(|(k, _)| {
             u32::from_str_radix(k.trim_start_matches("0x"), 16).is_ok_and(|k| call(image + vise::UNLOCK::UNLOCK_IS_UNLOCK_FLAG_SET, &[u64::from(k), 0])[0] & 0xff == 0)
         }).map(|x| x.1).collect();
+        // What lies in personal storage: its two vehicle slots decide whether a vehicle can be added.
+        #[cfg(feature = "ps5")]
+        {
+            log_tree(image, inventory, "storage", personal_storage(), 2, 0);
+            tracing::info!("shop unlock {pass}: vehicle slots {VEHICLE_SLOTS:x?}, free {:x?}, free garage spot {:x?}", free_slot(&children(image, inventory, personal_storage())), free_garage_spot(image, inventory));
+        }
         // The cash, before and after it is let through; 5 s later the second pass shows it as it was.
         #[cfg(feature = "ps5")]
         {
@@ -4358,6 +4399,12 @@ mod purchase_tests {
         assert_eq!(free_slot(&[]), Some(a));
         assert_eq!(free_slot(&[car(a), car(c)]), Some(b));
         assert_eq!(free_slot(&[car(b), car(a)]), None);
+        // Both taken: into the garage spot, on the PS5 only.
+        let spot = Some(([1, 2, 3, 4], b));
+        assert_eq!([(true, vec![car(a), car(b)]), (true, vec![car(a)]), (false, vec![car(a), car(b)])].map(|(ps5, x)| first_place(ps5, &x, [1, 2, 3, 4], b)), [spot, None, None]);
+        // The bought one: not there before, and where it was added.
+        let is = |had: &[[u32; 4]], spot| came(1, spot, &car(b), had);
+        assert!(is(&[], Some(b)) && is(&[], None) && !is(&[], Some(a)) && !is(&[[0; 4]], Some(b)) && !came(2, None, &car(b), &[]));
     }
 
     #[test]
