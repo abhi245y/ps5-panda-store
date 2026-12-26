@@ -243,7 +243,7 @@ static bool screen_out(void) {
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     syscall(SYS_thr_set_name, -1, "ps5-panda-store.elf"); /* in the process list, instead of payload.elf */
-    alarm(180 + 120); /* This process only. Every wait below is shorter. */
+    alarm(600 + 120); /* This process only. Every wait below is shorter. */
     begin("PandaMart, build " BUILD);
     read_settings();
     if (!access(STOP_FILE, F_OK)) { say("refused: " STOP_FILE " exists"); return 1; }

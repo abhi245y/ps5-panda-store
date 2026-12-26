@@ -1668,8 +1668,12 @@ struct Job {
     before_this: i64,
     since: Instant,
     work: Work,
-    /// PS5: whose money it is ([`crate::shop::who`]).
+    /// PS5: whose money it is ([`crate::shop::who`]), since when there is no player, and whether there was a time without.
     player: [u64; 3],
+    away: Option<Instant>,
+    was_away: bool,
+    /// PS5: the request's end when it came while there was no player: state, code, all cash then.
+    seen: Option<(i32, u32, i64)>,
 }
 
 impl Job {
@@ -1880,7 +1884,7 @@ pub(crate) unsafe fn start(image: usize, inventory: u32, ask: Ask, who: &'static
             return Err("Payments are not ready yet. Try again in a moment.".into());
         }
         let player = if cfg!(feature = "ps5") { crate::shop::who(image) } else { [0; 3] };
-        if cfg!(feature = "ps5") && player[2] != u64::from(inventory) {
+        if cfg!(feature = "ps5") && (player[2] != u64::from(inventory) || crate::shop::same_player(player, player).is_none()) {
             return Err("Payments are not ready yet. Try again in a moment.".into());
         }
         let all = stacks(image, inventory);
@@ -1963,7 +1967,7 @@ pub(crate) unsafe fn start(image: usize, inventory: u32, ask: Ask, who: &'static
         };
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         tracing::info!("money: #{id} for {who}: {ask:?} asked (request {request:#x}); cash before {}", money(before));
-        *job = Some(Job { id, who, ask, inventory, request, before, before_this: before, since: Instant::now(), work, player });
+        *job = Some(Job { id, who, ask, inventory, request, before, before_this: before, since: Instant::now(), work, player, away: None, was_away: false, seen: None });
         Ok(id)
     }
 }
@@ -2032,7 +2036,7 @@ unsafe fn charge_next(image: usize, job: &mut Job, this: i64, state: Option<i32>
         None
     } else {
         tracing::warn!("money: #{id}: the part of {} from {:08x}:{:08x} failed: state {state:?} code {code:#x}, cash moved {}", money(amount), payer.guid[2], payer.guid[3], money(this));
-        plan.paid += (-this).max(0);
+        plan.paid += (-this).clamp(0, if cfg!(feature = "ps5") { amount } else { i64::MAX });
         Some(if code == 0 { PAID_SHORT } else { code })
     };
     let remaining = plan.price - plan.paid;
@@ -2121,17 +2125,35 @@ unsafe fn charge_next(image: usize, job: &mut Job, this: i64, state: Option<i32>
 /// # Safety
 /// As [`start`].
 pub(crate) unsafe fn tick(image: usize) {
+    if JOB.try_lock().is_ok_and(|job| job.is_some()) {
+        // One moment of the game: no other save can come in between.
+        // SAFETY: by contract.
+        crate::shop::in_one_go(|| unsafe { tick_job(image) });
+    }
+}
+
+/// # Safety
+/// As [`start`].
+unsafe fn tick_job(image: usize) {
     let Ok(mut guard) = JOB.try_lock() else { return };
     let Some(job) = guard.as_mut() else { return };
     if cfg!(feature = "ps5") {
         // SAFETY: by contract.
-        match crate::shop::same_player(unsafe { crate::shop::who(image) }, job.player) {
-            // The time without a player does not count.
-            None => {
-                job.since = Instant::now();
-                return;
+        let same = crate::shop::same_player(unsafe { crate::shop::who(image) }, job.player);
+        if !crate::shop::pause(&mut job.since, &mut job.away, same.is_some()) {
+            job.was_away = true;
+            // The record of a request that ends now may be gone when the player is back.
+            // SAFETY: by contract; reads.
+            unsafe {
+                if job.seen.is_none() && inventory_ready(image, job.inventory)
+                    && let Some((state @ (5 | 6), code)) = request_end(image, job.inventory, job.request) {
+                    job.seen = Some((state, code, total(&stacks(image, job.inventory))));
+                }
             }
-            Some(true) => {}
+            return;
+        }
+        match same {
+            None | Some(true) => {}
             // Another save: its money is not touched, neither taken nor given back.
             Some(false) => {
                 let job = guard.take().expect("a job is out");
@@ -2151,7 +2173,31 @@ pub(crate) unsafe fn tick(image: usize) {
         None => (None, 0),
     };
     // SAFETY: by contract.
-    let after = total(&unsafe { stacks(image, job.inventory) });
+    let mut after = total(&unsafe { stacks(image, job.inventory) });
+    let mut unseen = false;
+    let (state, code) = match job.seen.take() {
+        // What else moved since then is not this request's.
+        Some((state, code, then)) => {
+            job.before += after - then;
+            job.before_this += after - then;
+            (Some(state), code)
+        }
+        None => {
+            unseen = job.was_away && end.is_none();
+            (state, code)
+        }
+    };
+    job.was_away = false;
+    // It ended while nobody looked and other money may have moved too: an income counts as come. Never the same money twice.
+    if unseen && matches!(job.work, Work::Income { .. }) && let Ask::Income(amount) = job.ask {
+        tracing::warn!("money: #{}: its end was not seen, {} counts as given", job.id, money(i64::from(amount)));
+        let from = if matches!(job.work, Work::Income { fail: Some(_), .. }) { job.before - i64::from(amount) } else { job.before };
+        after = from + i64::from(amount);
+        let job = guard.take().expect("a job is out");
+        drop(guard);
+        remember_outcome(job.id, job.outcome(Some(5), 0, after, 0));
+        return;
+    }
     let this = after - job.before_this;
     let mut returned = 0;
     let charging = matches!(job.work, Work::Charge(_));
@@ -2280,7 +2326,7 @@ mod payment_tests {
         let mut job = Job {
             id: 1, who: DEALER_PURCHASE, ask: Ask::Charge(1_850), inventory: 1,
             request: 1, before: 10_000, before_this: 9_000, since: Instant::now(),
-            work: Work::Refund { state: Some(6), code: NO_PAYER }, player: [0; 3],
+            work: Work::Refund { state: Some(6), code: NO_PAYER }, player: [0; 3], away: None, was_away: false, seen: None,
         };
         // The first part succeeded and the second was refused. The same
         // tick returned the whole first part to its original stack.
@@ -2306,10 +2352,23 @@ mod payment_tests {
         let job = Job {
             id: 2, who: DEALER_REFUND, ask: Ask::Income(1_850), inventory: 1,
             request: 2, before: 8_150, before_this: 8_150, since: Instant::now(),
-            work: Work::Income { next: vec![], fail: None }, player: [0; 3],
+            work: Work::Income { next: vec![], fail: None }, player: [0; 3], away: None, was_away: false, seen: None,
         };
         assert_eq!(job.outcome(Some(5), 0, 8_500, 0).paid_in(), 350);
         assert_eq!(job.outcome(Some(6), SLOT_FULL, 8_500, 1_500).paid_in(), 1_850);
+    }
+
+    #[test]
+    fn the_time_without_a_player_does_not_count() {
+        let ago = |s| Instant::now() - std::time::Duration::from_secs(s);
+        let (mut since, mut away) = (ago(100), None);
+        assert!(!crate::shop::pause(&mut since, &mut away, false));
+        away = Some(ago(90));
+        assert!(!crate::shop::pause(&mut since, &mut away, false) && crate::shop::pause(&mut since, &mut away, true));
+        assert!((10..12).contains(&since.elapsed().as_secs()) && away.is_none());
+        // A request sent again while away: only from then on.
+        (since, away) = (ago(5), Some(ago(50)));
+        assert!(crate::shop::pause(&mut since, &mut away, true) && since.elapsed().as_secs() == 0);
     }
 
     #[test]
@@ -2317,7 +2376,7 @@ mod payment_tests {
         let mut job = Job {
             id: 3, who: "a shop purchase", ask: Ask::Charge(900), inventory: 1,
             request: 3, before: 5_077, before_this: 4_577, since: Instant::now(),
-            work: Work::Refund { state: Some(6), code: NO_PAYER }, player: [1, 2, 3],
+            work: Work::Refund { state: Some(6), code: NO_PAYER }, player: [1, 2, 3], away: None, was_away: false, seen: None,
         };
         let o = job.dropped();
         assert!(!o.charged() && !o.charged_some() && o.delta() == 0);

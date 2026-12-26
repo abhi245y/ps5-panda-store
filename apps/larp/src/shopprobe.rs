@@ -80,7 +80,7 @@ fn read_u32(at: usize) -> Option<u32> {
 }
 
 fn switch(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
+    larp_core::given::var(name).filter(|v| !v.trim().is_empty())
 }
 
 #[derive(Default)]
