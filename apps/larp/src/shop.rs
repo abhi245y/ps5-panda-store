@@ -1630,6 +1630,12 @@ unsafe fn who(image: usize) -> [u64; 3] {
     }
 }
 
+/// Whether `now` is still the player `was`; None while there is no player to ask about, as in a change of scene.
+fn same_player(now: [u64; 3], was: [u64; 3]) -> Option<bool> {
+    let nobody = now[..2] == [0, 0] || matches!(now[2], 0 | 0xffff_ffff);
+    (!nobody).then_some(now == was)
+}
+
 /// What to do about a paid vehicle on the PS5, looked at anew each time. It is asked for ONCE: whatever goes wrong, never a
 /// second add, so never two vehicles.
 #[derive(Debug, PartialEq)]
@@ -1647,18 +1653,93 @@ enum Paid {
 
 /// `there`: the bought vehicle is in the inventory. `adding`: the add request is the one waited for. `state` is the
 /// request's (6 refused, 5 done, None gone), `waited` the seconds since it was sent or, for an add, seen to have ended.
-fn paid_next(same: bool, adding: bool, there: bool, state: Option<i32>, waited: u64) -> Paid {
-    match (adding, state) {
-        _ if !same => Paid::Drop,
-        (true, Some(5) | None) if there => Paid::Go,
-        (true, Some(6)) => Paid::Back("The game refused the purchase."),
-        (true, _) if waited < 30 => Paid::Wait,
+fn paid_next(same: Option<bool>, adding: bool, there: bool, state: Option<i32>, waited: u64) -> Paid {
+    let ended = matches!(state, Some(5) | None);
+    match same {
+        None => Paid::Wait,
+        Some(false) => Paid::Drop,
+        Some(true) if there && ended => Paid::Go,
+        // The game says no or nothing, but the vehicle is there.
+        Some(true) if there => if state == Some(6) || waited >= 30 { Paid::Kept } else { Paid::Wait },
+        // Only the add request may have no vehicle yet.
+        Some(true) if !adding => Paid::Kept,
+        Some(true) if state == Some(6) => Paid::Back("The game refused the purchase."),
+        Some(true) if waited < 30 => Paid::Wait,
         // Asked for and not seen: a vehicle that comes later stays the player's. Better that than money for nothing.
-        (true, _) => Paid::Back("The game did not deliver it."),
-        (false, Some(5) | None) => Paid::Go,
-        (false, Some(6)) => Paid::Kept,
-        (false, _) => if waited < 30 { Paid::Wait } else { Paid::Kept },
+        Some(true) => Paid::Back("The game did not deliver it."),
     }
+}
+
+/// PS5: the price of something that did not come, on its way back to the player. No other purchase starts before that is over.
+struct Owed {
+    key: u32,
+    left: u32,
+    who: [u64; 3],
+    ticket: Option<u64>,
+    tries: u32,
+    since: Instant,
+}
+static OWED: std::sync::Mutex<Option<Owed>> = std::sync::Mutex::new(None);
+/// PS5: who paid for the purchase under way (`PAID`); only that player gets money back.
+static PAYER: std::sync::Mutex<[u64; 3]> = std::sync::Mutex::new([0; 3]);
+
+/// What is still owed after a try that brought `came`, and whether to try again.
+fn still_owed(left: u32, came: i64, tries: u32) -> (u32, bool) {
+    let left = left - came.clamp(0, i64::from(left)) as u32;
+    (left, left > 0 && tries < 5)
+}
+
+/// True while money is on its way back.
+///
+/// # Safety
+/// As `call`.
+unsafe fn owed_tick(image: usize) -> bool {
+    if !cfg!(feature = "ps5") {
+        return false;
+    }
+    let mut guard = OWED.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(o) = guard.as_mut() else { return false };
+    // SAFETY: by contract, throughout.
+    match same_player(unsafe { who(image) }, o.who) {
+        None => return true,
+        Some(false) => {
+            tracing::warn!("shop pay: {:#x}: the player is another one, nothing is given back", o.key);
+            *guard = None;
+            return false;
+        }
+        Some(true) => {}
+    }
+    let mut came = 0;
+    if let Some(t) = o.ticket {
+        let Some(end) = crate::shopmoney::take(t) else { return true };
+        came = end.paid_in();
+        o.ticket = None;
+        o.since = Instant::now();
+    }
+    let (left, again) = still_owed(o.left, came, o.tries);
+    o.left = left;
+    if !again {
+        let text = if left == 0 {
+            "Your money was returned.".to_owned()
+        } else {
+            format!("{} could not be returned.", crate::shopmoney::money(i64::from(left)))
+        };
+        tracing::info!("shop pay: {:#x}: {text}", o.key);
+        *guard = None;
+        drop(guard);
+        menu::status(text);
+        return false;
+    }
+    if (o.tries == 0 || o.since.elapsed().as_secs() >= 2) && crate::shopmoney::idle() {
+        o.tries += 1;
+        o.since = Instant::now();
+        // SAFETY: as above.
+        match unsafe { crate::shopmoney::start(image, o.who[2] as u32, crate::shopmoney::Ask::Income(left), "a refund") } {
+            Ok(t) => o.ticket = Some(t),
+            Err(e) => tracing::warn!("shop pay: {:#x}: giving back {left} did not start: {e}", o.key),
+        }
+    }
+    true
 }
 
 static BUY: std::sync::Mutex<Option<Buy>> = std::sync::Mutex::new(None);
@@ -1953,7 +2034,7 @@ unsafe fn buy_start(image: usize, key: u32) -> Result<Buy, String> {
         if request == 0 {
             return Err("The game refused the purchase.".into());
         }
-        Ok(Buy { bid: None, step: Step::Add { had, ended: false }, inventory, key, request, since: Instant::now(), bought: [0; 4], garage, slot, property, vehicle_type, paid_from: payer.guid, cash_before: payer.count, cash_at: (payer.parent, payer.slot), free: menu::free() && !free_key, payers: cash, who: who(image) })
+        Ok(Buy { bid: None, step: Step::Add { had, ended: false }, inventory, key, request, since: Instant::now(), bought: [0; 4], garage, slot, property, vehicle_type, paid_from: payer.guid, cash_before: payer.count, cash_at: (payer.parent, payer.slot), free: menu::free() && !free_key, payers: cash, who: [me[0], me[1], u64::from(inventory)] })
     }
 }
 
@@ -2044,7 +2125,8 @@ unsafe fn buy_next(image: usize, b: &mut Buy) -> Result<bool, String> {
                 let new = children(image, b.inventory, personal_storage()).into_iter().find(|c| c.id == b.key && !had.contains(&c.guid));
                 let Some(new) = new else {
                     // It may only not show yet, as below: a second add too early would be a second vehicle.
-                    if b.since.elapsed().as_secs() < 3 {
+                    // On the PS5 it is never asked for again: `paid_next` ends it.
+                    if cfg!(feature = "ps5") || b.since.elapsed().as_secs() < 3 {
                         return Ok(false);
                     }
                     return buy_again(image, b);
@@ -2115,7 +2197,7 @@ fn buy_tick() {
     // (run 115: called with BUY held, the hook's thread locked BUY twice and
     // the title's watchdog ended the game 20 s later).
     // SAFETY: inside a script's call of a native, on its thread.
-    if unsafe { prepay_tick(image) } {
+    if unsafe { owed_tick(image) || prepay_tick(image) } {
         BUY_NEXT_MS.store(now + 5, Ordering::Relaxed);
         return;
     }
@@ -2340,10 +2422,8 @@ fn buy_tick() {
                 }
                 _ => true,
             };
-            let failed = match paid_next(who(image) == b.who, matches!(b.step, Step::Add { .. }), there, state, b.since.elapsed().as_secs()) {
+            let failed = match paid_next(same_player(who(image), b.who), matches!(b.step, Step::Add { .. }), there, state, b.since.elapsed().as_secs()) {
                 Paid::Wait => return,
-                // The refund is asked for once, so not while another payment is out.
-                Paid::Back(_) if !crate::shopmoney::idle() => return,
                 Paid::Go => None,
                 Paid::Back(why) => Some(format!("{} not bought. {why}{}", name(b.key), give_back(image, b.inventory, b.key))),
                 Paid::Kept => Some(not_parked(&name(b.key))),
@@ -2632,7 +2712,7 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
         match crate::shopmoney::start(image, inventory, crate::shopmoney::Ask::Charge(price), "a shop purchase") {
             Ok(ticket) => {
                 tracing::info!("shop pay: {name} ({key:#x}): taking the game's price {} first", crate::shopmoney::money(i64::from(price)));
-                *PREPAY.lock().unwrap_or_else(|e| e.into_inner()) = Some(Payment { key, price, ticket, save, bid, who: who(image) });
+                *PREPAY.lock().unwrap_or_else(|e| e.into_inner()) = Some(Payment { key, price, ticket, save, bid, who: [me[0], me[1], u64::from(inventory)] });
                 menu::status_args("Paying {0} for {1}.", &[&larp_i18n::money(i64::from(price)), &name]);
             }
             Err(why) => {
@@ -2679,6 +2759,18 @@ unsafe fn finish_hangar(image: usize, key: u32, price: u32, save: u64) {
 unsafe fn prepay_tick(image: usize) -> bool {
     let mut pre = PREPAY.lock().unwrap_or_else(|e| e.into_inner());
     let Some(Payment { key, price, ticket, save, bid, who: payer }) = *pre else { return false };
+    if cfg!(feature = "ps5") {
+        // SAFETY: by contract.
+        match same_player(unsafe { who(image) }, payer) {
+            None => return true,
+            Some(false) => {
+                tracing::warn!("shop pay: {key:#x}: the player is another one since the payment, nothing is bought");
+                *pre = None;
+                return false;
+            }
+            Some(true) => *PAYER.lock().unwrap_or_else(|e| e.into_inner()) = payer,
+        }
+    }
     let Some(o) = crate::shopmoney::take(ticket) else { return true };
     // Make ownership visible before releasing the payment slot. A second
     // press cannot start another charge between receipt and activation.
@@ -2694,11 +2786,6 @@ unsafe fn prepay_tick(image: usize) -> bool {
     let name = menu::catalog().iter().find(|e| e.key == key).map_or_else(|| format!("{key:#x}"), menu::shown);
     if (bid.is_some() || cfg!(feature = "ps5")) && (save != crate::modsave::generation() || !crate::modsave::ready()) {
         tracing::warn!("shop pay: save changed during checkout, discarding the old ticket");
-        return false;
-    }
-    // SAFETY: by contract.
-    if cfg!(feature = "ps5") && unsafe { who(image) } != payer {
-        tracing::warn!("shop pay: {name}: the player is another one since the payment, nothing is bought");
         return false;
     }
     if !o.charged() {
@@ -2738,6 +2825,7 @@ unsafe fn prepay_tick(image: usize) -> bool {
             match buy_start(image, key) {
                 Ok(mut b) => {
                     b.bid = bid;
+                    b.who = payer;
                     *BUY.lock().unwrap_or_else(|e| e.into_inner()) = Some(b);
                     menu::status_args("Paid. Buying {0}.", &[&name]);
                 }
@@ -2815,6 +2903,11 @@ unsafe fn vehicle_check(image: usize, inventory: u32, key: u32) -> Result<(), St
 unsafe fn give_back(image: usize, inventory: u32, key: u32) -> String {
     let Some((_, price)) = PAID.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|p| p.0 == key) else { return String::new() };
     if price == 0 { return String::new(); }
+    if cfg!(feature = "ps5") {
+        let who = *PAYER.lock().unwrap_or_else(|e| e.into_inner());
+        *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left: price, who, ticket: None, tries: 0, since: Instant::now() });
+        return format!(" Your {} is coming back.", crate::shopmoney::money(i64::from(price)));
+    }
     // SAFETY: by contract.
     unsafe {
         let inventory = if inventory != 0 {
@@ -4139,19 +4232,39 @@ mod purchase_tests {
 
     #[test]
     fn a_paid_vehicle_is_asked_for_once_and_paid_for_once() {
-        // Another save was loaded: nothing at all, whatever the request says.
-        for (adding, there, state) in [(true, false, Some(6)), (true, true, Some(5)), (false, true, None), (true, false, Some(1))] {
-            assert_eq!(paid_next(false, adding, there, state, 99), Paid::Drop);
+        let next = |adding, there, state, waited| paid_next(Some(true), adding, there, state, waited);
+        let states = [Some(0), Some(1), Some(5), Some(6), None];
+        for state in states {
+            for (adding, there) in [(true, false), (true, true), (false, true)] {
+                // Another save was loaded: nothing at all. No player at the moment: not decided now.
+                assert_eq!(paid_next(Some(false), adding, there, state, 99), Paid::Drop);
+                assert_eq!(paid_next(None, adding, there, state, 99), Paid::Wait);
+            }
+            // The vehicle is there: whatever the request says, no money back.
+            assert!([0, 99].iter().all(|&s| !matches!(next(true, true, state, s), Paid::Back(_)) && !matches!(next(false, true, state, s), Paid::Back(_))));
+            // It is not: the money comes back, after a while or at once. There is no answer that asks for it again.
+            assert!(matches!(next(true, false, state, 30), Paid::Back(_)));
+            assert_eq!(next(true, false, state, 29) == Paid::Wait, state != Some(6));
         }
-        // Ended, but it does not show yet: wait, then the money back. Never a second add: there is no such answer.
-        assert_eq!([0, 29].map(|s| paid_next(true, true, false, Some(5), s)), [Paid::Wait, Paid::Wait]);
-        assert!([Some(5), None, Some(1), Some(6)].iter().all(|&s| matches!(paid_next(true, true, false, s, 30), Paid::Back(_))));
-        assert!(matches!(paid_next(true, true, false, Some(6), 0), Paid::Back(_)));
-        assert_eq!([Some(5), None].map(|s| paid_next(true, true, true, s, 0)), [Paid::Go, Paid::Go]);
-        // It is there and only the parking failed: no money back.
-        assert_eq!(paid_next(true, false, true, Some(6), 0), Paid::Kept);
-        assert_eq!([29, 30].map(|s| paid_next(true, false, true, Some(1), s)), [Paid::Wait, Paid::Kept]);
-        assert_eq!(paid_next(true, false, true, Some(5), 40), Paid::Go);
+        assert_eq!([Some(5), None].map(|s| next(true, true, s, 0)), [Paid::Go, Paid::Go]);
+        assert_eq!([Some(5), None].map(|s| next(false, true, s, 40)), [Paid::Go, Paid::Go]);
+        assert_eq!([next(true, true, Some(0), 29), next(true, true, Some(0), 30), next(false, true, Some(6), 0)], [Paid::Wait, Paid::Kept, Paid::Kept]);
+    }
+
+    #[test]
+    fn another_player_is_told_from_no_player() {
+        let me = [7, 1, 3];
+        assert_eq!(same_player(me, me), Some(true));
+        assert_eq!([[8, 1, 3], [7, 2, 3], [7, 1, 4]].map(|n| same_player(n, me)), [Some(false); 3]);
+        assert_eq!([[0, 0, 3], [7, 1, 0], [7, 1, 0xffff_ffff]].map(|n| same_player(n, me)), [None; 3]);
+    }
+
+    #[test]
+    fn what_is_owed_is_given_back_once() {
+        assert_eq!(still_owed(500, 0, 0), (500, true));
+        assert_eq!(still_owed(500, 200, 1), (300, true));
+        assert_eq!([still_owed(300, 300, 2), still_owed(300, 900, 2)], [(0, false); 2]);
+        assert_eq!([still_owed(300, -50, 2), still_owed(300, 0, 5)], [(300, true), (300, false)]);
     }
 
     #[test]

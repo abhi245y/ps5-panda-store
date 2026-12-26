@@ -267,7 +267,9 @@ each step; the test `a_paid_vehicle_is_asked_for_once_and_paid_for_once` has a l
 4. Once the vehicle is in the inventory its price is not given back, also when parking failed: "is yours, but the game did not park it".
 
 Not seen 30 s after the add request ended: the price goes back. A vehicle that comes even later stays the player's.
-Left open: `give_back` tries once. If the game's money request cannot start at that moment, the price stays taken and only the log and the menu's line say so.
+Money on its way back is its own small state (`owed_tick`): asked for up to five times, only what is still missing, counted by the money that came in, and no
+other purchase before it is over. The menu says "coming back", then "was returned" or how much was not.
+While there is no player to ask about (a change of scene), nothing is decided.
 Not proven in the game: that the ped is another one after every load. The PC's version relies on the same.
 
 ### The first purchase (after run 5, and only after the user's yes)

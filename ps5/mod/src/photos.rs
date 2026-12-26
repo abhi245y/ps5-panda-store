@@ -170,19 +170,19 @@ fn begin(image: usize) -> Result<Vec<(usize, i32, Option<u32>)>, &'static str> {
     if used + 64 > most || free >= most || taken + 64 > slots || u32_at(list + 0x50)? == 0xffff_fffe || u32_at(list + 0x94)? == u32::MAX as usize {
         return Err("the game has no room for more textures");
     }
-    let total = call(image, TOTAL, [0, 0, 0, 0, 0, 0, 0, 0]);
     let cells = kept(8);
+    // First of all, so that it says that this was tried: whatever fails from here on, the next start of the payload finds a
+    // dictionary that is not whole and asks the game for no more memory.
+    // The game's own handle: number, slot, dictionary. It writes there and does not keep the address.
+    cells[..3].copy_from_slice(&[0, 0x3f_ffff, 0]);
+    let done = call(image, MAKE_DICTIONARY, [cells.as_mut_ptr() as u64, DICTIONARY as u64, 0, 0, 0, 0, 0, 0]) & 0xff;
+    let Some(d) = dictionary(image, DICTIONARY)?.filter(|_| done != 0) else { return Err("the game made no dictionary") };
+    let total = call(image, TOTAL, [0, 0, 0, 0, 0, 0, 0, 0]);
     // Asked once: no trying of sizes.
     if call(image, ALLOCATE, [0, total, (PLACES * ROOM) as u64, 0x1_0000, 0xb, cells.as_mut_ptr() as u64, 0, 0]) as u32 != 0 {
         return Err("the game has no memory for them");
     }
-    // Before anything else can go wrong: a start that ends in the middle leaves a dictionary that is not whole, and the next
-    // start of the payload then asks for no more memory.
-    // The game's own handle: number, slot, dictionary. It writes there and does not keep the address.
     let physical = cells[0];
-    cells[..3].copy_from_slice(&[0, 0x3f_ffff, 0]);
-    let done = call(image, MAKE_DICTIONARY, [cells.as_mut_ptr() as u64, DICTIONARY as u64, 0, 0, 0, 0, 0, 0]) & 0xff;
-    let Some(d) = dictionary(image, DICTIONARY)?.filter(|_| done != 0) else { return Err("the game made no dictionary") };
     cells[0] = 0;
     let mapped = call(image, MAP, [cells.as_mut_ptr() as u64, (PLACES * ROOM) as u64, 0xf3, 0x40_0000, physical, 0x1_0000, 0, 0]) as u32 == 0;
     let at = cells[0] as usize;
