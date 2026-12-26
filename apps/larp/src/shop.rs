@@ -1622,7 +1622,7 @@ struct Buy {
 ///
 /// # Safety
 /// As `call`.
-unsafe fn who(image: usize) -> [u64; 3] {
+pub(crate) unsafe fn who(image: usize) -> [u64; 3] {
     // SAFETY: by contract; reads.
     unsafe {
         let me = call(ORIGINAL.load(Ordering::Acquire), &[]);
@@ -1631,7 +1631,7 @@ unsafe fn who(image: usize) -> [u64; 3] {
 }
 
 /// Whether `now` is still the player `was`; None while there is no player to ask about, as in a change of scene.
-fn same_player(now: [u64; 3], was: [u64; 3]) -> Option<bool> {
+pub(crate) fn same_player(now: [u64; 3], was: [u64; 3]) -> Option<bool> {
     let nobody = now[..2] == [0, 0] || matches!(now[2], 0 | 0xffff_ffff);
     (!nobody).then_some(now == was)
 }
@@ -1676,6 +1676,8 @@ struct Owed {
     left: u32,
     who: [u64; 3],
     ticket: Option<u64>,
+    /// What the last try brought, collected as soon as it is there: also while there is no player to ask about.
+    came: Option<i64>,
     tries: u32,
     since: Instant,
 }
@@ -1699,6 +1701,9 @@ unsafe fn owed_tick(image: usize) -> bool {
     }
     let mut guard = OWED.lock().unwrap_or_else(|e| e.into_inner());
     let Some(o) = guard.as_mut() else { return false };
+    if let Some(end) = o.ticket.and_then(crate::shopmoney::take) {
+        (o.ticket, o.came, o.since) = (None, Some(end.paid_in()), Instant::now());
+    }
     // SAFETY: by contract, throughout.
     match same_player(unsafe { who(image) }, o.who) {
         None => return true,
@@ -1709,14 +1714,10 @@ unsafe fn owed_tick(image: usize) -> bool {
         }
         Some(true) => {}
     }
-    let mut came = 0;
-    if let Some(t) = o.ticket {
-        let Some(end) = crate::shopmoney::take(t) else { return true };
-        came = end.paid_in();
-        o.ticket = None;
-        o.since = Instant::now();
+    if o.ticket.is_some() {
+        return true;
     }
-    let (left, again) = still_owed(o.left, came, o.tries);
+    let (left, again) = still_owed(o.left, o.came.take().unwrap_or(0), o.tries);
     o.left = left;
     if !again {
         let text = if left == 0 {
@@ -1924,11 +1925,11 @@ fn garage_eligible(key: u32) -> Result<(), String> {
 }
 
 /// The start of a purchase of item `key`: where it will go, what pays, and
-/// the add request sent. The reason when it cannot start.
+/// the add request sent. The reason when it cannot start. `paid_by`: who has paid for it (PS5).
 ///
 /// # Safety
 /// As `call`.
-unsafe fn buy_start(image: usize, key: u32) -> Result<Buy, String> {
+unsafe fn buy_start(image: usize, key: u32, paid_by: Option<[u64; 3]>) -> Result<Buy, String> {
     garage_eligible(key)?;
     // SAFETY: by contract; all reads but the add request at the end.
     unsafe {
@@ -2029,6 +2030,10 @@ unsafe fn buy_start(image: usize, key: u32) -> Result<Buy, String> {
                 }
             }
         }
+        // The last moment before it: another world may have come since the payment was looked at.
+        if cfg!(feature = "ps5") && paid_by.is_some_and(|p| p != [me[0], me[1], u64::from(inventory)] || same_player(who(image), p) != Some(true)) {
+            return Err("The game changed the player.".into());
+        }
         let request = call(image + ADD_REQUEST, &[u64::from(inventory), add_struct(key, Some(payer.guid)) as u64])[0] & 0xffff_ffff;
         tracing::info!("shop buy: item {key:#x}: add request {request:#x}, paying from {:08x}:{:08x} ({}), garage {:08x}:{:08x} slot {slot:#x} property {property:#x}", payer.guid[2], payer.guid[3], payer.count, garage[2], garage[3]);
         if request == 0 {
@@ -2122,8 +2127,9 @@ unsafe fn buy_next(image: usize, b: &mut Buy) -> Result<bool, String> {
     unsafe {
         let sent = match &b.step {
             Step::Add { had, .. } => {
-                let new = children(image, b.inventory, personal_storage()).into_iter().find(|c| c.id == b.key && !had.contains(&c.guid));
-                let Some(new) = new else {
+                // (On the PS5 `buy_tick` has seen it already.)
+                let seen = (b.bought != [0; 4]).then_some(b.bought);
+                let Some(new) = seen.or_else(|| children(image, b.inventory, personal_storage()).into_iter().find(|c| c.id == b.key && !had.contains(&c.guid)).map(|c| c.guid)) else {
                     // It may only not show yet, as below: a second add too early would be a second vehicle.
                     // On the PS5 it is never asked for again: `paid_next` ends it.
                     if cfg!(feature = "ps5") || b.since.elapsed().as_secs() < 3 {
@@ -2134,10 +2140,10 @@ unsafe fn buy_next(image: usize, b: &mut Buy) -> Result<bool, String> {
                 // The temporary personal slot may be full. Never extend
                 // its exception into the garage move or a later delivery.
                 OVERFILL.store(0, Ordering::Relaxed);
-                b.bought = new.guid;
-                let data = kept(&purchase_data(b.vehicle_type, b.slot, new.guid[3], b.property));
+                b.bought = new;
+                let data = kept(&purchase_data(b.vehicle_type, b.slot, new[3], b.property));
                 b.step = Step::Data;
-                call(image + EQUIP_REQUEST, &[u64::from(b.inventory), equip_struct(new.guid, false, data.as_ptr() as u64) as u64])
+                call(image + EQUIP_REQUEST, &[u64::from(b.inventory), equip_struct(new, false, data.as_ptr() as u64) as u64])
             }
             Step::Data => {
                 b.step = Step::Move;
@@ -2197,7 +2203,8 @@ fn buy_tick() {
     // (run 115: called with BUY held, the hook's thread locked BUY twice and
     // the title's watchdog ended the game 20 s later).
     // SAFETY: inside a script's call of a native, on its thread.
-    if unsafe { owed_tick(image) || prepay_tick(image) } {
+    // Money that just became owed goes first too: a new charge would take the place of its receipt.
+    if unsafe { owed_tick(image) || prepay_tick(image) } || OWED.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
         BUY_NEXT_MS.store(now + 5, Ordering::Relaxed);
         return;
     }
@@ -2387,7 +2394,7 @@ fn buy_tick() {
                     }
                     return;
                 }
-                match buy_start(image, key) {
+                match buy_start(image, key, None) {
                     Ok(b) => {
                         *guard = Some(b);
                         menu::status_args("Buying {0}.", &[&name(key)]);
@@ -2418,7 +2425,11 @@ fn buy_tick() {
                         *ended = true;
                         b.since = Instant::now(); // it has its time to show from here on
                     }
-                    children(image, b.inventory, personal_storage()).iter().any(|c| c.id == b.key && !had.contains(&c.guid))
+                    // Seen once is there for good: a later look may fail to read it.
+                    if b.bought == [0; 4] && let Some(c) = children(image, b.inventory, personal_storage()).iter().find(|c| c.id == b.key && !had.contains(&c.guid)) {
+                        b.bought = c.guid;
+                    }
+                    b.bought != [0; 4]
                 }
                 _ => true,
             };
@@ -2582,6 +2593,8 @@ struct Payment {
     key: u32,
     price: u32,
     ticket: u64,
+    /// How the ticket ended.
+    end: Option<crate::shopmoney::Outcome>,
     save: u64,
     bid: Option<crate::shopconcierge::Bid>,
     /// Who pays (PS5, [`who`]).
@@ -2712,7 +2725,7 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
         match crate::shopmoney::start(image, inventory, crate::shopmoney::Ask::Charge(price), "a shop purchase") {
             Ok(ticket) => {
                 tracing::info!("shop pay: {name} ({key:#x}): taking the game's price {} first", crate::shopmoney::money(i64::from(price)));
-                *PREPAY.lock().unwrap_or_else(|e| e.into_inner()) = Some(Payment { key, price, ticket, save, bid, who: [me[0], me[1], u64::from(inventory)] });
+                *PREPAY.lock().unwrap_or_else(|e| e.into_inner()) = Some(Payment { key, price, ticket, save, bid, end: None, who: [me[0], me[1], u64::from(inventory)] });
                 menu::status_args("Paying {0} for {1}.", &[&larp_i18n::money(i64::from(price)), &name]);
             }
             Err(why) => {
@@ -2758,7 +2771,11 @@ unsafe fn finish_hangar(image: usize, key: u32, price: u32, save: u64) {
 /// As `call`.
 unsafe fn prepay_tick(image: usize) -> bool {
     let mut pre = PREPAY.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(Payment { key, price, ticket, save, bid, who: payer }) = *pre else { return false };
+    if let Some(p) = pre.as_mut() {
+        // Collected as soon as it is there: also while there is no player to ask about.
+        p.end = p.end.or_else(|| crate::shopmoney::take(p.ticket));
+    }
+    let Some(Payment { key, price, ticket: _, end, save, bid, who: payer }) = *pre else { return false };
     if cfg!(feature = "ps5") {
         // SAFETY: by contract.
         match same_player(unsafe { who(image) }, payer) {
@@ -2771,7 +2788,7 @@ unsafe fn prepay_tick(image: usize) -> bool {
             Some(true) => *PAYER.lock().unwrap_or_else(|e| e.into_inner()) = payer,
         }
     }
-    let Some(o) = crate::shopmoney::take(ticket) else { return true };
+    let Some(o) = end else { return true };
     // Make ownership visible before releasing the payment slot. A second
     // press cannot start another charge between receipt and activation.
     if key == med::KEY && o.charged() {
@@ -2822,7 +2839,7 @@ unsafe fn prepay_tick(image: usize) -> bool {
                 }
             }
         } else {
-            match buy_start(image, key) {
+            match buy_start(image, key, Some(payer)) {
                 Ok(mut b) => {
                     b.bid = bid;
                     b.who = payer;
@@ -2905,7 +2922,7 @@ unsafe fn give_back(image: usize, inventory: u32, key: u32) -> String {
     if price == 0 { return String::new(); }
     if cfg!(feature = "ps5") {
         let who = *PAYER.lock().unwrap_or_else(|e| e.into_inner());
-        *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left: price, who, ticket: None, tries: 0, since: Instant::now() });
+        *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left: price, who, ticket: None, came: None, tries: 0, since: Instant::now() });
         return format!(" Your {} is coming back.", crate::shopmoney::money(i64::from(price)));
     }
     // SAFETY: by contract.

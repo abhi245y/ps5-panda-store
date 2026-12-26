@@ -1668,6 +1668,8 @@ struct Job {
     before_this: i64,
     since: Instant,
     work: Work,
+    /// PS5: whose money it is ([`crate::shop::who`]).
+    player: [u64; 3],
 }
 
 impl Job {
@@ -1679,6 +1681,11 @@ impl Job {
             _ => (self.ask, state, code),
         };
         Outcome { ask, state, code, before: self.before, after: sampled + returned }
+    }
+
+    /// PS5: the end of a job whose player is gone. Neither charged nor paid in.
+    fn dropped(&self) -> Outcome {
+        self.outcome(Some(6), NO_PAYER, self.before, 0)
     }
 }
 
@@ -1872,6 +1879,10 @@ pub(crate) unsafe fn start(image: usize, inventory: u32, ask: Ask, who: &'static
         if !lent(image) {
             return Err("Payments are not ready yet. Try again in a moment.".into());
         }
+        let player = if cfg!(feature = "ps5") { crate::shop::who(image) } else { [0; 3] };
+        if cfg!(feature = "ps5") && player[2] != u64::from(inventory) {
+            return Err("Payments are not ready yet. Try again in a moment.".into());
+        }
         let all = stacks(image, inventory);
         let before = total(&all);
         let mut p = purse(image, inventory, &all);
@@ -1952,7 +1963,7 @@ pub(crate) unsafe fn start(image: usize, inventory: u32, ask: Ask, who: &'static
         };
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         tracing::info!("money: #{id} for {who}: {ask:?} asked (request {request:#x}); cash before {}", money(before));
-        *job = Some(Job { id, who, ask, inventory, request, before, before_this: before, since: Instant::now(), work });
+        *job = Some(Job { id, who, ask, inventory, request, before, before_this: before, since: Instant::now(), work, player });
         Ok(id)
     }
 }
@@ -2112,6 +2123,25 @@ unsafe fn charge_next(image: usize, job: &mut Job, this: i64, state: Option<i32>
 pub(crate) unsafe fn tick(image: usize) {
     let Ok(mut guard) = JOB.try_lock() else { return };
     let Some(job) = guard.as_mut() else { return };
+    if cfg!(feature = "ps5") {
+        // SAFETY: by contract.
+        match crate::shop::same_player(unsafe { crate::shop::who(image) }, job.player) {
+            // The time without a player does not count.
+            None => {
+                job.since = Instant::now();
+                return;
+            }
+            Some(true) => {}
+            // Another save: its money is not touched, neither taken nor given back.
+            Some(false) => {
+                let job = guard.take().expect("a job is out");
+                drop(guard);
+                tracing::warn!("money: #{} for {}: the player is another one, nothing more is moved", job.id, job.who);
+                remember_outcome(job.id, job.dropped());
+                return;
+            }
+        }
+    }
     // SAFETY: by contract.
     let end = unsafe { request_end(image, job.inventory, job.request) };
     let timed_out = job.since.elapsed().as_secs() >= TIMEOUT_S;
@@ -2250,7 +2280,7 @@ mod payment_tests {
         let mut job = Job {
             id: 1, who: DEALER_PURCHASE, ask: Ask::Charge(1_850), inventory: 1,
             request: 1, before: 10_000, before_this: 9_000, since: Instant::now(),
-            work: Work::Refund { state: Some(6), code: NO_PAYER },
+            work: Work::Refund { state: Some(6), code: NO_PAYER }, player: [0; 3],
         };
         // The first part succeeded and the second was refused. The same
         // tick returned the whole first part to its original stack.
@@ -2276,10 +2306,28 @@ mod payment_tests {
         let job = Job {
             id: 2, who: DEALER_REFUND, ask: Ask::Income(1_850), inventory: 1,
             request: 2, before: 8_150, before_this: 8_150, since: Instant::now(),
-            work: Work::Income { next: vec![], fail: None },
+            work: Work::Income { next: vec![], fail: None }, player: [0; 3],
         };
         assert_eq!(job.outcome(Some(5), 0, 8_500, 0).paid_in(), 350);
         assert_eq!(job.outcome(Some(6), SLOT_FULL, 8_500, 1_500).paid_in(), 1_850);
+    }
+
+    #[test]
+    fn a_job_of_another_player_neither_takes_nor_gives() {
+        let mut job = Job {
+            id: 3, who: "a shop purchase", ask: Ask::Charge(900), inventory: 1,
+            request: 3, before: 5_077, before_this: 4_577, since: Instant::now(),
+            work: Work::Refund { state: Some(6), code: NO_PAYER }, player: [1, 2, 3],
+        };
+        let o = job.dropped();
+        assert!(!o.charged() && !o.charged_some() && o.delta() == 0);
+        job.ask = Ask::Income(900);
+        job.work = Work::Income { next: vec![], fail: None };
+        assert_eq!(job.dropped().paid_in(), 0);
+        // On the way back of a charge that failed: still that charge, not taken.
+        job.work = Work::Income { next: vec![], fail: Some((Ask::Charge(900), Some(6), NO_PAYER)) };
+        let o = job.dropped();
+        assert!(!o.charged() && !o.charged_some());
     }
 
     // 110519: one oversized primary, a normal BuckMe account, another
