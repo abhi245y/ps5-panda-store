@@ -125,6 +125,13 @@ passes the pad on or gives a neutral one: no buttons, both sticks in the middle,
 **Presses for the menu.** The hook adds newly pressed buttons to a word in the shared memory and never takes one out; the payload swaps it for 0 at its tick. So
 a short press between two ticks is not lost. Held directions repeat as on the PC (phoneapp.rs).
 
+**Before this goes into the helper** four cases found in review (2026-12-26) must be solved, each with a test; `ps5/split/pad.rs` does not have them yet:
+1. The pad that closed the menu fails one reading, a second pad takes its place, the first comes back with the button still down: the game gets that press.
+   What is hidden must belong to its own pad.
+2. The menu closes while the system's panel is open or readings fail: the two seconds must count from the closing, not from the first good reading after it.
+3. `shows` is false for one reading: a short press that the payload has not fetched is lost. Only a new opening may empty the word.
+4. The pad that has the menu is unplugged, the menu closes, another pad is used: its first press is hidden although it never had the menu.
+
 **Giving back.** After the menu closes the buttons, sticks and triggers that are still in use stay hidden until each was let go once, at the longest 2 s. Else the circle that closes
 the menu would also act in the game.
 
@@ -157,7 +164,7 @@ without the mod ("went on without the mod" in the log). Nothing to change.
 ## Not there yet
 
 - **The controller.** Presses come from the test keys only. The design is below; nothing of it is in the game.
-- **Buying and settings.** A press that would buy, open a link or change a setting is left out (`menu.rs`, `allowed`),
+- **Buying and settings.** Their rows are grey and say "Not available yet". A press that would buy, open a link or change a setting is left out (`menu.rs`, `allowed`),
   until money is proven to go the right way.
 - **Photographs.** The window has the place, the helper the calls. The texture behind them is not made: "Photographs" below.
 - **Show on the map** (a waypoint to the chosen place): the markers are on the map already; the button is left out with the others.

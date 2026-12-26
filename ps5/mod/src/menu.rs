@@ -308,7 +308,7 @@ fn side(c: app::Chosen, specs: super::specs::Specs) -> Option<Side> {
             }
         }
     }
-    let (price, owned) = if c.page { (String::new(), None) } else { (c.price, c.owned) };
+    let (price, owned) = (c.price, c.owned);
     let price = if owned.as_deref() == Some(price.as_str()) || price.starts_with("Owned") { String::new() } else { price };
     let picture = c.picture.filter(|p| PICTURES && p.is_file());
     let bare = c.page && facts.is_empty() && picture.is_none();
@@ -423,7 +423,10 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
     let foot = py + ph - 62.0;
     let mut end = foot - 14.0;
     s.fill([x, foot - 8.0, w, 1.0], 0.0, HAIR);
-    let mut at = s.hint(x, foot + 10.0, "X", if page.chosen.is_some() { "Select" } else { "-" });
+    let mut at = x;
+    if page.chosen.and_then(|i| page.rows.get(i)).is_some_and(|r| !r.disabled) {
+        at = s.hint(at, foot + 10.0, "X", "Select");
+    }
     at = s.hint(at, foot + 10.0, "O", if page.title_mark { "Close" } else { "Back" });
     if let Some(f) = page.footer.as_deref().filter(|_| at < x + w - 120.0) {
         s.text([at, foot + 8.0, x + w - at, 32.0], 22, DIM, RIGHT, false, f);
@@ -575,6 +578,16 @@ fn allowed(act: u32, level: &str, group: bool) -> bool {
     act & key::CONFIRM == 0 || level == "List" || level == "Home" && group
 }
 
+/// The rows whose press [`allowed`] leaves out say so, and do not look as if they worked.
+fn locked(page: &mut Page, level: &str) {
+    for r in &mut page.rows {
+        if r.kind == RowKind::Button && !allowed(key::CONFIRM, level, false) || level == "Home" && r.kind == RowKind::Item && !r.more {
+            r.disabled = true;
+            r.detail = Some("Not available yet".to_owned());
+        }
+    }
+}
+
 fn named(name: &str) -> Option<u32> {
     Some(match name {
         "up" => key::UP,
@@ -688,7 +701,10 @@ pub(crate) fn tick(image: usize) {
         st.next_side = now + 500;
         let (number, page) = pages::page();
         st.number = number;
-        let page = page.filter(|p| !p.home_icon);
+        let mut page = page.filter(|p| !p.home_icon);
+        if let Some(p) = &mut page {
+            locked(p, &shop::phone_app().1);
+        }
         // SAFETY: on the work thread within a tick.
         let beside = page.as_ref().and_then(|_| app::at_cursor()).map(|c| unsafe { (super::specs::of(image, c.key), c) }).and_then(|(v, c)| side(c, v));
         if moved || changed || beside != st.side {
@@ -818,7 +834,7 @@ mod tests {
     }
 
     #[test]
-    fn beside_an_entrys_own_page_nothing_is_said_twice() {
+    fn beside_an_entrys_own_page_only_the_price_is_said_again() {
         let c = app::Chosen { key: 1, name: "Comet".into(), group: "Cars".into(), price: "$100".into(), owned: None, about: "A car.".into(), lines: vec!["Doors: 2.".into(), "It is fast.".into()], picture: None, page: false };
         let v = crate::ps5::specs::Specs { class: Some("Sports car"), mph: Some(174), kg: Some(1700) };
         let d = side(c.clone(), v).unwrap();
@@ -826,7 +842,22 @@ mod tests {
         let c = app::Chosen { page: true, ..c };
         assert_eq!(side(c.clone(), Default::default()), None);
         let d = side(c, v).unwrap();
-        assert_eq!((d.facts.len(), d.text.as_str(), d.price.as_str()), (3, "", ""));
+        assert_eq!((d.facts.len(), d.text.as_str(), d.price.as_str()), (3, "", "$100"));
+    }
+
+    #[test]
+    fn what_cannot_be_pressed_does_not_look_as_if_it_could() {
+        let page = |rows| Page { rows, chosen: Some(0), ..Page::default() };
+        let all = |level, r: Row| {
+            let mut p = page(vec![r]);
+            locked(&mut p, level);
+            (p.rows[0].disabled, p.rows[0].detail.is_some())
+        };
+        let (buy, group) = (Row::of(RowKind::Button, None, "Buy"), Row { more: true, ..Row::of(RowKind::Item, None, "Cars") });
+        assert_eq!(all("Item", buy), (true, true));
+        assert_eq!(all("Home", group), (false, false));
+        assert_eq!(all("Home", Row::of(RowKind::Item, None, "Price")), (true, true));
+        assert_eq!(all("List", Row::of(RowKind::Item, None, "Comet")), (false, false));
     }
 
     #[test]
