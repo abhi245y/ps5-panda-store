@@ -124,11 +124,21 @@ pub(crate) fn add_struct_to(key: u32, count: u32, parent: [u32; 4], slot: u32, p
     s
 }
 
+/// An add request of ours for `key` goes out now: from here the title's checks let it through for 3 s (`unlock_gate`,
+/// `room_check`; on the PS5 the item's own flag, unlock.rs).
+fn add_is_sent(key: u32) {
+    ADD_SENT.store(STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
+    #[cfg(feature = "ps5")]
+    crate::ps5::unlock::pass(IMAGE.load(Ordering::Relaxed), key);
+    #[cfg(not(feature = "ps5"))]
+    let _ = key;
+}
+
 /// The add request's struct for `count` of item `key` under `parent` in
 /// `slot`, asked with `cost_key`, paid from the cash items `payers` in turn
 /// (none: unpaid). Uses no shared setting (shopmoney.rs builds with it).
 pub(crate) fn add_struct_paid(key: u32, count: u32, parent: [u32; 4], slot: u32, cost_key: u32, payers: &[[u32; 4]]) -> *const u64 {
-    ADD_SENT.store(STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
+    add_is_sent(key);
     let kind = cells(4);
     kind[2] = ADD_TYPE;
     let mut place = Vec::new();
@@ -169,7 +179,7 @@ pub(crate) fn add_struct_paid(key: u32, count: u32, parent: [u32; 4], slot: u32,
 /// +0x20 (research 2026-12-11, FUN_142eb92f0). Nothing paid: `cost_key`
 /// must be a free record of the item.
 pub(crate) fn add_struct_default(key: u32, count: u32, cost_key: u32) -> *const u64 {
-    ADD_SENT.store(STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
+    add_is_sent(key);
     let kind = cells(4);
     kind[2] = ADD_TYPE;
     let s = cells(16);
@@ -951,6 +961,8 @@ pub(crate) fn save_known() -> bool {
 fn work(original: usize) {
     step(&"requests");
     crate::modaddr::tick(IMAGE.load(Ordering::Relaxed), original);
+    #[cfg(feature = "ps5")]
+    crate::ps5::unlock::tick(IMAGE.load(Ordering::Relaxed));
     if part(&"buy") {
         buy_from_environment();
         ask_from_environment();
@@ -2889,8 +2901,9 @@ unsafe fn prepay_tick(image: usize) -> bool {
     false
 }
 
-/// Why the title would refuse to add `key`. On the PS5 neither ROOM_CHECK nor UNLOCK_GATE is ours, so this is asked
-/// before the money and once more before the add. Elsewhere those hooks answer: never a reason.
+/// Why the title would refuse to add `key`. On the PS5 ROOM_CHECK is not ours, and only what the title's unlock list
+/// has can be let through (unlock.rs), so this is asked before the money and once more before the add. Elsewhere the
+/// hooks answer: never a reason.
 ///
 /// # Safety
 /// As `call`.
@@ -2898,13 +2911,15 @@ unsafe fn title_refuses(image: usize, inventory: u32, key: u32, vehicle: bool) -
     if !cfg!(feature = "ps5") {
         return None;
     }
-    // SAFETY: by contract; reads. The question is the one of the title's own add path (mask 8, PS5 0x20d9ec0).
-    unsafe {
-        if vehicle && free_slot(&children(image, inventory, personal_storage())).is_none() {
-            return Some("Your vehicle storage is full.");
-        }
-        (call(image + vise::UNLOCK::UNLOCK_IS_UNLOCK_FLAG_SET, &[u64::from(key), 0])[0] & 0xff == 0).then_some("This item isn't unlocked in your game yet.")
+    // SAFETY: by contract; reads.
+    if vehicle && unsafe { free_slot(&children(image, inventory, personal_storage())) }.is_none() {
+        return Some("Your vehicle storage is full.");
     }
+    #[cfg(feature = "ps5")]
+    if !crate::ps5::unlock::known(image, key) {
+        return Some("This item isn't in your game.");
+    }
+    None
 }
 
 /// Whether vehicle `key` can be had once paid: vehicle storage, a free
@@ -4206,7 +4221,10 @@ fn unlock_probe(now: u64) {
         1 => 170_000,
         _ => return,
     };
-    if now < due || std::env::var("LARP_SHOP_UNLOCK").as_deref() != Ok("1") {
+    // `<seconds>` in place of 1: the first pass then.
+    let given = larp_core::given::var("LARP_SHOP_UNLOCK").and_then(|v| v.parse::<u64>().ok());
+    let due = match given { Some(s @ 2..) => s * 1000 + if due == 100_000 { 0 } else { 5_000 }, _ => due };
+    if now < due || given.is_none_or(|v| v == 0) {
         return;
     }
     let pass = DONE.fetch_add(1, Ordering::Relaxed);
@@ -4223,6 +4241,20 @@ fn unlock_probe(now: u64) {
                 u8::from(owned.contains(&key)), ask(vise::UNLOCK::_UNLOCK_IS_VALID), ask(vise::UNLOCK::UNLOCK_IS_UNLOCK_FLAG_SET), ask(vise::UNLOCK::UNLOCK_IS_UNLOCKED), ask(vise::UNLOCK::UNLOCK_IS_VISIBLE), ask(vise::UNLOCK::_UNLOCK_IS_NEW), ask(vise::UNLOCK::_UNLOCK_IS_LOOTABLE)
             );
         }
+        let locked: Vec<&str> = include_str!("vehicles.tsv").lines().filter_map(|l| l.split_once('\t')).filter(|(k, _)| {
+            u32::from_str_radix(k.trim_start_matches("0x"), 16).is_ok_and(|k| call(image + vise::UNLOCK::UNLOCK_IS_UNLOCK_FLAG_SET, &[u64::from(k), 0])[0] & 0xff == 0)
+        }).map(|x| x.1).collect();
+        // The cash, before and after it is let through; 5 s later the second pass shows it as it was.
+        #[cfg(feature = "ps5")]
+        {
+            let ask = || call(image + vise::UNLOCK::UNLOCK_IS_UNLOCK_FLAG_SET, &[u64::from(crate::shopmoney::CASH), 0])[0] & 0xff;
+            let before = ask();
+            if pass == 0 {
+                crate::ps5::unlock::pass(image, crate::shopmoney::CASH);
+            }
+            tracing::info!("shop unlock {pass}: cash bit8 {before}, then {}", ask());
+        }
+        tracing::info!("shop unlock {pass}: {} vehicles the game has not unlocked: {}", locked.len(), locked.join(" "));
     }
 }
 
