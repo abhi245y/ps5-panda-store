@@ -2038,8 +2038,8 @@ unsafe fn charge_next(image: usize, job: &mut Job, this: i64, state: Option<i32>
     } else {
         tracing::warn!("money: #{id}: the part of {} from {:08x}:{:08x} failed: state {state:?} code {code:#x}, cash moved {}", money(amount), payer.guid[2], payer.guid[3], money(this));
         plan.paid += (-this).clamp(0, if cfg!(feature = "ps5") { amount } else { i64::MAX });
-        if cfg!(feature = "ps5") && -this > amount {
-            job.before -= -this - amount; // what else moved is not this payment's
+        if cfg!(feature = "ps5") {
+            job.before += this - this.clamp(-amount, 0); // what else moved, out or in, is not this payment's
         }
         Some(if code == 0 { PAID_SHORT } else { code })
     };
