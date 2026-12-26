@@ -40,8 +40,8 @@ struct State {
     models: Vec<u32>,
     /// How often the next entry could not be read.
     missed: u32,
-    /// The entry, what is known of it, how often it was asked for in vain.
-    known: Vec<(u32, Specs, u32)>,
+    /// The entry, what is known of it, how often its class and its values were asked for in vain.
+    known: Vec<(u32, Specs, [u32; 2])>,
     next: u64,
 }
 static STATE: Mutex<State> = Mutex::new(State { entries: Vec::new(), models: Vec::new(), missed: 0, known: Vec::new(), next: 0 });
@@ -159,7 +159,7 @@ pub unsafe fn of(image: usize, key: u32) -> Specs {
     let Some(name) = crate::shopvalet::model_name(key) else { return Specs::default() };
     let Ok(mut st) = STATE.try_lock() else { return Specs::default() };
     let at = st.known.iter().position(|k| k.0 == key);
-    let (mut specs, tries) = at.map_or((Specs::default(), 0), |i| (st.known[i].1, st.known[i].2));
+    let (mut specs, [asked, tries]) = at.map_or_else(Default::default, |i| (st.known[i].1, st.known[i].2));
     if tries >= TRIES || specs.whole() {
         return specs;
     }
@@ -167,21 +167,22 @@ pub unsafe fn of(image: usize, key: u32) -> Specs {
     let entry = st.models.iter().position(|&m| m == hash).map(|i| st.entries[i]);
     // SAFETY: as in `tick`; the native takes the model's key (shopbribes.rs calls it the same way).
     unsafe {
-        if let Some(model) = crate::shopvalet::vehicle_model(key).filter(|_| specs.class.is_none()) {
+        if let Some(model) = crate::shopvalet::vehicle_model(key).filter(|_| specs.class.is_none() && asked < TRIES) {
             specs.class = class(crate::shop::call(image + crate::modaddr::vise::VEHICLE::GET_VEHICLE_CLASS_FROM_NAME, &[model])[0] as u32);
         }
         if let Some(e) = entry {
             let [core, gears] = parts(e, [CORE, GEARS]);
             let kg = core.map(|p| look::<f32>(p + 8)).filter(|kg| (5.0..1e6).contains(kg)).map(|kg| kg.round() as u32);
             specs.kg = specs.kg.or(kg);
-            if specs.drives() {
-                specs.mph = specs.mph.or_else(|| mph(look::<f32>(gears? + 0x9c)));
-            }
+            specs.mph = specs.mph.or_else(|| mph(look::<f32>(gears? + 0x9c)));
         }
+    }
+    if !specs.drives() {
+        specs.mph = None; // also when the class came later than the speed
     }
     // Before the table is read as far as this vehicle, asking again is no failure.
     let counts = entry.is_some() || !st.entries.is_empty() && st.models.len() == st.entries.len();
-    let now = (key, specs, tries + u32::from(counts));
+    let now = (key, specs, [asked + 1, tries + u32::from(counts)]);
     match at {
         Some(i) => st.known[i] = now,
         None => st.known.push(now),
