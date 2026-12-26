@@ -1615,6 +1615,20 @@ struct Buy {
     payers: Vec<Item>,
     /// Whose purchase it is (PS5, [`who`]).
     who: [u64; 3],
+    /// PS5: since when there is no player ([`pause`]).
+    away: Option<Instant>,
+}
+
+/// The time without a player does not count: while `here` is false `since` stands still. True when there is a player.
+pub(crate) fn pause(since: &mut Instant, away: &mut Option<Instant>, here: bool) -> bool {
+    if here {
+        if let Some(a) = away.take() {
+            *since += a.max(*since).elapsed();
+        }
+    } else {
+        away.get_or_insert_with(Instant::now);
+    }
+    here
 }
 
 /// The player's ped and inventory. After a load the ped is another one: on the PS5, where loads are not told to the mod
@@ -2039,7 +2053,7 @@ unsafe fn buy_start(image: usize, key: u32, paid_by: Option<[u64; 3]>) -> Result
         if request == 0 {
             return Err("The game refused the purchase.".into());
         }
-        Ok(Buy { bid: None, step: Step::Add { had, ended: false }, inventory, key, request, since: Instant::now(), bought: [0; 4], garage, slot, property, vehicle_type, paid_from: payer.guid, cash_before: payer.count, cash_at: (payer.parent, payer.slot), free: menu::free() && !free_key, payers: cash, who: [me[0], me[1], u64::from(inventory)] })
+        Ok(Buy { bid: None, step: Step::Add { had, ended: false }, inventory, key, request, since: Instant::now(), bought: [0; 4], garage, slot, property, vehicle_type, paid_from: payer.guid, cash_before: payer.count, cash_at: (payer.parent, payer.slot), free: menu::free() && !free_key, payers: cash, who: [me[0], me[1], u64::from(inventory)], away: None })
     }
 }
 
@@ -2190,6 +2204,11 @@ fn buy_tick() {
     if now < BUY_NEXT_MS.load(Ordering::Relaxed) {
         return;
     }
+    // One moment of the game: what is looked at, paid and asked for belongs to one player and one save.
+    in_one_go(|| buy_now(now));
+}
+
+fn buy_now(now: u64) {
     phone_watch(now);
     property_probe(now);
     house_tick();
@@ -2419,6 +2438,10 @@ fn buy_tick() {
         let state = request_state(image, b.inventory, b.request);
         // On the PS5 everything here is paid (above: nothing without a price).
         if cfg!(feature = "ps5") {
+            let same = same_player(who(image), b.who);
+            if !pause(&mut b.since, &mut b.away, same.is_some()) {
+                return;
+            }
             let there = match &mut b.step {
                 Step::Add { had, ended } => {
                     if !*ended && matches!(state, Some(5) | None) {
@@ -2433,7 +2456,7 @@ fn buy_tick() {
                 }
                 _ => true,
             };
-            let failed = match paid_next(same_player(who(image), b.who), matches!(b.step, Step::Add { .. }), there, state, b.since.elapsed().as_secs()) {
+            let failed = match paid_next(same, matches!(b.step, Step::Add { .. }), there, state, b.since.elapsed().as_secs()) {
                 Paid::Wait => return,
                 Paid::Go => None,
                 Paid::Back(why) => Some(format!("{} not bought. {why}{}", name(b.key), give_back(image, b.inventory, b.key))),
@@ -2808,6 +2831,13 @@ unsafe fn prepay_tick(image: usize) -> bool {
     if !o.charged() {
         tracing::warn!("shop pay: {name}: the price was not taken: {} (cash moved {})", o.why(), o.delta());
         let why = o.why();
+        // A part was taken and could not all be put back: the rest is owed.
+        if cfg!(feature = "ps5") && o.charged_some() {
+            let left = (-o.delta()).min(i64::from(price)) as u32;
+            *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left, who: payer, ticket: None, came: None, tries: 0, since: Instant::now() });
+            menu::status(format!("{name} not bought: {why}. Your {} is coming back.", crate::shopmoney::money(i64::from(left))));
+            return false;
+        }
         menu::status_args("{0} not bought: {1}. Nothing was taken.", &[&name, &why]);
         return false;
     }
@@ -2994,7 +3024,7 @@ fn buy_from_environment() {
     if DONE.load(Ordering::Relaxed) {
         return;
     }
-    let Ok(v) = std::env::var("LARP_SHOP_BUY") else {
+    let Some(v) = larp_core::given::var("LARP_SHOP_BUY") else {
         DONE.store(true, Ordering::Relaxed);
         return;
     };
