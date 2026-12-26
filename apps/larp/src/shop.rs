@@ -3900,6 +3900,67 @@ unsafe fn record(image: usize, key: u32) -> Option<usize> {
     }
 }
 
+/// In front of our copy of the cost table: this, where the title's own one is, and its two counts. The mod can be loaded
+/// again into the same running game (PS5); it must not take what it has lent itself for the title's.
+const LENT_MARK: [u8; 16] = *b"PandaMart costs1";
+const LENT_HEAD: usize = 0x20;
+
+/// The title's own cost table, given the one in use and the bytes in front of that one.
+fn own_costs(used: (usize, u32), before: &[u8]) -> (usize, u32) {
+    let ours = before.len() == LENT_HEAD && before[..16] == LENT_MARK;
+    if ours { (u64::from_le_bytes(before[16..24].try_into().unwrap_or_default()) as usize, u32::from_le_bytes(before[24..28].try_into().unwrap_or_default())) } else { used }
+}
+
+/// Where the title's own cost table is, and its two counts (the entries, in 16 bits, twice).
+///
+/// # Safety
+/// `base` is the item database.
+pub(crate) unsafe fn cost_table(base: usize) -> (usize, u32) {
+    // SAFETY: by contract.
+    let used = unsafe { (crate::shop::look::<usize>(base + 0x30), crate::shop::look::<u32>(base + 0x38)) };
+    if !cfg!(feature = "ps5") {
+        return used;
+    }
+    own_costs(used, &crate::shophud::read(used.0.wrapping_sub(LENT_HEAD), LENT_HEAD).unwrap_or_default())
+}
+
+/// Whether the title has its own cost table in use, as far as we changed it.
+#[cfg(feature = "ps5")]
+pub(crate) fn costs_are_back() -> bool {
+    COSTS_AT.load(Ordering::Acquire) == 0
+}
+
+/// The mod ends: the title's own cost table is used again. Tried on each tick until it is so.
+///
+/// # Safety
+/// On a script thread; no request of ours is under way.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn costs_back(image: usize) {
+    let ours = COSTS_AT.load(Ordering::Acquire);
+    if ours == 0 {
+        return;
+    }
+    in_one_go(|| {
+        // SAFETY: by contract.
+        unsafe {
+            let base = crate::shop::look::<usize>(crate::modaddr::data(image + internal::ITEM_DB));
+            if base == 0 {
+                return;
+            }
+            // Another one than ours by now: the title has loaded it anew, and it stays.
+            if crate::shop::look::<usize>(base + 0x30) == ours {
+                let (at, counts) = cost_table(base);
+                if at == ours || !put::<[u32; 3]>(base + 0x30, [at as u32, (at >> 32) as u32, counts]) {
+                    return;
+                }
+            }
+            crate::shopmoney::not_lent();
+            COSTS_AT.store(0, Ordering::Release);
+            tracing::info!("shop lend: the title's own cost table is back: {:#x}, {} entries", crate::shop::look::<usize>(base + 0x30), crate::shop::look::<u16>(base + 0x38));
+        }
+    });
+}
+
 /// Our longer copy of the cost table, and the houses' own entries with the
 /// donor house's.
 static COSTS_AT: AtomicUsize = AtomicUsize::new(0);
@@ -3952,8 +4013,8 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
         if base == 0 {
             return false;
         }
-        let table = crate::shop::look::<usize>(base + 0x30);
-        let count = usize::from(crate::shop::look::<u16>(base + 0x38));
+        let (table, counts) = cost_table(base);
+        let count = usize::from(counts as u16);
         let old: Vec<[u8; 0x28]> = look_many(table, count);
         let key_of = |e: &[u8; 0x28]| u32::from_le_bytes([e[0], e[1], e[2], e[3]]);
         let find = |k: u32| old.binary_search_by_key(&k, key_of).ok().map(|i| old[i]);
@@ -3998,7 +4059,11 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
         crate::shopmoney::lend_cash(&mut all, car);
         all.sort_by_key(key_of);
         let n = all.len() as u16;
-        let ours = kept_bytes(all.as_flattened());
+        let mut whole = LENT_MARK.to_vec();
+        whole.extend_from_slice(&(table as u64).to_le_bytes());
+        whole.extend_from_slice(&u64::from(counts).to_le_bytes());
+        whole.extend_from_slice(all.as_flattened());
+        let ours = &kept_bytes(&whole)[LENT_HEAD..];
         tracing::info!("shop lend: donor entries car {:x?} house {:x?}", car, house);
         // The longer table first (the old count still finds what it found),
         // then its length.
@@ -4399,6 +4464,16 @@ mod purchase_tests {
         assert_eq!(still_owed(500, 200, 1), (300, true));
         assert_eq!([still_owed(300, 300, 2), still_owed(300, 900, 2)], [(0, false); 2]);
         assert_eq!([still_owed(300, -50, 2), still_owed(300, 0, 5)], [(300, true), (300, false)]);
+    }
+
+    #[test]
+    fn the_titles_own_costs_are_found_behind_ours() {
+        let mut before = LENT_MARK.to_vec();
+        before.extend_from_slice(&0x1234_5678_9000u64.to_le_bytes());
+        before.extend_from_slice(&0x61e8_61e8u64.to_le_bytes());
+        assert_eq!(own_costs((7, 8), &before), (0x1234_5678_9000, 0x61e8_61e8));
+        // The title's own in use, or nothing to read in front of it.
+        assert_eq!([own_costs((7, 8), &[0; LENT_HEAD]), own_costs((7, 8), &[])], [(7, 8); 2]);
     }
 
     #[test]

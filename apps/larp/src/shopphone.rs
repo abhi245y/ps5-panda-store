@@ -638,8 +638,9 @@ pub(crate) fn tick(image: usize, handler: usize) {
     }
     NEXT_MS.store(now + 3000, Ordering::Relaxed);
     let Some(base) = read(image + internal::ITEM_DB, 8).map(|b| u64_at(&b, 0) as usize).filter(|&b| b != 0) else { return };
-    let Some(head) = read(base + 0x30, 0x10) else { return };
-    let (table, count) = (u64_at(&head, 0) as usize, (u32_at(&head, 8) & 0xffff) as usize);
+    // SAFETY: the item database, on a script thread.
+    let (table, counts) = unsafe { crate::shop::cost_table(base) };
+    let count = (counts & 0xffff) as usize;
     let Some(rows) = read(table, count * 0x28) else { return };
     // A row the title does not sell is lent the Sultan's or the donor
     // house's cost when it is bought (shop.rs `lend_costs`): that price.

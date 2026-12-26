@@ -51,3 +51,16 @@ What one drawing takes, on the copy of the game's memory (2026-12-26): 125 KB st
 - 7b: BMX refused by our own check before any payment, "vehicle storage is full". Run ended there. All nine save slots same; SAVEDATAPlayer and sce_sdmemory
   changed, as in runs 6 and 7 (run 6 asked for no money): probably the game's own writing, a guess.
 - Memory copy: personal storage holds carbonrs (slot 0) and drafter (slot 1), the player's own.
+
+## Run 9, 2026-12-27 03:07, build 8e501c6: the money comes back; first real purchase stopped by an old price
+
+1. 9b, BMX for $300, treated as refused: $300 taken, $300 returned (both state 5, code 0), bank $5,077 as before.
+2. 9c, Asterope GZ for $1,650: the game took $300, reported success, and the mod returned the $300. `0xab0603bc` in the log is the mod's own
+   `PAID_SHORT`, no answer of the game. The vehicle was not asked for.
+3. Cause: the mod was loaded a second time in one game session. The game's price table was still ours from 9b, our new records went behind the old
+   ones, and the game used the first it found. The mod now starts from the game's own table at every load and puts it back when it ends.
+   `prices_never_come_from_an_earlier_run` (fakesplit.rs) loads it three times in one game and fails without the fix.
+4. Whether the game accepts an add straight into the garage is still open. 9d was not run. Storage, garage and the nine save slots as before.
+5. Slowest tick 35 to 55 ms.
+
+Run 10: a fresh game and one load only, step 9c.

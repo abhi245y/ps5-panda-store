@@ -369,6 +369,82 @@ fn what_was_put_off_is_done_without_the_payload() {
     }
 }
 
+/// The mod is loaded again into the same running game, twice after it ended without putting anything back: the
+/// game never finds the price of an earlier run, and gets its own table back.
+fn prices_never_come_from_an_earlier_run() {
+    use crate::shop::{COST_KEY, FREE_KEY, HOUSE_DONOR, VEHICLE_DONOR};
+    const CASH: u32 = 0x7c40_7083;
+    fn row<const N: usize>(key: u32, at: usize, list: u64, n: u32) -> [u8; N] {
+        let mut r = [0; N];
+        r[..4].copy_from_slice(&key.to_le_bytes());
+        r[at..at + 8].copy_from_slice(&list.to_le_bytes());
+        r[at + 8..at + 12].copy_from_slice(&n.to_le_bytes());
+        r
+    }
+    // The game's: one price, two records, two rows, the database. They stay for good.
+    let price: &[u32; 2] = Box::leak(Box::new([CASH, 5_400]));
+    let mut records = [row::<0x30>(FREE_KEY, 0x10, 0, 0), row(COST_KEY, 0x10, price.as_ptr() as u64, 0x1_0001)];
+    records.iter_mut().for_each(|r| r[4] = 1);
+    let records: &[[u8; 0x30]; 2] = Box::leak(Box::new(records));
+    let own: &[[u8; 0x28]; 2] = Box::leak(Box::new([HOUSE_DONOR, VEHICLE_DONOR].map(|k| row(k, 0x18, records.as_ptr() as u64, 0x2_0002))));
+    let mut database = [0u64; 8];
+    (database[6], database[7]) = (own.as_ptr() as u64, 0x2_0002);
+    let database: &'static [u64; 8] = Box::leak(Box::new(database));
+    let global: &'static usize = Box::leak(Box::new(database.as_ptr() as usize));
+    // SAFETY: the helper writes there while this process waits.
+    let now = || unsafe { [database.as_ptr().add(6).read_volatile(), database.as_ptr().add(7).read_volatile()] };
+    let was = now();
+    let mut first = None;
+    for (n, ends_well) in [(9, false), (10, false), (11, true)] {
+        let at = shared(n);
+        static BACK: AtomicU32 = AtomicU32::new(0);
+        BACK.store(u32::from(ends_well), Relaxed);
+        static GLOBAL: AtomicUsize = AtomicUsize::new(0);
+        GLOBAL.store(std::ptr::from_ref(global) as usize, Relaxed);
+        let look = |table: [u64; 2]| {
+            // SAFETY: the table in use, in memory this process has.
+            let rows = unsafe { std::slice::from_raw_parts(table[0] as *const [u8; 0x28], table[1] as u16 as usize) };
+            let word = |b: &[u8], at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
+            let cash = rows.iter().find(|r| word(&r[..], 0) as u32 == CASH).expect("no costs for cash");
+            // SAFETY: as above.
+            let costs = unsafe { std::slice::from_raw_parts(word(cash, 0x18) as *const [u8; 0x30], word(cash, 0x20) as u16 as usize) };
+            let keys: Vec<u32> = costs.iter().map(|r| word(&r[..], 0) as u32).collect();
+            assert_eq!(keys, [crate::shopmoney::INCOME_KEY, crate::shopmoney::CHARGE_KEY], "run {n}: old costs are left");
+            let from = word(&costs[1], 0x10) as usize;
+            assert!((at as usize..at as usize + SHARED_BYTES).contains(&from), "run {n}: the price of an earlier run");
+            rows.len()
+        };
+        beside(at.cast(), 1.5, || {
+            start(at, || {
+                static ONCE: AtomicU32 = AtomicU32::new(0);
+                if ONCE.fetch_add(1, Relaxed) == 0 {
+                    let _ = crate::modaddr::init_ps5();
+                    let image = GLOBAL.load(Relaxed) - (0usize + crate::modaddr::internal::ITEM_DB);
+                    // SAFETY: the tables above are what is read and written.
+                    unsafe {
+                        assert!(crate::shop::lend_costs(image));
+                        // What the game has in use, noted in its own memory: before it goes back.
+                        let base = crate::shop::look::<usize>(GLOBAL.load(Relaxed));
+                        assert!(crate::shop::put(base, crate::shop::look::<[u64; 2]>(base + 0x30)));
+                        if BACK.load(Relaxed) == 1 {
+                            crate::shop::costs_back(image);
+                            assert!(crate::shop::costs_are_back());
+                        }
+                    }
+                }
+                false
+            });
+            std::thread::sleep(Duration::from_millis(1200));
+        });
+        // SAFETY: as in `now`.
+        let seen = unsafe { [database.as_ptr().read_volatile(), database.as_ptr().add(1).read_volatile()] };
+        let rows = look(seen);
+        assert!(rows > own.len() && *first.get_or_insert(rows) == rows, "run {n}: {rows} rows, {first:?} in the first");
+        assert_eq!(now(), if ends_well { was } else { seen }, "run {n}: the table in use at the end");
+    }
+    println!("prices never come from an earlier run: ok");
+}
+
 /// As fakegame's: PS5_PARTS and PS5_SECONDS.
 fn the_mod_runs_beside_the_game() {
     let parts = std::env::var("PS5_PARTS").unwrap_or_default();
@@ -499,6 +575,7 @@ pub fn main() {
     a_slow_tick_stays_with_its_script();
     a_tick_outlives_its_script();
     what_was_put_off_is_done_without_the_payload();
+    prices_never_come_from_an_earlier_run();
     the_mod_runs_beside_the_game();
     println!("PASSED");
 }

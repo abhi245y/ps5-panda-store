@@ -393,7 +393,7 @@ pub fn stop() -> bool {
     if !unlock::end() {
         match ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
             0..100 => return false,
-            100 => tracing::error!("shop gate: an item may still count as unlocked, until the game is closed"),
+            100 => tracing::error!("the mod ended before all was put back: an item may still count as unlocked, or our price table be in use, until the game is closed"),
             _ => {}
         }
     }
