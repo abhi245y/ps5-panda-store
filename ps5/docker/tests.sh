@@ -1,7 +1,7 @@
 #!/bin/bash
 # On the laptop: builds the tests and the stand-in game from this working copy on the build server, for this kind of
-# computer, into ps5/mod/build/tests/: `unit` (the small tests) and `fakesplit`. Building there, running here.
-# Usage: tests.sh [quick]: quick leaves `unit` as it was.
+# computer, into ps5/mod/build/tests/: `unit` and `lists` (the small tests of the mod and of the menu's crate) and `fakesplit`. Building there, running here.
+# Usage: tests.sh [quick]: quick leaves the small tests AS THEY WERE: do not run them after it.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 far=ps5-panda-store-build
@@ -12,4 +12,4 @@ ssh -n -o BatchMode=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=6 remot
     sudo -n docker run --rm --user \$(id -u):\$(id -g) --cpu-shares 128 --memory 8g \
     -v \$PWD/src-tests:/src -v \$PWD/target-tests:/target -v \$PWD/cargo-registry:/rust/cargo/registry $far-tests sh /src/ps5/docker/build-tests.sh ${1:-}"
 mkdir -p ps5/mod/build/tests
-ssh -n -o BatchMode=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=6 remote-server "tar czf - -C ~/$far/target-tests/out unit fakesplit" | tar xzf - -C ps5/mod/build/tests
+ssh -n -o BatchMode=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=6 remote-server "tar czf - -C ~/$far/target-tests/out unit lists fakesplit" | tar xzf - -C ps5/mod/build/tests

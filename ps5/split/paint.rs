@@ -324,6 +324,18 @@ unsafe fn draw(o: *mut Own) -> u32 {
             } else {
                 pen.call(graphics, c"lineStyle", [])
             };
+            if s.rx == CROSS {
+                let [a, b, c, d] = [s.x, s.y, s.x + s.w, s.y + s.h].map(|v| number(v * 2.0));
+                if !(line
+                    && pen.call(graphics, c"moveTo", [a, b])
+                    && pen.call(graphics, c"lineTo", [c, d])
+                    && pen.call(graphics, c"moveTo", [c, b])
+                    && pen.call(graphics, c"lineTo", [a, d]))
+                {
+                    return 5;
+                }
+                continue;
+            }
             let ok = line
                 && pen.call(graphics, c"beginFill", [whole(s.fill & 0xff_ffff), number((s.fill >> 24) as f32 / 255.0)])
                 && pen.call(

@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 W, H, S = 1920, 1080, 2  # drawn twice as large, then made smaller: smooth edges
 def font(bold, size, found={}):
     if (bold, size) not in found:
-        names = ["OpenSans-Bold", "NotoSans-Bold", "DejaVuSans-Bold"] if bold else ["OpenSans-Regular", "NotoSans-Regular", "DejaVuSans"]
+        names = ["OpenSans-Bold", "NotoSans-Bold", "DejaVuSans-Bold"] if bold else ["NotoSans-ExtraCondensedMedium", "OpenSans-Regular", "NotoSans-Regular", "DejaVuSans"]
         every = found.setdefault("files", {f.stem: f for d in ("/usr/share/fonts", Path.home() / ".local/share/fonts") for f in Path(d).rglob("*.ttf")})
         file = next((every[n] for n in names if n in every), None)
         found[bold, size] = ImageFont.truetype(str(file), size) if file else ImageFont.load_default(size)
@@ -23,7 +23,9 @@ def picture(lines, back):
             x, y, w, h, rx, ry, thick = (float(v) * S for v in (x, y, w, h, rx, ry, thick)); box = (x, y, x + w, y + h)
             over = Image.new("RGBA", img.size); d = ImageDraw.Draw(over); a, b = colour(int(fill, 16)), colour(int(edge, 16))
             pen = dict(fill=a if a[3] else None, outline=b if thick else None, width=round(thick))
-            if rx * 2 >= w - 1 and ry * 2 >= h - 1: d.ellipse(box, **pen)
+            if rx < 0:
+                for a in ((x, y, x + w, y + h), (x + w, y, x, y + h)): d.line(a, fill=b, width=round(thick))
+            elif rx * 2 >= w - 1 and ry * 2 >= h - 1: d.ellipse(box, **pen)
             else: d.rounded_rectangle(box, min(rx, w / 2, h / 2), **pen)
             img.alpha_composite(over)
         else:

@@ -27,6 +27,8 @@ const DIM: u32 = 0x8a_909a;
 const GREEN: u32 = 0x3f_ae6a;
 const ON_GREEN: u32 = 0x03_160a;
 const WARN: u32 = 0xd9_a441;
+/// On the light disc of a button.
+const ON_LIGHT: u32 = 0xff15_171c;
 const HAIR: u32 = 0x24ff_ffff;
 const CHOSEN: u32 = 0x1eff_ffff;
 const SOLID: u32 = 0xff00_0000;
@@ -46,7 +48,8 @@ fn width(text: &str, size: u32, bold: bool) -> f32 {
             _ => 0.62,
         })
         .sum();
-    em * size as f32 * if bold { 1.08 } else { 1.0 }
+    // The plain font measured in pictures of the PS5 (2026-12-26): 0.70 to 0.73 of these widths. The bold one is not measured.
+    em * size as f32 * if bold { 1.08 } else { 0.8 }
 }
 
 /// `text`, cut with "..." to `room`.
@@ -139,22 +142,46 @@ impl Sheet {
 
     /// A button of the controller with what it does, from `x` on; the place after it.
     fn hint(&mut self, x: f32, y: f32, button: &str, does: &str) -> f32 {
-        let wide = if button.len() > 1 { 40.0 } else { 28.0 };
-        self.ring([x, y, wide, 28.0], if button.len() > 1 { 8.0 } else { 14.0 }, SOLID | SOFT, 2.0);
-        self.text([x - 6.0, y, wide + 12.0, 28.0], 17, INK, CENTRE, false, button);
+        self.button(x + 14.0, y + 14.0, 14.0, button);
         let w = width(does, 20, false) + 8.0;
-        self.text([x + wide + 10.0, y, w, 28.0], 20, SOFT, LEFT, false, does);
-        x + wide + 10.0 + w + 24.0
+        self.text([x + 38.0, y, w, 28.0], 20, SOFT, LEFT, false, does);
+        x + 38.0 + w + 24.0
+    }
+
+    /// The controller's cross ("X") or circle, dark on a light disc as the game shows them.
+    fn button(&mut self, cx: f32, cy: f32, r: f32, button: &str) {
+        self.oval(cx, cy, r, r, SOLID | INK);
+        if button == "X" {
+            let d = 0.4 * r;
+            self.shape(Shape { x: cx - d, y: cy - d, w: 2.0 * d, h: 2.0 * d, rx: CROSS, ry: CROSS, fill: 0, line: ON_LIGHT, thick: 0.2 * r });
+        } else {
+            self.ring([cx - 0.45 * r, cy - 0.45 * r, 0.9 * r, 0.9 * r], 0.45 * r, ON_LIGHT, 0.2 * r);
+        }
+    }
+
+    /// A line of text in which "Press X" has the button drawn.
+    fn line(&mut self, [x, y, w, h]: [f32; 4], size: u32, colour: u32, text: &str) {
+        let text = words(text);
+        let Some(rest) = text.strip_prefix("Press X ") else { return self.text([x, y, w, h], size, colour, LEFT, false, &text) };
+        let press = 0.9 * width("Press ", size, false);
+        let r = 0.5 * size as f32;
+        self.text([x, y, press + 8.0, h], size, colour, LEFT, false, "Press");
+        self.button(x + press + r, y + 0.5 * h, r, "X");
+        let after = press + 2.0 * r + 6.0;
+        self.text([x + after, y, w - after, h], size, colour, LEFT, false, rest);
     }
 }
 
 const NOTE: u32 = 23;
 const NOTE_LINE: f32 = 32.0;
+/// Between a row's edge and its words.
+const PAD: f32 = 18.0;
+/// A note's lines: the same with and without the bar at the side, which takes 22 of the width.
+const NOTE_W: f32 = PANEL[2] - 2.0 * EDGE - 22.0 - 2.0 * PAD;
 
-/// A row's height, `room` wide.
-fn height(row: &Row, room: f32) -> f32 {
+fn height(row: &Row) -> f32 {
     match row.kind {
-        RowKind::Note => 16.0 + NOTE_LINE * wrap(&words(row.detail.as_deref().unwrap_or(&row.label)), NOTE, room).len() as f32,
+        RowKind::Note => 16.0 + NOTE_LINE * wrap(&words(row.detail.as_deref().unwrap_or(&row.label)), NOTE, NOTE_W).len() as f32,
         RowKind::Item | RowKind::Button if row.detail.is_some() => 82.0,
         RowKind::Item => 62.0,
         RowKind::Button => 66.0,
@@ -165,27 +192,26 @@ fn height(row: &Row, room: f32) -> f32 {
 }
 
 fn row(s: &mut Sheet, row: &Row, chosen: bool, [x, y, w, h]: [f32; 4]) {
-    let pad = 18.0;
-    let (left, room) = (x + pad, w - 2.0 * pad);
+    let (left, room) = (x + PAD, w - 2.0 * PAD);
     let value = row.value.as_deref().or(row.tag.as_deref()).map(words);
     let value_w = value.as_deref().map_or(if row.more { 24.0 } else { 0.0 }, |v| (width(v, 25, false) + 8.0).min(room * 0.6));
     let name_w = room - value_w - 16.0;
     match row.kind {
         RowKind::Note => {
-            for (i, line) in wrap(&words(row.detail.as_deref().unwrap_or(&row.label)), NOTE, w).iter().enumerate() {
-                s.text([x, y + 4.0 + i as f32 * NOTE_LINE, w, NOTE_LINE], NOTE, PITCH, LEFT, false, line);
+            for (i, line) in wrap(&words(row.detail.as_deref().unwrap_or(&row.label)), NOTE, NOTE_W).iter().enumerate() {
+                s.text([left, y + 4.0 + i as f32 * NOTE_LINE, room, NOTE_LINE], NOTE, PITCH, LEFT, false, line);
             }
         }
-        RowKind::Header => s.text([x, y, w, h], 21, GREEN, LEFT, true, &row.label.to_uppercase()),
+        RowKind::Header => s.text([left, y, room, h], 21, GREEN, LEFT, true, &row.label.to_uppercase()),
         RowKind::State | RowKind::Bar => {
             let line = if row.kind == RowKind::Bar { 40.0 } else { h };
-            s.text([x, y, w - value_w - 16.0, line], 24, SOFT, LEFT, false, &row.label);
+            s.text([left, y, name_w, line], 24, SOFT, LEFT, false, &row.label);
             if let Some(v) = &value {
-                s.text([x + w - value_w, y, value_w, line], 25, INK, RIGHT, false, v);
+                s.text([left + room - value_w, y, value_w, line], 25, INK, RIGHT, false, v);
             }
             if row.kind == RowKind::Bar {
-                s.fill([x, y + 44.0, w, 8.0], 4.0, 0xff2a_2d34);
-                s.fill([x, y + 44.0, (w * row.fill.clamp(0.0, 1.0)).max(8.0), 8.0], 4.0, 0xff9a_a0aa);
+                s.fill([left, y + 44.0, room, 8.0], 4.0, 0xff2a_2d34);
+                s.fill([left, y + 44.0, (room * row.fill.clamp(0.0, 1.0)).max(8.0), 8.0], 4.0, 0xff9a_a0aa);
             } else {
                 s.fill([x, y + h - 1.0, w, 1.0], 0.0, HAIR);
             }
@@ -206,7 +232,7 @@ fn row(s: &mut Sheet, row: &Row, chosen: bool, [x, y, w, h]: [f32; 4]) {
             let (top, tall) = if row.detail.is_some() { (y + 8.0, 38.0) } else { (y, h) };
             s.text([left, top, name_w, tall], 27, name, LEFT, false, &row.label);
             if let Some(d) = &row.detail {
-                s.text([left, y + 44.0, name_w, 28.0], 20, second, LEFT, false, d);
+                s.line([left, y + 44.0, name_w, 28.0], 20, second, d);
             }
             match &value {
                 Some(v) => s.text([left + room - value_w, y, value_w, h], 25, right, RIGHT, false, v),
@@ -288,7 +314,7 @@ pub fn sheet(page: &Page) -> Box<List> {
     }
     // The rows from the first one that lets the chosen one be seen, with one more after it.
     let gap = 4.0;
-    let tall: Vec<f32> = page.rows.iter().map(|r| height(r, w) + gap).collect();
+    let tall: Vec<f32> = page.rows.iter().map(|r| height(r) + gap).collect();
     let all: f32 = tall.iter().sum();
     let chosen = page.chosen.unwrap_or(0).min(page.rows.len().saturating_sub(1));
     let below = (chosen + 1).min(page.rows.len().saturating_sub(1));
@@ -582,6 +608,15 @@ mod tests {
         let l = sheet(&Page { rows: rows.into(), title: "T".repeat(200), money: Some("$1,234,567".into()), ..Page::default() });
         whole(&l);
         assert!(written(&l).contains("Hold Triangle") && !written(&l).contains("Hold Y"));
+    }
+
+    #[test]
+    fn the_button_is_drawn_not_written() {
+        let r = Row { detail: Some("Press A to switch".into()), ..Row::of(RowKind::Item, None, "Price") };
+        let l = sheet(&Page { rows: vec![r], chosen: Some(0), ..Page::default() });
+        whole(&l);
+        let w = written(&l);
+        assert!(w.contains(" Press\n") && w.contains(" to switch\n") && !w.contains(" X"), "{w}");
     }
 
     #[test]

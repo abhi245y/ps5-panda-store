@@ -82,7 +82,9 @@ const _: () = assert!(ALT_NAME == joaat(b"label_type_alt_name") && LABEL == joaa
 /// strings while the script thread waits.)
 const START_MS: u64 = 20_000;
 const PERIOD_MS: u64 = 2_000;
-const PER_TICK: usize = 16;
+const PER_TICK: usize = 8;
+/// Between steps of the first pass: the lists show the found names only after it.
+const FIRST_PERIOD_MS: u64 = 250;
 const MAX_PASSES: u32 = 20;
 /// Longest name the menu's row shows (its value column starts 32 on).
 const MAX_SHOWN: usize = 31;
@@ -576,6 +578,9 @@ pub(crate) fn tick(image: usize) {
         }
         // SAFETY: as above.
         unsafe { step(image, s) };
+        if s.passes == 0 {
+            NEXT_MS.store(now + FIRST_PERIOD_MS, Ordering::Relaxed);
+        }
         if s.finished {
             OFF.store(true, Ordering::Relaxed);
         }
