@@ -197,10 +197,19 @@ fn groups(by_price: bool) -> Vec<Group> {
         if by_price {
             g.items.sort_by_key(|i| (shop::price(i.0).unwrap_or(u64::MAX), i.1.to_lowercase()));
         } else {
-            g.items.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+            g.items.sort_by_cached_key(|i| sort_name(&i.1));
         }
     }
     groups
+}
+
+/// A name's place in a list: "'97 Benson" stands under B, and by its year after others of that name.
+fn sort_name(name: &str) -> String {
+    let low = name.to_lowercase();
+    match low.strip_prefix('\'').and_then(|r| r.split_once(' ')) {
+        Some((year, rest)) if year.len() == 2 && year.bytes().all(|b| b.is_ascii_digit()) => format!("{rest} {year}"),
+        _ => low,
+    }
 }
 
 /// The buttons of entry `key`'s page: its own, then its actions'.
@@ -942,6 +951,13 @@ impl App {
 #[cfg(test)]
 mod navigation_tests {
     use super::*;
+
+    #[test]
+    fn a_year_before_a_name_does_not_move_it() {
+        let mut names = ["Comet S2", "'97 Benson", "'95 Cheetah", "Cheetah", "BMX", "Baller"];
+        names.sort_by_cached_key(|n| sort_name(n));
+        assert_eq!(names, ["Baller", "'97 Benson", "BMX", "Cheetah", "'95 Cheetah", "Comet S2"]);
+    }
 
     #[test]
     fn layout_editor_is_an_explicit_non_purchase_action_on_the_owned_page() {

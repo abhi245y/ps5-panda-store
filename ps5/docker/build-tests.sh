@@ -14,5 +14,8 @@ cp /target/$t/debug/fakesplit /target/out/
 if [ "${1:-}" != quick ]; then
     build cargo test --locked --no-run --lib
     cp "$(sed -n 's/.*Executable.*(\(.*\))$/\1/p' /target/tests.log | tail -1)" /target/out/unit
+    # The menu's own crate, which the mod only links.
+    cargo test --target $t --locked --no-run --lib -p phonemod-hle > /target/lists.log 2>&1 || { grep -E "^error" -A12 /target/lists.log | head -80; exit 1; }
+    cp "$(sed -n 's/.*Executable.*(\(.*\))$/\1/p' /target/lists.log | tail -1)" /target/out/lists
 fi
-for f in unit fakesplit; do [ ! -e /target/out/$f ] || llvm-strip --strip-debug /target/out/$f; done
+for f in unit lists fakesplit; do [ ! -e /target/out/$f ] || llvm-strip --strip-debug /target/out/$f; done

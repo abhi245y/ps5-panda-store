@@ -89,7 +89,7 @@ extern "C" fn call(_: u64, of: u64, _: u64, n: *const c_char, v: *const Value, c
         }
         ("drawRoundRect", 6) => it.boxes += 1,
         ("clear", 0) => it.boxes = 0,
-        ("beginFill", 2) | ("lineStyle", 0 | 3) | ("endFill", 0) => assert_eq!(it.things[&of].0, "graphics"),
+        ("moveTo" | "lineTo", 2) | ("beginFill", 2) | ("lineStyle", 0 | 3) | ("endFill", 0) => assert_eq!(it.things[&of].0, "graphics"),
         other => panic!("calls {other:?}"),
     }
     true

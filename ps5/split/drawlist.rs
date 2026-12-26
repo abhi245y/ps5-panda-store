@@ -9,7 +9,7 @@ pub const TEXTS: usize = 72;
 pub const BYTES: usize = 8192;
 
 /// A box with round corners, or with half its size as `rx` and `ry` an ellipse.
-/// Colours are 0xAARRGGBB. `thick` 0: no line around it.
+/// Colours are 0xAARRGGBB. `thick` 0: no line around it. `rx` [`CROSS`]: only the two lines from corner to corner.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Shape {
@@ -23,6 +23,8 @@ pub struct Shape {
     pub line: u32,
     pub thick: f32,
 }
+
+pub const CROSS: f32 = -1.0;
 
 #[allow(dead_code)] // the helper takes anything else for it
 pub const LEFT: u32 = 0;
