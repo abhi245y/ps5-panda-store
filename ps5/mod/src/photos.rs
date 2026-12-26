@@ -8,8 +8,8 @@
 //! the payload has ended, and the next start takes them over.
 //!
 //! The photographs come from one file beside the settings, made by ../../tools/photos.py. Without it the window has none.
-use super::outside::{function, in_one_go, read, write};
-use std::collections::HashMap;
+use super::outside::{function, in_one_go, kept, read, write};
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{LazyLock, Mutex};
@@ -52,7 +52,11 @@ fn open(path: &std::path::Path) -> Option<Pack> {
         tracing::warn!("photos: {} is not a whole file of photographs", path.display());
         return None;
     }
-    let at: HashMap<_, _> = (0..n).map(|i| (word(8 + 8 * i), u64::from(word(12 + 8 * i)))).filter(|e| e.1 < n as u64).collect();
+    let at: HashMap<_, _> = (0..n).map(|i| (word(8 + 8 * i), u64::from(word(12 + 8 * i)))).collect();
+    if at.len() != n || at.values().filter(|i| **i < n as u64).collect::<HashSet<_>>().len() != n {
+        tracing::warn!("photos: the table in {} is wrong", path.display());
+        return None;
+    }
     tracing::info!("photos: {} in {}", at.len(), path.display());
     Some(Pack { file, at })
 }
@@ -109,11 +113,14 @@ fn dictionary(image: usize, key: i64) -> Result<Option<usize>, &'static str> {
     Err("the list of dictionaries does not end")
 }
 
-/// The dots' address of the texture at `t`, if it is one of ours.
-fn dots(image: usize, t: usize) -> Result<usize, &'static str> {
+/// The dots' address of the texture at `t`, if it is one of ours and whole, held by `count`.
+fn dots(image: usize, t: usize, count: usize) -> Result<usize, &'static str> {
     let dots = u64_at(t + 0x18)?;
     let ours = u64_at(t)? == image + TEXTURE_KIND && u16_at(t + 0x38)? == WIDE as usize && u16_at(t + 0x3a)? == HIGH as usize && cell::<2>(t + 0x3f)? == [0x47, 5]
-        && u32_at(t + 0x54)? == BYTES && u32_at(t + 0x10)? & 4 == 0 && dots != 0 && dots % 0x1_0000 == 0;
+        && u32_at(t + 0x54)? == BYTES && u32_at(t + 0x10)? & 4 == 0 && dots != 0 && dots % 0x1_0000 == 0 && u16_at(t + 0x46)? == count;
+    let (views, seen) = (image + VIEWS, u64_at(t + 0x78)?);
+    let first = u64_at(views)?;
+    let ours = ours && (first..first + u32_at(views + 0x14)? * 32).contains(&seen) && cell::<32>(seen)? == view(dots);
     if ours { Ok(dots) } else { Err("a texture came out different") }
 }
 
@@ -126,10 +133,12 @@ fn view(dots: usize) -> [u8; 32] {
     b
 }
 
-type Calls = extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
-fn game(image: usize, at: usize) -> Calls {
+fn call(image: usize, at: usize, args: [u64; 8]) -> u64 {
+    #[cfg(feature = "fakegame")]
+    super::fakesplit::only_shared(image + at, &args);
+    let [a, b, c, d, e, f, g, h] = args;
     // SAFETY: a function of the known version (loader/common.h refuses others); `function` passes eight whole numbers on.
-    unsafe { std::mem::transmute(function(image + at)) }
+    unsafe { std::mem::transmute::<usize, extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64) -> u64>(function(image + at))(a, b, c, d, e, f, g, h) }
 }
 
 /// The places of an earlier start in the same run of the game.
@@ -139,10 +148,17 @@ fn taken_over(image: usize, d: usize) -> Result<Vec<(usize, i32, Option<u32>)>, 
         return Err("the dictionary of an earlier start is not whole");
     }
     let (keys, textures) = (u64_at(d + 0x20)?, u64_at(d + 0x30)?);
-    (0..n).map(|i| Ok((dots(image, u64_at(textures + i * 8)?)?, u32_at(keys + i * 4)? as i32, None))).collect()
+    // The game's display may hold a texture as well, so that is not looked at; ours comes last in `begin`.
+    let all: Vec<_> = (0..n).map(|i| {
+        let t = u64_at(textures + i * 8)?;
+        let count = u16_at(t + 0x46)?;
+        if count < 2 || u32_at(keys + i * 4)? != i + 1 { Err("the dictionary is not whole") } else { Ok((dots(image, t, count)?, i as i32 + 1, None)) }
+    }).collect::<Result<_, _>>()?;
+    if all.iter().map(|p: &(usize, i32, Option<u32>)| p.0).collect::<HashSet<_>>().len() == n { Ok(all) } else { Err("two textures on the same memory") }
 }
 
-/// Asks the game for the places. Locals may be given to it: the work thread's stack is shared with it.
+/// Asks the game for the places. What it reads or writes for that lies in the shared memory: a local that never changes could be
+/// put among the payload's constants, where the game has other things or nothing.
 fn begin(image: usize) -> Result<Vec<(usize, i32, Option<u32>)>, &'static str> {
     if let Some(d) = dictionary(image, DICTIONARY)? {
         return taken_over(image, d);
@@ -154,17 +170,22 @@ fn begin(image: usize) -> Result<Vec<(usize, i32, Option<u32>)>, &'static str> {
     if used + 64 > most || free >= most || taken + 64 > slots || u32_at(list + 0x50)? == 0xffff_fffe || u32_at(list + 0x94)? == u32::MAX as usize {
         return Err("the game has no room for more textures");
     }
-    let total = game(image, TOTAL)(0, 0, 0, 0, 0, 0, 0, 0);
-    let mut physical = 0u64;
+    let total = call(image, TOTAL, [0, 0, 0, 0, 0, 0, 0, 0]);
+    let cells = kept(8);
     // Asked once: no trying of sizes.
-    if game(image, ALLOCATE)(0, total, (PLACES * ROOM) as u64, 0x1_0000, 0xb, (&raw mut physical) as u64, 0, 0) as u32 != 0 {
+    if call(image, ALLOCATE, [0, total, (PLACES * ROOM) as u64, 0x1_0000, 0xb, cells.as_mut_ptr() as u64, 0, 0]) as u32 != 0 {
         return Err("the game has no memory for them");
     }
-    let mut at = 0u64;
-    // SAFETY: a local the game may have written, here and below.
-    let mapped = game(image, MAP)((&raw mut at) as u64, (PLACES * ROOM) as u64, 0xf3, 0x40_0000, unsafe { (&raw const physical).read_volatile() }, 0x1_0000, 0, 0) as u32 == 0;
-    // SAFETY: as above.
-    let at = unsafe { (&raw const at).read_volatile() } as usize;
+    // Before anything else can go wrong: a start that ends in the middle leaves a dictionary that is not whole, and the next
+    // start of the payload then asks for no more memory.
+    // The game's own handle: number, slot, dictionary. It writes there and does not keep the address.
+    let physical = cells[0];
+    cells[..3].copy_from_slice(&[0, 0x3f_ffff, 0]);
+    let done = call(image, MAKE_DICTIONARY, [cells.as_mut_ptr() as u64, DICTIONARY as u64, 0, 0, 0, 0, 0, 0]) & 0xff;
+    let Some(d) = dictionary(image, DICTIONARY)?.filter(|_| done != 0) else { return Err("the game made no dictionary") };
+    cells[0] = 0;
+    let mapped = call(image, MAP, [cells.as_mut_ptr() as u64, (PLACES * ROOM) as u64, 0xf3, 0x40_0000, physical, 0x1_0000, 0, 0]) as u32 == 0;
+    let at = cells[0] as usize;
     if !mapped || at == 0 || at % 0x1_0000 != 0 || at >> 47 != 0 {
         return Err("the memory did not come into reach");
     }
@@ -174,24 +195,18 @@ fn begin(image: usize) -> Result<Vec<(usize, i32, Option<u32>)>, &'static str> {
         if !write(dots_at + BYTES - 16, &[0; 16]) {
             return Err("the memory cannot be written");
         }
-        let (w, h) = (WIDE.to_le_bytes(), HIGH.to_le_bytes());
-        // Two dimensions, BC1, tiles of 4 KB, one size.
-        let what = [w[0], w[1], h[0], h[1], 1, 0, 1, 0x47, 5, 0, 1, 0, 0, 0, 0, 0];
-        let (from, more) = ([0u64, 0, dots_at as u64], [0u64; 2]);
-        let t = game(image, MAKE_TEXTURE)(0, what.as_ptr() as u64, 0, from.as_ptr() as u64, 8, 0, more.as_ptr() as u64, 0) as usize;
-        let seen = u64_at(t + 0x78)?;
-        let first = u64_at(views)?;
-        if dots(image, t)? != dots_at || u16_at(t + 0x46)? != 1 || !(first..first + most * 32).contains(&seen) || cell::<32>(seen)? != view(dots_at) {
+        // Width, height, one layer; two dimensions, BC1, tiles of 4 KB, one size. Then where the dots are, and 16 zeros.
+        let what = u64::from(WIDE) | u64::from(HIGH) << 16 | 0x4701_0001 << 32;
+        cells.copy_from_slice(&[what, 0x1_0005, 0, 0, dots_at as u64, 0, 0, 0]);
+        let of = |i: usize| cells[i..].as_ptr() as u64;
+        let t = call(image, MAKE_TEXTURE, [0, of(0), 0, of(2), 8, 0, of(5), 0]) as usize;
+        if dots(image, t, 1)? != dots_at {
             return Err("a texture came out different");
         }
         made.push((t, dots_at));
     }
-    // The game's own handle: number, slot, dictionary. It writes there and does not keep the address.
-    let mut handle = [0u64, 0x3f_ffff, 0];
-    let done = game(image, MAKE_DICTIONARY)(handle.as_mut_ptr() as u64, DICTIONARY as u64, 0, 0, 0, 0, 0, 0) & 0xff;
-    let Some(d) = dictionary(image, DICTIONARY)?.filter(|_| done != 0) else { return Err("the game made no dictionary") };
     for (i, &(t, _)) in made.iter().enumerate() {
-        if game(image, ADD_TEXTURE)(d as u64, i as u64 + 1, t as u64, 0, 0, 0, 0, 0) & 0xff == 0 {
+        if call(image, ADD_TEXTURE, [d as u64, i as u64 + 1, t as u64, 0, 0, 0, 0, 0]) & 0xff == 0 {
             return Err("the dictionary refused a texture");
         }
         // As the game's own callers do: the dictionary holds it too.
@@ -221,6 +236,8 @@ pub fn show(image: usize, key: u32) -> Option<(i64, i32)> {
     if matches!(*game, Game::NotAsked) {
         *game = match in_one_go(|| begin(image)) {
             Ok(all) => {
+                #[cfg(feature = "fakegame")]
+                assert_eq!(in_one_go(|| begin(image)).as_ref(), Ok(&all), "a second start finds the same places");
                 tracing::info!("photos: {} places in the game, {} KB", all.len(), all.len() * ROOM / 1024);
                 Game::Ready(all)
             }
@@ -264,6 +281,13 @@ mod tests {
         b[8..24].copy_from_slice(&[7, 0, 0, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0]);
         std::fs::write(&path, &b).unwrap();
         assert_eq!(open(&path).unwrap().at, HashMap::from([(7, 1), (9, 0)]));
+        // Twice the same picture, twice the same key.
+        for (place, value) in [(20, 1), (16, 7)] {
+            let mut c = b.clone();
+            c[place] = value;
+            std::fs::write(&path, &c).unwrap();
+            assert!(open(&path).is_none(), "{place}");
+        }
         std::fs::write(&path, &b[..b.len() - 1]).unwrap();
         assert!(open(&path).is_none());
         std::fs::remove_file(&path).unwrap();
