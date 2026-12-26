@@ -99,8 +99,14 @@ only classes that were in use when the copy was made can be created there. So th
 - **In memory** one is 640 x 368 dots as BC1 in 4 KB tiles: 640 x 384, 120 KB, in direct memory. The shared memory (0x78000 for the screen's part) cannot carry one: a second piece is needed.
 - **The way** (KEYS, tried on a PS5): direct memory, a texture (0x1bcbcd0), a dictionary for it (0x3fcf5d0, 0x3fcfb00), then `flash.display.Loader` with
   `img://<dictionary>/<texture>`. A loader keeps its picture for good.
-- **Nothing says when the display is done with a picture** (open in KEYS too). So none is given back or written over: a fixed number, 32 (4 MB), and at the limit the
-  window shows without one. More only after the free direct memory was measured in the game, which nobody has done.
+- **How many: not 32.** That number (4 MB) stood here on 2026-12-26 and was wrong: the largest free piece of direct memory measured in the game was
+  1 MB (PLAN.md, 2026-12-24, one moment, with the 528 KB test loaded). All photographs kept for good cannot be the way, with 147 vehicles in the list.
+- **Proposed instead, not tried:** two places of 128 KB (256 KB in all), each with one texture and one loader made once. For another entry: hide the
+  loader, write the new pixels into the place that is not shown, show it some frames later. Nothing is given back while the game runs, so nothing can point at
+  memory that is gone; what is not known is whether the picture then shows old or mixed pixels for a moment (the graphics chip's own copy of them).
+  KEYS left this way out for that reason. Only the PS5 can answer it. If the memory is refused, or it does not look clean: a window without a photograph.
+- **Reach:** the game's code has jumps to the three memory calls (0x8f669f0 allocate, 0x8f66a00 size, 0x8f66a10 map), so the payload can ask for them as for
+  any function. Missing: the texture's constructor takes eight arguments, the helper passes seven.
 
 ## The controller: design
 
