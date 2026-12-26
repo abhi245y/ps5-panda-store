@@ -31,3 +31,11 @@ If the log says that a hook stays in: load nothing more, close the game normally
 What one drawing takes, on the copy of the game's memory (2026-12-26): 125 KB stay after the first page, 132 KB at the most at one moment; about
 10 KB more after each further one, 240 KB after 13. The copy has no picture thread, so only the game can show whether those 10 KB come back.
 "Free memory" in the log is the game's flexible memory. The display's own heap is another one, and it may not show there.
+
+## Run 6, 2026-12-26 22:20, build 2643c1c: PASSED at the second start
+- First start: ended after 60 s, before the first press. The settings asked for 275 s, that payload takes at most 180 and then runs 60. Since then
+  the payload takes up to 600 s and the script that starts a run asks the build for its limit first.
+- Second start, 178 s: 18 pages in three openings, none failed. The right photograph for each vehicle, also where a place was written over.
+- 256 KB of direct memory given at the first request. Free flexible memory 2,048 KB all the time.
+- All displays after closing 1, 2, 3: 3,975, 4,002, 3,987 KB: not growing, so the 190 KB are one lasting block.
+- Slowest tick 35 ms (saves), menu 23 ms. Both hooks out, game closed without an error, all nine save slots the same.

@@ -2,7 +2,7 @@
  * ../split/outside.rs starts, and only a small helper (../helper) goes into GTA VI. The two share
  * SHARED_BYTES of this program's memory at the same address. ../DESIGN-split.md
  * With SELFTEST the helper runs in this process too, in a stand-in game.
- * It leaves when SECONDS are over (PS5_SECONDS in phonemod.ini: up to 180), when /data/pandamart/stop exists, or when the mod is off. */
+ * It leaves when SECONDS are over (PS5_SECONDS in phonemod.ini: up to 600), when /data/pandamart/stop exists, or when the mod is off. */
 #define ROOM (1 << 20)
 #ifdef SELFTEST
 #define LOG_NAME "ps5-panda-store-selftest.log"
@@ -122,7 +122,7 @@ static void read_settings(void) {
         }
     }
     if (f) fclose(f);
-    if (run_seconds < 10 || run_seconds > 180) run_seconds = 60;
+    if (run_seconds < 10 || run_seconds > 600) run_seconds = 60;
     say("this run: %d seconds%s", run_seconds, with_screen ? ", with the menu on the screen" : "");
 }
 #endif

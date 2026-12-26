@@ -270,6 +270,14 @@ Not seen 30 s after the add request ended: the price goes back. A vehicle that c
 Money on its way back is its own small state (`owed_tick`): asked for up to five times, only what is still missing, counted by the money that came in, and no
 other purchase before it is over. The menu says "coming back", then "was returned" or how much was not.
 While there is no player to ask about (a change of scene), nothing is decided.
+**The last two points of the review (2026-12-26), solved in `shopmoney.rs` and `shop.rs`, to be accepted by both reviewers:**
+- The end of a money request is collected as soon as it is there, also while there is no player to ask about; it cannot be pushed out any more.
+- A payment or refund knows whose money it moves (`Job.player`). No player: it waits, that time does not count. Another player: it ends there and
+  moves nothing more. A payment is only begun for the inventory of the player who is there.
+- Before that: owed money goes before any new purchase in the same tick, a vehicle seen once counts as there, the payer is compared again right before the add.
+
+The user said yes to buying on 2026-12-26: game money of story mode only, more may be added first, everything may be bought. One purchase, then a look.
+
 Not proven in the game: that the ped is another one after every load. The PC's version relies on the same.
 
 ### The first purchase (after run 5, and only after the user's yes)
