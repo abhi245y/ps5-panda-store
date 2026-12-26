@@ -227,9 +227,12 @@ The save part found 3 stacks, $6,531; the game's map screen shows $5,077 in the 
 - Proved in the game 2026-12-25 06:19 (part `tellmoney`, reads only): "1 of 3 cash stacks are the player's, $5,077 of $6,531; confirmed true;
   wallet none; accounts [33894998]", found by the bank figure. This is one save, with Lucia as the player and an empty wallet: Jason is not checked.
 
-## Private alpha: PROPOSED, WAITING FOR THE USER (2026-12-26)
+## Private alpha: EVERYTHING IN IT (the user's decision, 2026-12-27)
 
-The user wants photographs in it (2026-12-26). Buying homes, businesses, staff and pets comes after it.
+"All comes first, if we figure out buying then other will be easy." So: vehicles, homes, businesses, staff, pets, services and the rest of the shop, with
+photographs. The order is still buying first, with vehicles, because every other page pays through the same `shopmoney`. Then one part after another, each
+tried by itself in the game. What a part still lacks is in MISSING.md. Vehicles the game has not unlocked: the PC version turns the game's "no" into a "yes"
+(UNLOCK_GATE); the PS5 version has no such hook yet, so they are refused. To be built, as "everything" includes them.
 
 1. The new menu once on the PS5: done, run 5 on 2026-12-26 (36e85e2). Then 30 pages, opened and closed several times, with photographs (run 6).
 2. The real controller. First a run in which the hook only counts, and the four open cases in MENU.md solved, each with a test. The user picks the button.
