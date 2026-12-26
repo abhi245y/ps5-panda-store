@@ -10,8 +10,10 @@ const TABLE: usize = 0xc57_ee48;
 /// Parts of an entry, by their hashes.
 const CORE: u32 = 0xb4e0_f8b0;
 const GEARS: u32 = 0x6fdd_2f18;
-/// Entries looked at in one tick: each is a request to the helper.
-const PER_TICK: usize = 64;
+/// Entries looked at in one tick: each is a request to the helper, so the whole table takes about two seconds.
+const PER_TICK: usize = 16;
+/// How often something missing is asked for again: a read may fail once, and some things the game does not have.
+const TRIES: u32 = 3;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Specs {
@@ -25,9 +27,11 @@ struct State {
     entries: Vec<usize>,
     /// The model's joaat of each entry read so far.
     models: Vec<u32>,
-    known: Vec<(u32, Specs)>,
+    /// The entry, what is known of it, how often it was asked for, and with how much of the table read.
+    known: Vec<(u32, Specs, u32, usize)>,
+    next: u64,
 }
-static STATE: Mutex<State> = Mutex::new(State { entries: Vec::new(), models: Vec::new(), known: Vec::new() });
+static STATE: Mutex<State> = Mutex::new(State { entries: Vec::new(), models: Vec::new(), known: Vec::new(), next: 0 });
 
 /// GET_VEHICLE_CLASS_FROM_NAME's answers, by what the 147 vehicles of the shop's list are. 0 is also its answer when it has none.
 fn class(n: u32) -> Option<&'static str> {
@@ -71,34 +75,33 @@ fn mph(raw: f32) -> Option<u32> {
     Some((y0 + (y1 - y0) * (v - x0) / (x1 - x0)).min(v).round() as u32)
 }
 
-/// Reads on in the table. True when it has just become whole: what was asked before may now be known.
-pub fn tick(image: usize) -> bool {
-    let Ok(mut st) = STATE.try_lock() else { return false };
+/// Reads on in the table.
+pub fn tick(image: usize, now: u64) {
+    let Ok(mut st) = STATE.try_lock() else { return };
+    if now < st.next || !st.entries.is_empty() && st.models.len() == st.entries.len() {
+        return;
+    }
     // SAFETY: `look` copies through the kernel and gives zeroes for what is not there. On the work thread within a tick.
     unsafe {
         if st.entries.is_empty() {
+            st.next = now + 1_000;
             let (at, n) = (look::<usize>(image + TABLE), look::<u16>(image + TABLE + 8) as usize);
-            if !place(at) || !(1..=4096).contains(&n) {
-                return false;
-            }
             let mut bytes = vec![0u8; 8 * n];
-            if !super::outside::read(at, &mut bytes) {
-                return false;
+            if !place(at) || !(1..=4096).contains(&n) || !super::outside::read(at, &mut bytes) {
+                return;
             }
             st.entries = bytes.chunks_exact(8).map(|b| usize::from_le_bytes(b.try_into().expect("eight"))).collect();
         }
-        if st.models.len() == st.entries.len() {
-            return false;
+        for _ in 0..PER_TICK {
+            let Some(&e) = st.entries.get(st.models.len()) else {
+                tracing::info!("menu: the game's table has {} vehicles", st.entries.len());
+                return;
+            };
+            let mut model = [0u8; 4];
+            // Twice, then it is taken as not there.
+            let _ = place(e) && (super::outside::read(e + 8, &mut model) || super::outside::read(e + 8, &mut model));
+            st.models.push(u32::from_le_bytes(model));
         }
-        let from = st.models.len();
-        let more: Vec<u32> = st.entries[from..].iter().take(PER_TICK).map(|&e| if place(e) { look::<u32>(e + 8) } else { 0 }).collect();
-        st.models.extend(more);
-        let whole = st.models.len() == st.entries.len();
-        if whole {
-            st.known.clear();
-            tracing::info!("menu: the game's table has {} vehicles", st.entries.len());
-        }
-        whole
     }
 }
 
@@ -106,28 +109,30 @@ fn place(at: usize) -> bool {
     at & 7 == 0 && (0x40_0000..1 << 47).contains(&at)
 }
 
-/// The part `hash` of entry `e`: +0x18 the parts' addresses, +0x20 how many groups, +0x28 the groups, each 16 marks
-/// (below 0x80: used) and 16 pairs of hash and number.
+/// The parts `want` of entry `e`: +0x18 the parts' addresses, +0x20 how many groups, +0x28 the groups, each 16 marks
+/// (below 0x80: used) and 16 pairs of hash and number. All groups in one request.
 ///
 /// # Safety
 /// On the work thread within a tick.
-unsafe fn part(e: usize, hash: u32) -> Option<usize> {
+unsafe fn parts<const N: usize>(e: usize, want: [u32; N]) -> [Option<usize>; N] {
     // SAFETY: as in `tick`.
-    unsafe {
-        let (parts, n, groups) = (look::<usize>(e + 0x18), look::<u32>(e + 0x20) as usize, look::<usize>(e + 0x28));
-        if !place(parts) || !place(groups) || n > 64 {
-            return None;
-        }
-        for g in 0..n {
-            let g = look::<[u32; 0x24]>(groups + 0x90 * g);
-            for s in 0..16 {
-                if g[s / 4].to_le_bytes()[s % 4] < 0x80 && g[4 + 2 * s] == hash && g[5 + 2 * s] < 4096 {
-                    return Some(look::<usize>(parts + 8 * g[5 + 2 * s] as usize)).filter(|&p| place(p));
-                }
-            }
-        }
-        None
+    let [at, n, groups] = unsafe { look::<[usize; 3]>(e + 0x18) };
+    let n = n & 0xffff_ffff;
+    let mut bytes = vec![0u8; 0x90 * n.min(64)];
+    if !place(at) || !place(groups) || !(1..=64).contains(&n) || !super::outside::read(groups, &mut bytes) {
+        return [None; N];
     }
+    // SAFETY: as in `tick`.
+    want.map(|hash| find(&bytes, hash).map(|i| unsafe { look::<usize>(at + 8 * i) }).filter(|&p| place(p)))
+}
+
+/// The number that stands with `hash` in the groups.
+fn find(groups: &[u8], hash: u32) -> Option<usize> {
+    let word = |g: &[u8], at: usize| u32::from_le_bytes([g[at], g[at + 1], g[at + 2], g[at + 3]]);
+    groups
+        .chunks_exact(0x90)
+        .find_map(|g| (0..16).find(|&s| g[s] < 0x80 && word(g, 0x10 + 8 * s) == hash).map(|s| word(g, 0x14 + 8 * s) as usize))
+        .filter(|&i| i < 4096)
 }
 
 /// What is known of the shop's vehicle `key`; nothing for what is no vehicle.
@@ -137,26 +142,34 @@ unsafe fn part(e: usize, hash: u32) -> Option<usize> {
 pub unsafe fn of(image: usize, key: u32) -> Specs {
     let Some(name) = crate::shopvalet::model_name(key) else { return Specs::default() };
     let Ok(mut st) = STATE.try_lock() else { return Specs::default() };
-    if let Some(k) = st.known.iter().find(|k| k.0 == key) {
-        return k.1;
+    let read = st.models.len();
+    let at = st.known.iter().position(|k| k.0 == key);
+    let (mut specs, tries) = at.map_or((Specs::default(), 0), |i| {
+        let k = st.known[i];
+        (k.1, if k.3 == read { k.2 } else { 0 })
+    });
+    if tries >= TRIES || specs.class.is_some() && specs.kg.is_some() {
+        return specs;
     }
-    let mut specs = Specs::default();
     // SAFETY: as in `tick`; the native takes the model's key (shopbribes.rs calls it the same way).
     unsafe {
-        if let Some(model) = crate::shopvalet::vehicle_model(key) {
+        if let Some(model) = crate::shopvalet::vehicle_model(key).filter(|_| specs.class.is_none()) {
             specs.class = class(crate::shop::call(image + crate::modaddr::vise::VEHICLE::GET_VEHICLE_CLASS_FROM_NAME, &[model])[0] as u32);
         }
         let hash = joaat(name.as_bytes());
         if let Some(i) = st.models.iter().position(|&m| m == hash) {
-            let e = st.entries[i];
-            specs.kg = part(e, CORE).map(|p| look::<f32>(p + 8)).filter(|kg| (5.0..1e6).contains(kg)).map(|kg| kg.round() as u32);
+            let [core, gears] = parts(st.entries[i], [CORE, GEARS]);
+            specs.kg = core.map(|p| look::<f32>(p + 8)).filter(|kg| (5.0..1e6).contains(kg)).map(|kg| kg.round() as u32);
             // Boats and aircraft have another sum in the game, not read yet.
             if !matches!(specs.class, Some("Boat" | "Helicopter" | "Plane")) {
-                specs.mph = part(e, GEARS).and_then(|p| mph(look::<f32>(p + 0x9c)));
+                specs.mph = gears.and_then(|p| mph(look::<f32>(p + 0x9c)));
             }
         }
     }
-    st.known.push((key, specs));
+    match at {
+        Some(i) => st.known[i] = (key, specs, tries + 1, read),
+        None => st.known.push((key, specs, 1, read)),
+    }
     specs
 }
 
@@ -171,5 +184,15 @@ mod tests {
         assert_eq!([0.0, 100.0, -3.0, f32::NAN, 1e9].map(mph), [None; 5]);
         assert_eq!(joaat(b"comet7"), joaat(b"COMET7"));
         assert_eq!(joaat(b"vehiclespec_comet7_base_spec_item"), 0x2c9f_e006);
+    }
+
+    #[test]
+    fn a_part_is_found_only_where_its_place_is_used() {
+        let mut g = vec![0xffu8; 0x90 * 2];
+        g[0x90 + 5] = 0x11;
+        g[0x90 + 0x10 + 40..][..8].copy_from_slice(&[0xb0, 0xf8, 0xe0, 0xb4, 7, 0, 0, 0]);
+        assert_eq!((find(&g, CORE), find(&g, GEARS), find(&g, u32::MAX)), (Some(7), None, None));
+        g[0x90 + 5] = 0x80;
+        assert_eq!(find(&g, CORE), None);
     }
 }

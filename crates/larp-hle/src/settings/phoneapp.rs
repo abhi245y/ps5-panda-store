@@ -90,10 +90,17 @@ pub struct Chosen {
 }
 
 pub fn at_cursor() -> Option<Chosen> {
+    // Pages of their own, over the entry they were opened from.
+    if with(|a| !a.open || a.pandakea.is_some() || a.plot.open || a.lot.open) {
+        return None;
+    }
     let groups = groups(with(|a| a.by_price));
     let (key, page) = with(|a| match a.level {
         Level::Home => None,
-        Level::List => groups.get(a.group)?.items.get(a.list_at.checked_sub(1)?).map(|i| (i.0, false)),
+        Level::List => {
+            let items = &groups.get(a.group)?.items;
+            items.get(a.list_at.min(items.len()).checked_sub(1)?).map(|i| (i.0, false))
+        }
         Level::Item => Some((a.item, true)),
     })?;
     let d = shop::details().into_iter().find(|d| d.key == key);
@@ -931,6 +938,14 @@ pub(super) fn poll(_phone: bool) -> Option<bool> {
         redraw();
     }
     changed
+}
+
+/// For a host without the phone's screen: the open page again, when what it shows was changed from outside (names,
+/// prices, what is owned).
+pub fn freshen() {
+    if with(|a| a.open) && DIRTY.swap(false, std::sync::atomic::Ordering::AcqRel) {
+        redraw();
+    }
 }
 
 /// The panel was asked for from the app (its "Text list" row): taken by
