@@ -88,7 +88,7 @@ shop	func	FIND_REQUEST		NOT NEEDED: no function of its own on the PS5. The looku
 shop	global	INVENTORIES	0xDCDBCA8	first argument of FIND_INVENTORY in two inventory natives; live 2026-12-24: 70 inventories, each holds its own id (tools/live.py)
 shop	global	ITEM_DB	0xDCF0030	the price natives and the game's other readers use the PC's three tables on it. Read in the game 2026-12-24: 26,696 rows of 0x40, 25,064 of 0x28, 66 of 0x28, sorted by key; currency_cash, a known vehicle and the house donor are in the first, the last two also in the cost table. Not 0xDCEDB10, another list
 shop	func	ROOM_CHECK		WAITS for a hook test: 0x56BA040 (op, result, ..). Holds the refusal code 0x18f226cb, starts with the PC's test of bit 0x40 at arg2+0x58, reads the count at op+0x20 and the item at op+0x38 as our hook does. The only other function with the code, 0x20CF530, calls it
-shop	func	UNLOCK_GATE		NOT NEEDED: the add path asks 0x20D9EC0 (list 0xDCECD00, key, mask 8) at 0x56C7F03, 0x56C8943, 0x56C8AD8, 0x56C8C23 and 0x56CBBB2, the only calls with mask 8. It takes no (key, mask*, result) and has 285 callers, so our hook does not fit. UNLOCK_IS_UNLOCK_FLAG_SET asks the same (0x38A8D70), and shop.rs asks that before the money
+shop	func	UNLOCK_GATE		NOT NEEDED: the add path asks 0x20D9EC0 (list 0xDCECD00, key, mask 8) at 0x56C7F03, 0x56C8943, 0x56C8AD8, 0x56C8C23 and 0x56CBBB2, the only calls with mask 8. It takes no (key, mask*, result) and has 285 callers, so our hook does not fit. Since 2026-12-27 the item's own flag is set for 3 s instead (ps5/mod/src/unlock.rs). UNLOCK_IS_UNLOCK_FLAG_SET asks the same (0x38A8D70), and shop.rs asks that before the money
 tools	global	GARAGE_COUNT		
 tools	global	GARAGE_LIST		
 tools	global	GARAGE_SAFEHOUSES		

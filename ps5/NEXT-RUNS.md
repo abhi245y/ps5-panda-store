@@ -39,3 +39,9 @@ What one drawing takes, on the copy of the game's memory (2026-12-26): 125 KB st
 - 256 KB of direct memory given at the first request. Free flexible memory 2,048 KB all the time.
 - All displays after closing 1, 2, 3: 3,975, 4,002, 3,987 KB: not growing, so the 190 KB are one lasting block.
 - Slowest tick 35 ms (saves), menu 23 ms. Both hooks out, game closed without an error, all nine save slots the same.
+
+## Run 7, 2026-12-27 01:22, build 512f4ea: ended after step 1, nothing moved
+- Step 1, $100 out and $100 back: the game took both requests and refused both with 0xb1362542. Bank $5,077 before, between and after; all nine save slots same.
+- The code means "not unlocked": before an add the game asks its unlock list (0xDCECD00, mask 8) about the item, and currency_cash is in the list without that
+  flag. On the PC the hook UNLOCK_GATE says yes for the shop. Found in the program and shown on the memory copy: 0, with the flag set 1, afterwards 0 again.
+- Proved in the game by this run: the lent price table, the added cost entries, sending a request, reading its end, a refusal without a loss.

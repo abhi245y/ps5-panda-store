@@ -231,8 +231,9 @@ The save part found 3 stacks, $6,531; the game's map screen shows $5,077 in the 
 
 "All comes first, if we figure out buying then other will be easy." So: vehicles, homes, businesses, staff, pets, services and the rest of the shop, with
 photographs. The order is still buying first, with vehicles, because every other page pays through the same `shopmoney`. Then one part after another, each
-tried by itself in the game. What a part still lacks is in MISSING.md. Vehicles the game has not unlocked: the PC version turns the game's "no" into a "yes"
-(UNLOCK_GATE); the PS5 version has no such hook yet, so they are refused. To be built, as "everything" includes them.
+tried by itself in the game. What a part still lacks is in MISSING.md. Items the game has not unlocked (its own cash, some homes; no vehicle in the user's save): since
+2026-12-27 the item's own flag in the game's list is set for 3 s around each request of ours and then taken back (`ps5/mod/src/unlock.rs`), in place of the
+PC's hook UNLOCK_GATE.
 
 1. The new menu once on the PS5: done, run 5 on 2026-12-26 (36e85e2). Then 30 pages, opened and closed several times, with photographs (run 6).
 2. The real controller. First a run in which the hook only counts, and the four open cases in MENU.md solved, each with a test. The user picks the button.
