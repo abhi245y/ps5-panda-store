@@ -70,6 +70,12 @@ extern "C" fn set(_: u64, of: u64, n: *const c_char, v: *const Value, _: u32, _:
             thing.3 = name(v[4] as *const c_char).to_owned();
             assert!(thing.3.starts_with("<p align=\"") && thing.3.ends_with("</font></p>") && thing.3.matches('<').count() == 4, "{}", thing.3);
         }
+        "scaleX" | "scaleY" => assert!(v[3] == 5 && (0.01..=20.0).contains(&f64::from_bits(v[4])) && (thing.0.contains("input_icons") || thing.0.ends_with("Loader"))),
+        "url" => {
+            assert!(v[3] == 6 && thing.0 == "flash.net.URLRequest");
+            thing.3 = name(v[4] as *const c_char).to_owned();
+            assert!(thing.3.starts_with("img://"), "{}", thing.3);
+        }
         "x" | "y" | "width" | "height" => assert!(v[3] == 5 && (0.0..=3840.0).contains(&f64::from_bits(v[4]))),
         "multiline" | "wordWrap" | "embedFonts" | "selectable" => assert_eq!(v[3], 2),
         other => panic!("sets {other}"),
@@ -86,6 +92,12 @@ extern "C" fn call(_: u64, of: u64, _: u64, n: *const c_char, v: *const Value, c
         ("addChild", 1) => {
             assert_eq!(it.things[&of].0, "root");
             it.things.get_mut(&v[0][4]).expect("an object").1 = true;
+        }
+        ("load", 1) => {
+            let url = it.things[&v[0][4]].3.clone();
+            let loader = it.things.get_mut(&of).expect("a loader");
+            assert!(loader.0 == "flash.display.Loader" && loader.3.is_empty(), "a loader is given one picture for good");
+            loader.3 = url;
         }
         ("drawRoundRect", 6) => it.boxes += 1,
         ("clear", 0) => it.boxes = 0,

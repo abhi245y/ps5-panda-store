@@ -10,6 +10,7 @@ pub mod phoneapp;
 /// The shop's pages for a host that has its own screen and controller (ps5/mod/src/menu.rs).
 pub mod ps5 {
     use super::phoneapp;
+    pub use super::phoneapp::{Chosen, at_cursor};
     pub fn open() {
         phoneapp::open();
     }

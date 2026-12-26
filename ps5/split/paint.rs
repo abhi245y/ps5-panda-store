@@ -93,7 +93,7 @@ unsafe fn placed(shape: &Value) -> bool {
     n <= 4096 && (0..n).any(|i| at(list + 0x10 + 8 * i) == node)
 }
 
-const VALUES: usize = 2_304;
+const VALUES: usize = 2_816;
 const HTML: usize = 640;
 /// The step of [`draw`] that finds the display tree not whole; after it no movie is drawn in again.
 const NOT_PLACED: u32 = 12;
@@ -103,6 +103,22 @@ const MOST: u32 = 10;
 const FOR_GOOD: u32 = 2;
 /// The payload gone or the game's scripts asleep (its pause menu): hidden after this.
 const SILENT_NS: u64 = 500_000_000;
+
+/// Pictures shown in one movie at most, then `no_picture` 2. Each keeps its own object for good: one that is loading
+/// must not be given another picture (KEYS' notes), and nothing says when the display is done with one.
+const PICTURES: usize = 32;
+
+/// A picture's objects and the text of its address, which the game may read long after the call.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Shown {
+    dictionary: i64,
+    texture: i32,
+    loader: Value,
+    request: Value,
+    url: Value,
+    text: [u8; 64],
+}
 
 /// The helper's own, behind [`Screen`] in the shared memory. The game may look at values and texts after
 /// a call has come back, so none lies on the stack, and the last drawing's stay as they are during the next.
@@ -119,6 +135,14 @@ struct Own {
     field: [Value; TEXTS],
     /// Fields that show now.
     fields_on: u32,
+    /// The buttons' pictures made in this movie, which one each is, and a bit for each that may show.
+    icon: [Value; ICONS],
+    icon_is: [u32; ICONS],
+    icons_on: u32,
+    /// The pictures made in this movie, and which of them may show (one more than its place, 0 for none).
+    pictures: u32,
+    picture_on: u32,
+    picture: [Shown; PICTURES],
     /// Nothing more is tried with this movie.
     broken: u32,
     beat: u32,
@@ -131,6 +155,7 @@ struct Own {
     used: usize,
     value: [[Value; VALUES]; 2],
     html: [[[u8; HTML]; TEXTS]; 2],
+    icon_name: [[u8; 48]; ICONS],
 }
 const _: () = assert!(size_of::<Screen>() + size_of::<Own>() + 16 <= SCREEN_BYTES);
 
@@ -212,8 +237,16 @@ impl Pen {
                 let f = (&raw const (*o).field).cast::<Value>().add(i);
                 ok &= self.member(&SET, f, c"visible", HIDDEN.place());
             }
+            for i in (0..ICONS).filter(|i| (*o).icons_on >> i & 1 != 0) {
+                let f = (&raw const (*o).icon).cast::<Value>().add(i);
+                ok &= self.member(&SET, f, c"visible", HIDDEN.place());
+            }
+            if let Some(i) = ((*o).picture_on as usize).checked_sub(1).filter(|&i| i < PICTURES) {
+                let p = (&raw const (*o).picture).cast::<Shown>().add(i);
+                ok &= self.member(&SET, &raw const (*p).loader, c"visible", HIDDEN.place());
+            }
             if ok {
-                (*o).fields_on = 0;
+                ((*o).fields_on, (*o).icons_on, (*o).picture_on) = (0, 0, 0);
             }
             ok
         }
@@ -284,11 +317,138 @@ unsafe fn html(out: *mut u8, t: &Text, text: *const u8, n: usize) -> bool {
     at < HTML
 }
 
+/// The end of `out` after `n` was written at `at`.
+fn decimal(out: &mut [u8], mut at: usize, n: i64) -> usize {
+    let mut digits = [0u8; 20];
+    let (mut v, mut k) = (n.unsigned_abs(), 0);
+    while k == 0 || v != 0 {
+        if let Some(d) = digits.get_mut(k) {
+            *d = b'0' + (v % 10) as u8;
+        }
+        (v, k) = (v / 10, k + 1);
+    }
+    let sign = [b'-'];
+    for b in sign.iter().filter(|_| n < 0).chain(digits.iter().take(k).rev()) {
+        if let Some(o) = out.get_mut(at) {
+            *o = *b;
+        }
+        at += 1;
+    }
+    at
+}
+
+/// One button's picture: 0, or why it is not there: 1 no place left, 2 the movie has no such class, 3 it refused a
+/// step of adding it, 4 of showing it. The payload then draws its own from the next list on.
+///
+/// # Safety
+/// As [`draw`].
+unsafe fn icon(pen: &Pen, t: &Icon) -> u32 {
+    const CLASS: &[u8] = b"platform_ps5.input_icons.Main_Button_";
+    // SAFETY: by contract; `icon` and `icon_is` have ICONS places.
+    unsafe {
+        let o = pen.0;
+        let (all, is) = ((&raw mut (*o).icon).cast::<Value>(), (&raw mut (*o).icon_is).cast::<u32>());
+        let free = |i: &usize| (*o).icons_on >> i & 1 == 0;
+        let again = (0..ICONS).filter(free).find(|&i| is.add(i).read() == t.number && object(&*all.add(i)));
+        let Some(i) = again.or_else(|| (0..ICONS).filter(free).find(|&i| is.add(i).read() == 0)) else { return 1 };
+        let at = all.add(i);
+        if again.is_none() {
+            // The name stays too: the game may keep it by its address.
+            let name = (&raw mut (*o).icon_name).cast::<[u8; 48]>().add(i).cast::<u8>();
+            let room = core::slice::from_raw_parts_mut(name, 48);
+            room.iter_mut().zip(CLASS).for_each(|(o, b)| *o = *b);
+            let end = decimal(room, CLASS.len(), i64::from(t.number.min(99)));
+            if let Some(b) = room.get_mut(end) {
+                *b = 0;
+            }
+            is.add(i).write(t.number);
+            let Ok(name) = core::ffi::CStr::from_bytes_until_nul(room) else { return 2 };
+            let failed = if !pen.make(&CREATE, name, at) {
+                2
+            } else if !pen.member(&SET, at, c"visible", HIDDEN.place()) || !pen.call_at((&raw const (*o).root).cast(), c"addChild", at, 1) {
+                3
+            } else {
+                0
+            };
+            if failed != 0 {
+                at.write(NOTHING);
+                is.add(i).write(u32::MAX); // not tried again, not touched again
+                return failed;
+            }
+        }
+        (*o).icons_on |= 1 << i;
+        // Their own size is 64 of the movie's units, two of which are one of ours.
+        let ok = pen.set(at, c"scaleX", number(t.size / 32.0))
+            && pen.set(at, c"scaleY", number(t.size / 32.0))
+            && pen.set(at, c"x", number(t.x * 2.0 - t.size))
+            && pen.set(at, c"y", number(t.y * 2.0 - t.size))
+            && pen.set(at, c"visible", yes(true));
+        if ok { 0 } else { 4 }
+    }
+}
+
+/// The list's picture: 0, or why it is not there: 1 the movie refused, 2 too many in this movie.
+///
+/// # Safety
+/// As [`draw`].
+unsafe fn picture(pen: &Pen, p: &Picture) -> u32 {
+    if p.dictionary == 0 || p.wide == 0 || p.high == 0 {
+        return 0;
+    }
+    // SAFETY: by contract; `picture` has PICTURES places.
+    unsafe {
+        let o = pen.0;
+        let all = (&raw mut (*o).picture).cast::<Shown>();
+        let n = ((*o).pictures as usize).min(PICTURES);
+        let known = (0..n).find(|&i| (*all.add(i)).dictionary == p.dictionary && (*all.add(i)).texture == p.texture);
+        let i = known.unwrap_or(n);
+        if i == PICTURES {
+            return 2;
+        }
+        let s = all.add(i);
+        let loader = &raw mut (*s).loader;
+        if known.is_none() {
+            s.write(Shown { dictionary: p.dictionary, texture: p.texture, loader: NOTHING, request: NOTHING, url: NOTHING, text: [0; 64] });
+            (*o).pictures = n as u32 + 1;
+            let text = &mut (*s).text;
+            text.iter_mut().zip(b"img://").for_each(|(o, b)| *o = *b);
+            let slash = decimal(text, 6, p.dictionary);
+            if let Some(b) = text.get_mut(slash) {
+                *b = b'/';
+            }
+            decimal(text, slash + 1, i64::from(p.texture)); // 38 at most: a 0 follows
+            (*s).url = Value { kind: 6, bits: (&raw const (*s).text) as u64, ..NOTHING };
+            let request = &raw mut (*s).request;
+            let ok = pen.make(&CREATE, c"flash.display.Loader", loader)
+                && pen.member(&SET, loader, c"visible", HIDDEN.place())
+                && pen.call_at((&raw const (*o).root).cast(), c"addChild", loader, 1)
+                && pen.make(&CREATE, c"flash.net.URLRequest", request)
+                && pen.member(&SET, request, c"url", &raw mut (*s).url)
+                && pen.call_at(loader, c"load", request, 1);
+            if !ok {
+                // Never shown, and not tried again with this movie: `known` finds it, and no object is in it.
+                loader.write(NOTHING);
+                return 1;
+            }
+        }
+        if !object(&*loader) {
+            return 1;
+        }
+        (*o).picture_on = i as u32 + 1;
+        let ok = pen.set(loader, c"x", number(p.x * 2.0))
+            && pen.set(loader, c"y", number(p.y * 2.0))
+            && pen.set(loader, c"scaleX", number(p.w * 2.0 / p.wide as f32))
+            && pen.set(loader, c"scaleY", number(p.h * 2.0 / p.high as f32))
+            && pen.set(loader, c"visible", yes(true));
+        u32::from(!ok)
+    }
+}
+
 /// Draws the copied list. The number of the step that failed, or 0.
 ///
 /// # Safety
 /// BUSY is held, `o` is ours, and the movie is the one the game just took.
-unsafe fn draw(o: *mut Own) -> u32 {
+unsafe fn draw(s: *mut Screen, o: *mut Own) -> u32 {
     let pen = Pen(o);
     // SAFETY: by contract; places in `Own` are given by address, no two at once.
     unsafe {
@@ -385,6 +545,13 @@ unsafe fn draw(o: *mut Own) -> u32 {
                 return 9;
             }
         }
+        // What the game may not have. The page shows without it, and the payload is told.
+        let count = ((*list).icons as usize).min(ICONS);
+        if (*s).no_icons.load(Relaxed) == 0 {
+            let icon = |i| icon(&pen, &(&raw const (*list).icon).cast::<Icon>().add(i).read());
+            (*s).no_icons.store((0..count).map(icon).find(|&n| n != 0).unwrap_or(0), Release);
+        }
+        (*s).no_picture.store(picture(&pen, &(&raw const (*list).picture).read()), Relaxed);
         if pen.set(shape, c"visible", yes(true)) { 0 } else { 10 }
     }
 }
@@ -440,7 +607,11 @@ unsafe fn step(s: *mut Screen, object_taken: u64, leaving: bool, current: bool, 
             for i in 0..TEXTS {
                 (&raw mut (*o).field).cast::<Value>().add(i).write(NOTHING);
             }
-            ((*o).fields_on, (*o).again_at) = (0, 0);
+            for i in 0..ICONS {
+                (&raw mut (*o).icon).cast::<Value>().add(i).write(NOTHING);
+                (&raw mut (*o).icon_is).cast::<u32>().add(i).write(0);
+            }
+            ((*o).fields_on, (*o).icons_on, (*o).pictures, (*o).picture_on, (*o).again_at) = (0, 0, 0, 0, 0);
             if (*o).broken != FOR_GOOD {
                 (*o).broken = 0;
             }
@@ -471,7 +642,7 @@ unsafe fn step(s: *mut Screen, object_taken: u64, leaving: bool, current: bool, 
                     14
                 } else {
                     painted.store(object_taken, Release); // before the first of it can show
-                    draw(o)
+                    draw(s, o)
                 };
                 (*s).free_kb.store((free() >> 10) as u32, Relaxed);
                 if failed == 0 {

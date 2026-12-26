@@ -4,8 +4,9 @@
 //! Only `core` is used here.
 use core::sync::atomic::{AtomicU32, AtomicU64};
 
-pub const SHAPES: usize = 128;
-pub const TEXTS: usize = 72;
+pub const SHAPES: usize = 160;
+pub const TEXTS: usize = 96;
+pub const ICONS: usize = 24;
 pub const BYTES: usize = 8192;
 
 /// A box with round corners, or with half its size as `rx` and `ry` an ellipse.
@@ -49,10 +50,43 @@ pub struct Text {
     pub len: u32,
 }
 
+/// One of the game's own pictures of the controller's buttons, around (x, y): the class
+/// `platform_ps5.input_icons.Main_Button_<number>` in the screen movie (numbers: KEYS' notes, seen there on a PS5).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Icon {
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub number: u32,
+}
+pub const CROSS_BUTTON: u32 = 30;
+pub const CIRCLE_BUTTON: u32 = 31;
+pub const L1_BUTTON: u32 = 34;
+pub const R1_BUTTON: u32 = 36;
+
+/// A picture the game has as a texture, by the numbers of its dictionary and in it. Dictionary 0: none.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Picture {
+    pub dictionary: i64,
+    pub texture: i32,
+    /// Its own size in dots.
+    pub wide: u32,
+    pub high: u32,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
 #[repr(C)]
 pub struct List {
     pub shapes: u32,
     pub texts: u32,
+    pub icons: u32,
+    pub icon: [Icon; ICONS],
+    pub picture: Picture,
     pub shape: [Shape; SHAPES],
     pub text: [Text; TEXTS],
     pub bytes: [u8; BYTES],
@@ -83,6 +117,10 @@ pub struct Screen {
     pub others: [AtomicU32; 3],
     /// Written by the helper about once a second and after each drawing: the game's free flexible memory in KB.
     pub free_kb: AtomicU32,
+    /// Written by the helper: why the movie's pictures of buttons do not show (paint.rs), 0 while they do. The payload then draws its own.
+    pub no_icons: AtomicU32,
+    /// Written by the helper: why the last picture is not there (paint.rs), 0 for none. The rest of the page shows.
+    pub no_picture: AtomicU32,
     pub list: List,
 }
 
