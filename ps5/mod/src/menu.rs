@@ -285,8 +285,8 @@ struct Side {
 /// The bar's full length: a round number a little above the fastest car of the shop's list.
 const FASTEST: f32 = 200.0;
 
-/// `c` with what the game says of it.
-fn side(c: app::Chosen, specs: super::specs::Specs) -> Side {
+/// `c` with what the game says of it. None when beside its own page there is only the name left to say.
+fn side(c: app::Chosen, specs: super::specs::Specs) -> Option<Side> {
     let mut facts = Vec::new();
     if let Some(v) = specs.class {
         facts.push(("Class".to_owned(), v.to_owned(), None));
@@ -311,7 +311,8 @@ fn side(c: app::Chosen, specs: super::specs::Specs) -> Side {
     let (price, owned) = if c.page { (String::new(), None) } else { (c.price, c.owned) };
     let price = if owned.as_deref() == Some(price.as_str()) || price.starts_with("Owned") { String::new() } else { price };
     let picture = c.picture.filter(|p| PICTURES && p.is_file());
-    Side { key: c.key, kicker: c.group, title: c.name, price, owned, facts, text: text.join(" "), picture }
+    let bare = c.page && facts.is_empty() && picture.is_none();
+    (!bare).then(|| Side { key: c.key, kicker: c.group, title: c.name, price, owned, facts, text: text.join(" "), picture })
 }
 
 /// The game does not get pictures yet: how is written in ../../MENU.md, "Pictures". Here they show in the drawings only.
@@ -680,7 +681,7 @@ pub(crate) fn tick(image: usize) {
         st.number = number;
         let page = page.filter(|p| !p.home_icon);
         // SAFETY: on the work thread within a tick.
-        let beside = page.as_ref().and_then(|_| app::at_cursor()).map(|c| unsafe { (super::specs::of(image, c.key), c) }).map(|(v, c)| side(c, v));
+        let beside = page.as_ref().and_then(|_| app::at_cursor()).map(|c| unsafe { (super::specs::of(image, c.key), c) }).and_then(|(v, c)| side(c, v));
         let list = page.map(|p| sheet(&p, beside.as_ref()));
         #[cfg(feature = "fakegame")]
         if let Some(l) = &list {
@@ -808,9 +809,11 @@ mod tests {
     fn beside_an_entrys_own_page_nothing_is_said_twice() {
         let c = app::Chosen { key: 1, name: "Comet".into(), group: "Cars".into(), price: "$100".into(), owned: None, about: "A car.".into(), lines: vec!["Doors: 2.".into(), "It is fast.".into()], picture: None, page: false };
         let v = crate::ps5::specs::Specs { class: Some("Sports car"), mph: Some(174), kg: Some(1700) };
-        let d = side(c.clone(), v);
+        let d = side(c.clone(), v).unwrap();
         assert_eq!((d.facts.len(), d.text.as_str(), d.price.as_str()), (4, "A car. It is fast.", "$100"));
-        let d = side(app::Chosen { page: true, ..c }, v);
+        let c = app::Chosen { page: true, ..c };
+        assert_eq!(side(c.clone(), Default::default()), None);
+        let d = side(c, v).unwrap();
         assert_eq!((d.facts.len(), d.text.as_str(), d.price.as_str()), (3, "", ""));
     }
 
