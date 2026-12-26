@@ -3911,17 +3911,34 @@ fn own_costs(used: (usize, u32), before: &[u8]) -> (usize, u32) {
     if ours { (u64::from_le_bytes(before[16..24].try_into().unwrap_or_default()) as usize, u32::from_le_bytes(before[24..28].try_into().unwrap_or_default())) } else { used }
 }
 
-/// Where the title's own cost table is, and its two counts (the entries, in 16 bits, twice).
+/// The cost table in use, by the item database at `base`: where it is, and its two counts (the entries, in 16 bits,
+/// twice). None if that cannot be read now (`look` gives zeros then).
 ///
 /// # Safety
 /// `base` is the item database.
-pub(crate) unsafe fn cost_table(base: usize) -> (usize, u32) {
+unsafe fn used_costs(base: usize) -> Option<(usize, u32)> {
     // SAFETY: by contract.
-    let used = unsafe { (crate::shop::look::<usize>(base + 0x30), crate::shop::look::<u32>(base + 0x38)) };
-    if !cfg!(feature = "ps5") {
-        return used;
+    let [low, high, counts] = unsafe { crate::shop::look::<[u32; 3]>(base + 0x30) };
+    let at = (u64::from(high) << 32 | u64::from(low)) as usize;
+    (at != 0).then_some((at, counts))
+}
+
+/// The same of the title's own one.
+///
+/// # Safety
+/// As [`used_costs`].
+pub(crate) unsafe fn cost_table(base: usize) -> Option<(usize, u32)> {
+    // SAFETY: by contract.
+    let used = unsafe { used_costs(base) }?;
+    #[cfg(not(feature = "split"))]
+    return Some(used);
+    // Nothing to read in front of it: the title's. Were it ours after all, `lend_cash` finds our costs in it and refuses.
+    #[cfg(feature = "split")]
+    {
+        // SAFETY: read by the helper, which only says no where nothing is.
+        let before = unsafe { crate::shop::look::<[u8; LENT_HEAD]>(used.0.wrapping_sub(LENT_HEAD)) };
+        Some(own_costs(used, &before)).filter(|t| t.0 != 0)
     }
-    own_costs(used, &crate::shophud::read(used.0.wrapping_sub(LENT_HEAD), LENT_HEAD).unwrap_or_default())
 }
 
 /// Whether the title has its own cost table in use, as far as we changed it.
@@ -3947,16 +3964,18 @@ pub(crate) unsafe fn costs_back(image: usize) {
             if base == 0 {
                 return;
             }
+            // Whatever cannot be read or written now is tried again on the next tick.
+            let Some(used) = used_costs(base) else { return };
             // Another one than ours by now: the title has loaded it anew, and it stays.
-            if crate::shop::look::<usize>(base + 0x30) == ours {
-                let (at, counts) = cost_table(base);
-                if at == ours || !put::<[u32; 3]>(base + 0x30, [at as u32, (at >> 32) as u32, counts]) {
+            if used.0 == ours {
+                let Some((at, counts)) = cost_table(base).filter(|t| t.0 != ours) else { return };
+                if !put::<[u32; 3]>(base + 0x30, [at as u32, (at >> 32) as u32, counts]) || used_costs(base) != Some((at, counts)) {
                     return;
                 }
             }
             crate::shopmoney::not_lent();
             COSTS_AT.store(0, Ordering::Release);
-            tracing::info!("shop lend: the title's own cost table is back: {:#x}, {} entries", crate::shop::look::<usize>(base + 0x30), crate::shop::look::<u16>(base + 0x38));
+            tracing::info!("shop lend: the title's own cost table is back: {:x?}", used_costs(base));
         }
     });
 }
@@ -4004,7 +4023,8 @@ pub(crate) const VEHICLE_DONOR: u32 = 0x2077_09b7;
 /// thread, where the table is read.
 pub(crate) unsafe fn lend_costs(image: usize) -> bool {
     static DONE: AtomicBool = AtomicBool::new(false);
-    if DONE.swap(true, Ordering::Relaxed) {
+    // The mod's last tick (PS5): nobody would put the title's table back any more.
+    if crate::shopmoney::is_closed() || DONE.swap(true, Ordering::Relaxed) {
         return false;
     }
     // SAFETY: by contract.
@@ -4013,7 +4033,11 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
         if base == 0 {
             return false;
         }
-        let (table, counts) = cost_table(base);
+        let Some((table, counts)) = cost_table(base) else {
+            tracing::warn!("shop lend: the cost table cannot be read");
+            DONE.store(false, Ordering::Relaxed);
+            return false;
+        };
         let count = usize::from(counts as u16);
         let old: Vec<[u8; 0x28]> = look_many(table, count);
         let key_of = |e: &[u8; 0x28]| u32::from_le_bytes([e[0], e[1], e[2], e[3]]);
@@ -4077,7 +4101,7 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
             crate::shopmoney::not_lent();
             return false;
         }
-        COSTS_AT.store(ours.as_ptr() as usize, Ordering::Relaxed);
+        COSTS_AT.store(ours.as_ptr() as usize, Ordering::Release);
         COSTS_LEN.store(all.len(), Ordering::Relaxed);
         tracing::info!("shop lend: {added} items the title does not sell have a cost entry now (table of {count} -> {n}, in memory only)");
         true
