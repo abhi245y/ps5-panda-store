@@ -244,13 +244,36 @@ Photographs are nice, not required. Homes, businesses, staff and pets come after
 money moves.
 - ROOM_CHECK only matters when both of the personal storage's vehicle slots are taken (`shop.rs`, `storage_slot`). With one free, our hook does nothing.
 - UNLOCK_GATE turns the game's "no" into a "yes" for a vehicle that is not unlocked (bit 8). For one the game has unlocked it changes nothing.
-  `UNLOCK_IS_UNLOCK_FLAG_SET` (0x6D56520) should answer that beforehand; that it asks the same as the gate is from the PC's notes, not proved here.
-- To build: a check before payment on the PS5 that refuses the purchase unless a slot is free and the vehicle is unlocked. It is not there now.
-- The price is taken first, and given back when the game refuses the vehicle (`give_back`). That path has never run on the PS5.
+  `UNLOCK_IS_UNLOCK_FLAG_SET` (0x6D56520) makes the same test on the same list as the add path (read in the program, see MISSING.md).
+- Since 2026-12-26 `title_refuses` in `shop.rs` asks both on the PS5 before the money, and once more before the add. No free slot or not unlocked is a refusal.
+  A purchase also ends when another save was loaded since the payment, and waits 3 s for the vehicle to show before it asks for it again.
+  An item without a known price is refused too; upstream then adds it for nothing. Not yet run in the game.
 
-**Does the payload refuse every game version but 01.002.001? Not proved.** It compares 42 bytes of code at three places around PLAYER_PED_ID and the first
-bytes of the menu's six functions (`loader/common.h`, `game_ready`; `payload/main.c`, `screen_known`). It never reads the version. An update that left those
-places alone would pass, while other addresses had moved. Before the alpha: compare the version itself, or a checksum over the game's code.
+**The game's version.** Since 2026-12-26 the loader sums the game's whole read-only block (16 MB of texts and jump tables, `loader/common.h`) and refuses any
+other sum with "this is another version of GTA VI", before it writes anything. Jump tables hold distances to code, so a program with functions elsewhere has
+another sum. `tools/version_sum.py` checks the number against the copied program. Not yet proved: that the block is the same in every run of the game. It holds no
+address that looks like one of a run. The first start in the game shows it; if not, the start is refused and nothing is touched.
+
+### Must be solved before the first purchase (Codex and agy, 2026-12-26; buying stays locked until then)
+
+1. Another save loaded between payment and vehicle is not noticed on the PS5: `modsave` learns of loads from the PC's save reads, and it runs after the
+   purchase in a tick. The payment must hold the player and inventory it was made for, and both be compared before the vehicle is added.
+2. The same vehicle could be added twice: `buy_again` asks again when the first add ended but does not show within 3 s of being sent. A paid purchase
+   must ask once only: retry after a refusal at most, otherwise wait and say so.
+3. A retry does not ask for the free slot, the unlock and the save again.
+4. A vehicle that was added but not parked is refunded in full and stays.
+
+These belong together: one small state of its own for a paid purchase on the PS5, with a test for each line, then both reviewers again.
+
+### The first purchase (after run 5, and only after the user's yes)
+
+1. Copy all nine save slots, compare sums, write down the steps to put them back.
+2. A run that buys nothing: for the vehicles up to $5,000 the log gives price, unlocked or not, free storage slot, free garage spot and the player's money.
+3. Choose one that passes all of it, has the game's own price and costs clearly less than the money. The user confirms vehicle and price.
+4. Buy it: money before and after in the log and on the screen, the vehicle there. Save, close normally, start again, look at both again.
+5. Then one that costs too much: refused, money unchanged.
+6. The way that gives money back is not part of this. Known and open there: when the vehicle was added but not parked, the whole price is given back
+   although the vehicle stays. It has its own test on a copy of the save later. If it starts in step 4 anyway, the run ends there.
 
 ## Next visible step
 1. **Text at a business**: works in the game since 2026-12-25 (part `shophelp`, `apps/larp/src/shophelp.rs`). The game's own help box says

@@ -6,7 +6,7 @@ import socket, struct, subprocess, sys, tempfile
 args = sys.argv[1:]
 old = bytes.fromhex(args.pop(args.index("--write") + 1)) if "--write" in args else None
 if old is not None: args.remove("--write")
-s = socket.create_connection((args[0] if args else "192.168.1.22", 744), 5); s.settimeout(8)
+s = socket.create_connection((args[0] if args else __import__("os").environ["PS5_HOST"], 744), 5); s.settimeout(8)
 def rx(n):
     b = b""
     while len(b) < n:

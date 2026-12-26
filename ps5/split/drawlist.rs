@@ -81,6 +81,7 @@ pub struct Picture {
 }
 
 #[repr(C)]
+#[derive(PartialEq)]
 pub struct List {
     pub shapes: u32,
     pub texts: u32,

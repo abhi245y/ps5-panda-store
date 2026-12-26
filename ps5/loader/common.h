@@ -290,6 +290,31 @@ static bool same(uint32_t rva, const void *bytes, uint32_t n) {
     uint8_t now[32];
     return n <= sizeof(now) && read_game(GAME + rva, now, n) && !memcmp(now, bytes, n);
 }
+/* The version, by a sum (FNV-1a) over the game's whole read-only block: 16 MB of its texts and jump tables. Those hold the
+   distance to the code they lead to, so a program with its functions elsewhere has another sum. From the copy of 01.002.001
+   that every address of this port was found in; ../tools/version_sum.py works it out again. */
+enum { TABLES = 0x8f6c000, TABLES_SIZE = 0xf60000 };
+#define TABLES_SUM UINT64_C(0x959bc506ca73223e)
+static uint64_t sum_of(uint64_t sum, const unsigned char *bytes, uint32_t n) {
+    for (uint32_t i = 0; i < n; ++i) sum = (sum ^ bytes[i]) * UINT64_C(0x100000001b3);
+    return sum;
+}
+static bool known_version(void) {
+    enum { STEP = 1 << 20 };
+    unsigned char *part = malloc(STEP);
+    if (!part) { say("refused: no memory in the loader"); return false; }
+    uint64_t sum = UINT64_C(0xcbf29ce484222325);
+    bool ok = true;
+    for (uint32_t at = 0; ok && at < TABLES_SIZE; at += STEP) {
+        uint32_t n = TABLES_SIZE - at < STEP ? TABLES_SIZE - at : STEP;
+        ok = read_game(GAME + TABLES + at, part, n);
+        if (ok) sum = sum_of(sum, part, n);
+    }
+    free(part);
+    if (!ok) say("refused: the game's version cannot be read");
+    else if (sum != TABLES_SUM) say("refused: this is another version of GTA VI. This build is for 01.002.001 only (sum %016llx)", (unsigned long long)sum);
+    return ok && sum == TABLES_SUM;
+}
 /* The right game, reachable, and nobody else at our place. */
 static bool game_ready(void) {
     if (!find_game()) { say("refused: GTA VI is not running, or more than one game is"); return false; }
@@ -301,7 +326,7 @@ static bool game_ready(void) {
     int32_t to_lock = LOCK - (EVENT + 5);
     memcpy(stock + 1, &to_lock, 4);
     if (!same(EVENT, stock, 5)) { say("refused: another mod (KEYS?) already uses this place"); return false; }
-    return true;
+    return known_version();
 }
 /* The image as it must lie in the first free place near the game; sets `base`. */
 static unsigned char *prepare_near(uint32_t *size) {

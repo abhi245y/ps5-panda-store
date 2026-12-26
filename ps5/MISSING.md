@@ -3,14 +3,13 @@
 Made by `tools/missing.py`; do not edit. An address goes into `data/ps5-internals.tsv` (or `ps5-natives.tsv`) only
 with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr: missing NAME` in its log and goes on.
 
-63 open. Search order: 1 first.
+62 open. Search order: 1 first.
 
-## 1. shop: Buying: the player's inventory, prices, the check for free room (2)
+## 1. shop: Buying: the player's inventory, prices, the check for free room (1)
 
 | Place | Kind | So far, or the way on PC | Used in |
 |---|---|---|---|
 | ROOM_CHECK | func | WAITS for a hook test: 0x56BA040 (op, result, ..). Holds the refusal code 0x18f226cb, starts with the PC's test of bit 0x40 at arg2+0x58, reads the count at op+0x20 and the item at op+0x38 as our hook does. The only other function with the code, 0x20CF530, calls it | shop.rs, shopmoney.rs |
-| UNLOCK_GATE | func | NOT FOUND: the unlock list is 0xDCECD00 (UNLOCK natives). 0x24A9240 and 0x56C02C0 use it in the add path but do not take (key, mask*, result); it may be built into its caller | shop.rs |
 
 ## 3. rooms: Rooms, staff, guards, pets, rides: finding and holding people, objects and vehicles (4)
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Copies files of GTA VI from the PS5 over FTP into ps5/program/app0/ (ignored by git, never to be shared).
 Only reads. The game must be open: its files can be seen only then. Goes on where an earlier run stopped.
-Usage: copy_files.py --list | PATH.. (as in the list)   Host: PS5_HOST or 192.168.1.22"""
+Usage: copy_files.py --list | PATH.. (as in the list)   Host: PS5_HOST"""
 import ftplib, os, sys
 from pathlib import Path
 OUT = Path(__file__).resolve().parent.parent / "program/app0"
-f = ftplib.FTP(); f.connect(os.environ.get("PS5_HOST", "192.168.1.22"), 2121, 20); f.login(); f.voidcmd("TYPE I")
+f = ftplib.FTP(); f.connect(os.environ["PS5_HOST"], 2121, 20); f.login(); f.voidcmd("TYPE I")
 def rows(folder):
     lines = []; f.cwd(folder); f.retrlines("LIST", lines.append)
     cut = [l.split(None, 8) for l in lines]
