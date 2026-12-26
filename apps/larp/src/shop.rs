@@ -1041,7 +1041,8 @@ fn work(original: usize) {
         }
         // Test probes, each behind its own switch (shopprobe.rs).
         if part(&"shopprobe") {
-            crate::shopprobe::tick(image, original);
+            // A test payment too: the player looked at is the one who pays.
+            in_one_go(|| crate::shopprobe::tick(image, original));
         }
         // New rooms from the title's props (shoprooms.rs).
         if part(&"shoprooms") {

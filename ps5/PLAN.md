@@ -277,6 +277,7 @@ While there is no player to ask about (a change of scene), nothing is decided.
 - The end of a request is noted also while there is no player. If nobody saw the end of money given back, it counts as given: never the same money twice.
 - The end of a ticket is collected at once and cannot be pushed out. A part that was taken and could not all be put back is owed (`OWED`) and asked for again.
 - Owed money goes before any new purchase; a vehicle seen once counts as there.
+Before another part that takes money is switched on (homes, businesses, pets, guards ...): its call of `shopmoney::start` goes into `in_one_go` too.
 Known and accepted: a CHARGE whose end nobody saw, while something else moved the same money in that time, may be judged by the sum only.
 
 The user said yes to buying on 2026-12-26: game money of story mode only, more may be added first, everything may be bought. One purchase, then a look.
