@@ -1813,6 +1813,9 @@ unsafe fn buy_start(image: usize, key: u32) -> Result<Buy, String> {
         if get_item(image, inventory, personal_storage()).is_none() {
             return Err("This save has no garage the shop can use. Nothing was taken.".into());
         }
+        if let Some(why) = title_refuses(image, inventory, key, true) {
+            return Err(why.into());
+        }
         let mut top = personal_storage();
         while let Some(i) = get_item(image, inventory, top) {
             if i.parent[2] == 0 && i.parent[3] == 0 || get_item(image, inventory, i.parent).is_none() {
@@ -1994,6 +1997,10 @@ unsafe fn buy_next(image: usize, b: &mut Buy) -> Result<bool, String> {
             Step::Add { had } => {
                 let new = children(image, b.inventory, personal_storage()).into_iter().find(|c| c.id == b.key && !had.contains(&c.guid));
                 let Some(new) = new else {
+                    // It may only not show yet, as below: a second add too early would be a second vehicle.
+                    if b.since.elapsed().as_secs() < 3 {
+                        return Ok(false);
+                    }
                     return buy_again(image, b);
                 };
                 // The temporary personal slot may be full. Never extend
@@ -2225,6 +2232,11 @@ fn buy_tick() {
                     return;
                 }
                 if !menu::free() && prepay_start(image, key) {
+                    return;
+                }
+                // Below here nothing is paid: on the PS5 an item without a known price is not given away.
+                if cfg!(feature = "ps5") {
+                    menu::status_args("{0} not bought. {1}", &[&name(key), &"The price is unavailable. Nothing was charged."]);
                     return;
                 }
                 if HOUSES.contains(&key) || HOMES.contains(&key) {
@@ -2517,6 +2529,16 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
                 return true;
             }
         }
+        if HOUSES.contains(&key) || HOMES.contains(&key) {
+            if let Some(why) = title_refuses(image, inventory, key, false) {
+                menu::status_args("{0} not bought. {1}", &[&name, &why]);
+                return true;
+            }
+        }
+        if cfg!(feature = "ps5") && !crate::modsave::ready() {
+            menu::status("Wait for your save to load.");
+            return true;
+        }
         let save = crate::modsave::generation();
         match crate::shopmoney::start(image, inventory, crate::shopmoney::Ask::Charge(price), "a shop purchase") {
             Ok(ticket) => {
@@ -2581,8 +2603,8 @@ unsafe fn prepay_tick(image: usize) -> bool {
     *pre = None;
     drop(pre);
     let name = menu::catalog().iter().find(|e| e.key == key).map_or_else(|| format!("{key:#x}"), menu::shown);
-    if bid.is_some() && (save != crate::modsave::generation() || !crate::modsave::ready()) {
-        tracing::warn!("private sale: save changed during checkout, discarding the old ticket");
+    if (bid.is_some() || cfg!(feature = "ps5")) && (save != crate::modsave::generation() || !crate::modsave::ready()) {
+        tracing::warn!("shop pay: save changed during checkout, discarding the old ticket");
         return false;
     }
     if !o.charged() {
@@ -2635,6 +2657,24 @@ unsafe fn prepay_tick(image: usize) -> bool {
     false
 }
 
+/// Why the title would refuse to add `key`. On the PS5 neither ROOM_CHECK nor UNLOCK_GATE is ours, so this is asked
+/// before the money and once more before the add. Elsewhere those hooks answer: never a reason.
+///
+/// # Safety
+/// As `call`.
+unsafe fn title_refuses(image: usize, inventory: u32, key: u32, vehicle: bool) -> Option<&'static str> {
+    if !cfg!(feature = "ps5") {
+        return None;
+    }
+    // SAFETY: by contract; reads. The question is the one of the title's own add path (mask 8, PS5 0x20d9ec0).
+    unsafe {
+        if vehicle && free_slot(&children(image, inventory, personal_storage())).is_none() {
+            return Some("Your vehicle storage is full.");
+        }
+        (call(image + vise::UNLOCK::UNLOCK_IS_UNLOCK_FLAG_SET, &[u64::from(key), 0])[0] & 0xff == 0).then_some("This item isn't unlocked in your game yet.")
+    }
+}
+
 /// Whether vehicle `key` can be had once paid: vehicle storage, a free
 /// garage spot and the game's free way (cost key 0x82f1e033) for it.
 ///
@@ -2665,6 +2705,9 @@ unsafe fn vehicle_check(image: usize, inventory: u32, key: u32) -> Result<(), St
         });
         if !has_free {
             return Err("This vehicle cannot be delivered. Nothing was taken.".into());
+        }
+        if let Some(why) = title_refuses(image, inventory, key, true) {
+            return Err(format!("{why} Nothing was taken."));
         }
         Ok(())
     }
@@ -3865,6 +3908,11 @@ static ROOM_CHECK_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 /// The item whose add may over-fill its slot (no slot had room), 0 none.
 static OVERFILL: AtomicU32 = AtomicU32::new(0);
 
+/// The first of personal storage's two vehicle slots that nothing in it takes.
+fn free_slot(below: &[Item]) -> Option<u32> {
+    VEHICLE_SLOTS[..2].iter().copied().find(|s| !below.iter().any(|c| c.slot == *s))
+}
+
 /// The slot of personal storage the bought vehicle `key` is added to: the
 /// first of its slots with room (run 79: on a save whose first vehicle
 /// slot is taken the title refuses the add with 0x18f226cb). With none,
@@ -3882,7 +3930,7 @@ pub(crate) fn storage_slot(key: u32) -> u32 {
         // The slot list natives answer nothing for this item (run 80), so
         // room is judged by what is there: one vehicle per slot.
         let _ = storage;
-        let pick = VEHICLE_SLOTS[..2].iter().copied().find(|s| !below.iter().any(|c| c.slot == *s));
+        let pick = free_slot(&below);
         if pick != Some(SLOT_VEHICLE_0) {
             tracing::info!("shop slot: personal storage's first vehicle slot is taken; picked {pick:x?}");
         }
@@ -3993,6 +4041,15 @@ mod purchase_tests {
             assert!(r.faults.is_empty(), "{:?}", r.faults);
             assert_eq!(r.values[setting as usize], 23_456.0, "{name}");
         }
+    }
+
+    #[test]
+    fn a_full_storage_has_no_slot_for_a_purchase() {
+        let car = |slot| Item { guid: [0; 4], id: 1, parent: [0; 4], slot, count: 1 };
+        let [a, b, c] = VEHICLE_SLOTS;
+        assert_eq!(free_slot(&[]), Some(a));
+        assert_eq!(free_slot(&[car(a), car(c)]), Some(b));
+        assert_eq!(free_slot(&[car(b), car(a)]), None);
     }
 
     #[test]

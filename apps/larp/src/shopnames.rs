@@ -522,6 +522,8 @@ struct State {
     finished: bool,
     /// The names last given to the menu.
     given: Vec<(u32, String)>,
+    /// Found in this pass, not given yet.
+    fresh: Vec<(u32, String)>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -563,7 +565,7 @@ pub(crate) fn tick(image: usize) {
         if !first.is_empty() {
             menu::rename(first.clone());
         }
-        *state = Some(State { wants, cursor: 0, passes: 0, typed: false, finished: false, given: first });
+        *state = Some(State { wants, cursor: 0, passes: 0, typed: false, finished: false, given: first, fresh: Vec::new() });
         NEXT_MS.store(now + START_MS, Ordering::Relaxed);
         tracing::info!("shop names summary: looking up the title's names for {} rows from {} s on", list.len(), START_MS / 1000);
         drop(state);
@@ -615,7 +617,7 @@ unsafe fn probe(image: usize) {
 /// As [`text_of`].
 unsafe fn step(image: usize, s: &mut State) {
     let mut done = 0;
-    let mut fresh = Vec::new();
+    let had = s.fresh.len();
     while done < PER_TICK && s.cursor < s.wants.len() {
         let w = &mut s.wants[s.cursor];
         s.cursor += 1;
@@ -657,17 +659,19 @@ unsafe fn step(image: usize, s: &mut State) {
         }
         w.why = why;
         w.name = name;
-        fresh.extend(w.name.as_deref().map(|n| (w.key, cut(n, MAX_SHOWN))));
+        s.fresh.extend(w.name.as_deref().map(|n| (w.key, cut(n, MAX_SHOWN))));
     }
-    // The PS5's pages do not wait for all 722 rows, which takes about 90 s there. Two with one name are told apart
-    // after the pass, below.
-    #[cfg(feature = "ps5")]
-    menu::rename(fresh);
+    // The PS5's pages do not wait for all 722 rows, which takes about 90 s there: the vehicles come first, and when no
+    // more names follow, those found are given in one go. Two with one name are told apart after the pass, below.
+    if cfg!(feature = "ps5") && s.fresh.len() == had && had != 0 {
+        menu::rename(std::mem::take(&mut s.fresh));
+    }
     if s.cursor < s.wants.len() {
         return;
     }
     // A whole pass: names to the menu, one line per row.
     s.cursor = 0;
+    s.fresh.clear(); // given below with their tags
     s.passes += 1;
     let mut renames = Vec::new();
     for w in &s.wants {

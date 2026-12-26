@@ -95,6 +95,7 @@ pub fn at_cursor() -> Option<Chosen> {
         return None;
     }
     let groups = groups(with(|a| a.by_price));
+    with(|a| a.follow(&groups));
     let (key, page) = with(|a| match a.level {
         Level::Home => None,
         Level::List => {
@@ -141,6 +142,8 @@ struct App {
     home_at: usize,
     /// On a group's list: 0 the sort row, then the items.
     list_at: usize,
+    /// The entry there; none on the sort row.
+    list_key: Option<u32>,
     item_at: usize,
     group: usize,
     item: u32,
@@ -208,6 +211,7 @@ pub(super) fn is_open() -> bool {
 }
 
 /// A group of the shop: its name, symbol and listed entries (key, name).
+#[derive(Default)]
 struct Group {
     name: String,
     icon: char,
@@ -945,6 +949,9 @@ pub(super) fn poll(_phone: bool) -> Option<bool> {
 pub fn freshen() {
     if with(|a| a.open) && DIRTY.swap(false, std::sync::atomic::Ordering::AcqRel) {
         redraw();
+        if let Some(c) = at_cursor() {
+            *AT.lock().unwrap_or_else(|e| e.into_inner()) = c.name; // it may have a new name
+        }
     }
 }
 
@@ -953,6 +960,21 @@ pub fn freshen() {
 static PANEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 impl App {
+    /// Names and prices found later change a list's order: the cursor stays on its entry, not on its number.
+    fn follow(&mut self, groups: &[Group]) {
+        let at = self.list_key.and_then(|k| groups.get(self.group)?.items.iter().position(|i| i.0 == k));
+        if let Some(at) = at.filter(|_| self.level != Level::Home) {
+            self.list_at = at + 1;
+        }
+    }
+
+    /// After a press: the entry the cursor is on now. On an entry's own page it is still the one it was opened from.
+    fn mark(&mut self, groups: &[Group]) {
+        if self.level == Level::List {
+            self.list_key = self.list_at.checked_sub(1).and_then(|i| groups.get(self.group)?.items.get(i)).map(|i| i.0);
+        }
+    }
+
     fn pressed(&mut self, held: u32) -> u32 {
         held & !std::mem::replace(&mut self.held, held)
     }
@@ -1014,6 +1036,28 @@ mod navigation_tests {
         let mut names = ["Comet S2", "'97 Benson", "'95 Cheetah", "Cheetah", "BMX", "Baller"];
         names.sort_by_cached_key(|n| sort_name(n));
         assert_eq!(names, ["Baller", "'97 Benson", "BMX", "Cheetah", "'95 Cheetah", "Comet S2"]);
+    }
+
+    #[test]
+    fn the_cursor_stays_on_its_entry_when_the_order_changes() {
+        let list = |keys: [u32; 3]| vec![Group { items: keys.map(|k| (k, String::new())).to_vec(), ..Default::default() }];
+        let mut a = App { level: Level::List, list_at: 2, ..Default::default() };
+        a.mark(&list([1, 2, 3]));
+        a.follow(&list([2, 3, 1]));
+        assert_eq!((a.list_key, a.list_at), (Some(2), 1));
+        // From its own page back to the list as well.
+        a.level = Level::Item;
+        a.follow(&list([1, 3, 2]));
+        a.mark(&list([1, 3, 2]));
+        assert_eq!((a.list_key, a.list_at), (Some(2), 3));
+        // The sort row is no entry, and one that is gone leaves the cursor where it was.
+        (a.level, a.list_at) = (Level::List, 0);
+        a.mark(&list([1, 2, 3]));
+        a.follow(&list([3, 2, 1]));
+        assert_eq!(a.list_at, 0);
+        (a.list_key, a.list_at) = (Some(9), 2);
+        a.follow(&list([1, 2, 3]));
+        assert_eq!(a.list_at, 2);
     }
 
     #[test]
@@ -1200,6 +1244,7 @@ fn act_on(act: u32) {
     let mut close_now = false;
     let moves = UP | DOWN | LEFT | RIGHT | PREV_PAGE | NEXT_PAGE;
     with(|a| {
+        a.follow(&groups);
         // Ownership can change between reading the pad and building the list.
         if !a.open || shop::vise_blocked() || plotpage::act(a, act) || lotpage::act(a, act) { return; }
         let at_text;
@@ -1319,6 +1364,7 @@ fn act_on(act: u32) {
         }
         // Report the selection after changing levels. A newly opened list
         // already has its first item selected, even if no arrow was pressed.
+        a.mark(&groups);
         let at_text = if a.level == Level::List && a.list_at > 0 {
             groups.get(a.group).and_then(|g| g.items.get(a.list_at - 1)).map_or(at_text, |i| i.1.clone())
         } else {
@@ -1382,6 +1428,7 @@ fn redraw() {
     }
     let by_price = with(|a| a.by_price);
     let groups = groups(by_price);
+    with(|a| a.follow(&groups));
     let details = shop::details();
     let cash = shop::money_now().map(|m| money(m.max(0) as u64));
     let page = with(|a| {

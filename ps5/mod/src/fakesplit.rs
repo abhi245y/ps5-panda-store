@@ -451,7 +451,9 @@ fn the_mod_runs_beside_the_game() {
     let _ = std::panic::take_hook(); // the mod's own writes to the log printed above
     assert_eq!(status, 0, "the game's side ended badly");
     assert_eq!(CONTROL.state.load(Relaxed), RUNNING, "0 never started, 2 refused to start, 3 panicked");
-    assert!(log.contains("world: began"), "the world never began");
+    // A long run writes over its first lines.
+    let whole = CONTROL.log_len.load(Relaxed) as usize <= CONTROL.log.len();
+    assert!(!whole || log.contains("world: began"), "the world never began");
     assert!(!log.contains("a missing function was called") && !log.contains("away from the work thread"));
     assert!(unmarked.is_empty(), "the game was given addresses of this process");
 }

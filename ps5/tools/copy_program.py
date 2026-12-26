@@ -49,7 +49,7 @@ def demo():
 
 demo()
 if __name__ == "__main__":
-    s = socket.create_connection((args[0] if args else "PS5_ADDRESS", 744), 5); s.settimeout(15)
+    s = socket.create_connection((args[0] if args else __import__("os").environ["PS5_HOST"], 744), 5); s.settimeout(15)
     def rx(n):
         b = bytearray()
         while len(b) < n:

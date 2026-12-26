@@ -5,7 +5,7 @@ import socket, struct, sys, time
 sys.stdout.reconfigure(line_buffering=True)
 END = time.time() + 45  # stops between two reads, never inside one
 BASE = 0x400000
-s = socket.create_connection((sys.argv[1] if len(sys.argv) > 1 else "PS5_ADDRESS", 744), 5); s.settimeout(10)
+s = socket.create_connection((sys.argv[1] if len(sys.argv) > 1 else __import__("os").environ["PS5_HOST"], 744), 5); s.settimeout(10)
 def rx(n):
     b = bytearray()
     while len(b) < n:

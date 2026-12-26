@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Send a payload to elfldr, print its output until it exits. Usage: send.py file.elf [host]"""
 import socket, sys, time
-host = sys.argv[2] if len(sys.argv) > 2 else "PS5_ADDRESS"
+host = sys.argv[2] if len(sys.argv) > 2 else __import__("os").environ["PS5_HOST"]
 data = open(sys.argv[1], "rb").read()
 start = time.time()
 with socket.create_connection((host, 9021), 5) as s:

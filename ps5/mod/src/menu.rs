@@ -634,9 +634,11 @@ struct State {
     next_free: u64,
     next_side: u64,
     side: Option<Side>,
+    /// What the helper has, or none: a page can change where nobody sees it, and each drawing costs.
+    last: Option<Box<List>>,
     told: (u32, u32),
 }
-static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, next_free: 0, next_side: 0, side: None, told: (0, 0) });
+static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, next_free: 0, next_side: 0, side: None, last: None, told: (0, 0) });
 /// How many lists were given to the helper.
 pub static LISTS: AtomicU64 = AtomicU64::new(0);
 
@@ -713,12 +715,15 @@ pub(crate) fn tick(image: usize) {
         if moved || changed || beside != st.side {
             st.side = beside.clone();
             let list = page.map(|p| sheet(&p, beside.as_ref()));
-            #[cfg(feature = "fakegame")]
-            if let Some(l) = &list {
-                dump(l, beside.and_then(|b| b.picture));
+            if list != st.last {
+                #[cfg(feature = "fakegame")]
+                if let Some(l) = &list {
+                    dump(l, beside.and_then(|b| b.picture));
+                }
+                publish(list.as_deref());
+                LISTS.fetch_add(1, Relaxed);
+                st.last = list;
             }
-            publish(list.as_deref());
-            LISTS.fetch_add(1, Relaxed);
         }
     }
     // SAFETY: as above.
@@ -866,6 +871,14 @@ mod tests {
         let mut p = page(vec![arrow("Cars"), Row::of(RowKind::Item, None, "Price"), arrow("The full list")]);
         locked(&mut p, "Home");
         assert_eq!(p.rows.iter().map(|r| r.disabled).collect::<Vec<_>>(), [false, true, true]);
+    }
+
+    #[test]
+    fn a_change_below_the_edge_is_no_new_drawing() {
+        let rows = |last: &str| (0..40).map(|i| Row::of(RowKind::Item, None, if i == 39 { last } else { "Comet" })).collect::<Vec<_>>();
+        let page = |last| Page { rows: rows(last), chosen: Some(0), ..Page::default() };
+        assert!(sheet(&page("bmx"), None) == sheet(&page("BMX"), None));
+        assert!(sheet(&page("bmx"), None) != sheet(&Page { chosen: Some(1), ..page("bmx") }, None));
     }
 
     #[test]
