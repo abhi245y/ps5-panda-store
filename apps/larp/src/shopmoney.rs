@@ -2008,7 +2008,8 @@ unsafe fn charge_next(image: usize, job: &mut Job, this: i64, state: Option<i32>
     let (id, inventory) = (job.id, job.inventory);
     let Work::Charge(plan) = &mut job.work else { return Next::Over(state, code) };
     let (payer, amount, place) = plan.part.take().expect("a part is out");
-    let failed: Option<u32> = if this == -amount {
+    // PS5: refused, yet exactly this much is gone: not a payment. It is given back below, and nothing is delivered.
+    let failed: Option<u32> = if this == -amount && !(cfg!(feature = "ps5") && state == Some(6)) {
         plan.paid += amount;
         plan.taken.push((payer, amount));
         // Remembered: a stack the title takes (what matters for the owner's
@@ -2037,6 +2038,9 @@ unsafe fn charge_next(image: usize, job: &mut Job, this: i64, state: Option<i32>
     } else {
         tracing::warn!("money: #{id}: the part of {} from {:08x}:{:08x} failed: state {state:?} code {code:#x}, cash moved {}", money(amount), payer.guid[2], payer.guid[3], money(this));
         plan.paid += (-this).clamp(0, if cfg!(feature = "ps5") { amount } else { i64::MAX });
+        if cfg!(feature = "ps5") && -this > amount {
+            job.before -= -this - amount; // what else moved is not this payment's
+        }
         Some(if code == 0 { PAID_SHORT } else { code })
     };
     let remaining = plan.price - plan.paid;
@@ -2168,7 +2172,13 @@ unsafe fn tick_job(image: usize) {
     let end = unsafe { request_end(image, job.inventory, job.request) };
     let timed_out = job.since.elapsed().as_secs() >= TIMEOUT_S;
     let (state, code) = match end {
-        Some((st, _)) if st != 5 && st != 6 && !timed_out => return,
+        Some((st, _)) if st != 5 && st != 6 && !timed_out => {
+            // Seen alive (0: not known): its end is still to come.
+            if st != 0 {
+                job.was_away = false;
+            }
+            return;
+        }
         Some((st, code)) => (Some(st), code),
         None => (None, 0),
     };
