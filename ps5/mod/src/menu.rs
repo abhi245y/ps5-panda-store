@@ -610,7 +610,7 @@ fn keys(text: &str) -> Vec<(u64, u32)> {
         .split('|')
         .filter(|p| !p.trim().is_empty())
         .filter_map(|p| {
-            let r = p.trim().split_once('@').and_then(|(k, s)| Some(((s.trim().parse::<f32>().ok().filter(|s| (0.0..=180.0).contains(s))? * 1000.0) as u64, named(k.trim())?)));
+            let r = p.trim().split_once('@').and_then(|(k, s)| Some(((s.trim().parse::<f32>().ok().filter(|s| (0.0..=600.0).contains(s))? * 1000.0) as u64, named(k.trim())?)));
             if r.is_none() {
                 tracing::warn!("menu: not understood: {p}");
             }
