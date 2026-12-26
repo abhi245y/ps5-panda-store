@@ -1017,6 +1017,15 @@ mod navigation_tests {
     }
 
     #[test]
+    fn a_name_found_late_reaches_the_open_page() {
+        with(|a| a.open = true);
+        DIRTY.store(false, std::sync::atomic::Ordering::Release);
+        shop::rename(vec![(0xffff_fff1, "Comet S2".to_owned())]);
+        assert!(DIRTY.swap(false, std::sync::atomic::Ordering::AcqRel));
+        with(|a| a.open = false);
+    }
+
+    #[test]
     fn layout_editor_is_an_explicit_non_purchase_action_on_the_owned_page() {
         let mut buttons = Vec::new();
         append_page_actions(&mut buttons, 7, shop::Live::default());

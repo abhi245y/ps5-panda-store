@@ -615,6 +615,7 @@ unsafe fn probe(image: usize) {
 /// As [`text_of`].
 unsafe fn step(image: usize, s: &mut State) {
     let mut done = 0;
+    let mut fresh = Vec::new();
     while done < PER_TICK && s.cursor < s.wants.len() {
         let w = &mut s.wants[s.cursor];
         s.cursor += 1;
@@ -656,7 +657,12 @@ unsafe fn step(image: usize, s: &mut State) {
         }
         w.why = why;
         w.name = name;
+        fresh.extend(w.name.as_deref().map(|n| (w.key, cut(n, MAX_SHOWN))));
     }
+    // The PS5's pages do not wait for all 722 rows, which takes about 90 s there. Two with one name are told apart
+    // after the pass, below.
+    #[cfg(feature = "ps5")]
+    menu::rename(fresh);
     if s.cursor < s.wants.len() {
         return;
     }
