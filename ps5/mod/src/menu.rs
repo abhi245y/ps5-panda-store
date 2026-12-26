@@ -414,6 +414,28 @@ unsafe fn find_hud(image: usize) -> u64 {
     }
 }
 
+/// What the displays' one heap has given out, in bytes, and of this movie how many versions of its tree there are and
+/// how many were freed. The game closes a version when a screen changed, its drawing thread takes it, and the close
+/// after that frees what was drawn (MENU.md, "Old drawings"): 3 to 5 at a time is the game's own usual.
+///
+/// # Safety
+/// On the work thread within a tick.
+unsafe fn display_use(hud: usize) -> (u64, u64, u64) {
+    // SAFETY: as in `find_hud`.
+    unsafe {
+        let p = |at: usize| if at & 7 == 0 && (0x40_0000..1 << 47).contains(&at) { look::<usize>(at) } else { 0 };
+        let holder = if hud == 0 { 0 } else { p(hud + 0xc0) };
+        if holder == 0 {
+            return (0, 0, 0);
+        }
+        let tree = holder + 0x5330;
+        let heap = p(tree + 0x28);
+        let books = if heap == 0 { 0 } else { p(heap + 0xa8) };
+        let (next, freed) = (p(tree + 0x138) as u64, p(tree + 0x140) as u64);
+        (if books == 0 { 0 } else { p(books + 0x238) as u64 }, next.saturating_sub(freed + 1), freed)
+    }
+}
+
 // ---- What a test presses ----
 
 /// Whether this press may go to the pages. Nothing that buys, books or changes a setting: the parts
@@ -539,7 +561,9 @@ pub(crate) fn tick(image: usize) {
     }
     if now >= st.next_free && free != 0 {
         // Whether what a drawing took comes back: only the running game can say.
-        tracing::info!("menu: free memory {free} KB");
+        // SAFETY: on the work thread within a tick.
+        let (used, versions, freed) = unsafe { display_use((*s).hud.load(Relaxed) as usize) };
+        tracing::info!("menu: free memory {free} KB, all displays use {} KB, {versions} versions of this one kept, {freed} given back", used / 1024);
         st.next_free = now + 2_000;
     }
 }
