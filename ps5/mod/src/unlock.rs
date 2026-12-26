@@ -95,11 +95,12 @@ pub fn pass(image: usize, key: u32) {
     });
 }
 
-/// From any thread: the mod ends. True once every flag is as it was; that takes one more tick.
+/// From any thread: the mod ends. True once every flag is as it was and the game has its own price table back;
+/// that takes one more tick.
 pub fn end() -> bool {
     END.store(true, Release);
     // Never waits: the work thread may have been stopped for good while it held the lock.
-    OURS.try_lock().is_ok_and(|o| o.is_empty())
+    OURS.try_lock().is_ok_and(|o| o.is_empty()) && crate::shop::costs_are_back()
 }
 
 /// What to do with a flag of ours. `same`: still the player it was set for, None while there is none.
@@ -125,6 +126,10 @@ fn next(same: Option<bool>, over: bool) -> Next {
 // cash; for homes the flag should go back as soon as the request has ended.
 pub fn tick(image: usize) -> bool {
     let end = END.load(Acquire);
+    if end {
+        // SAFETY: on the game's script thread; `stop` in host.rs has waited for what was under way.
+        unsafe { crate::shop::costs_back(image) };
+    }
     if OURS.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
         return !end;
     }
