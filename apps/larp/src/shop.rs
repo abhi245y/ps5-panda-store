@@ -2870,7 +2870,9 @@ unsafe fn prepay_tick(image: usize) -> bool {
                 }
             }
         } else {
-            match buy_start(image, key, Some(payer)) {
+            // A test of the way back: the price is paid and nothing is asked for, as if the game had refused.
+            let refused = cfg!(feature = "ps5") && larp_core::given::var("LARP_TEST_REFUSE").as_deref() == Some("1");
+            match if refused { Err("Refused for a test.".into()) } else { buy_start(image, key, Some(payer)) } {
                 Ok(mut b) => {
                     b.bid = bid;
                     b.who = payer;
