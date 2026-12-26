@@ -616,9 +616,11 @@ struct State {
     number: u64,
     next_find: u64,
     next_free: u64,
+    next_side: u64,
+    side: Option<Side>,
     told: (u32, u32),
 }
-static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, next_free: 0, told: (0, 0) });
+static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, next_free: 0, next_side: 0, side: None, told: (0, 0) });
 /// How many lists were given to the helper.
 pub static LISTS: AtomicU64 = AtomicU64::new(0);
 
@@ -672,23 +674,33 @@ pub(crate) fn tick(image: usize) {
         }
         _ => {}
     }
-    let known = super::specs::tick(image);
+    super::specs::tick(image, now);
+    if app::is_open() {
+        app::freshen();
+    }
     // SAFETY: an atomic in the mapped memory.
     let icons = unsafe { (*s).no_icons.load(Acquire) } == 0;
     let changed = ICONS_THERE.swap(icons, Relaxed) != icons;
-    if pages::number() != st.number || (known || changed) && app::is_open() {
+    let moved = pages::number() != st.number;
+    // The window beside it changes also by itself: takings, a vehicle's values that were not read yet.
+    let look_again = app::is_open() && (changed || now >= st.next_side);
+    if moved || look_again {
+        st.next_side = now + 500;
         let (number, page) = pages::page();
         st.number = number;
         let page = page.filter(|p| !p.home_icon);
         // SAFETY: on the work thread within a tick.
         let beside = page.as_ref().and_then(|_| app::at_cursor()).map(|c| unsafe { (super::specs::of(image, c.key), c) }).and_then(|(v, c)| side(c, v));
-        let list = page.map(|p| sheet(&p, beside.as_ref()));
-        #[cfg(feature = "fakegame")]
-        if let Some(l) = &list {
-            dump(l, beside.and_then(|b| b.picture));
+        if moved || changed || beside != st.side {
+            st.side = beside.clone();
+            let list = page.map(|p| sheet(&p, beside.as_ref()));
+            #[cfg(feature = "fakegame")]
+            if let Some(l) = &list {
+                dump(l, beside.and_then(|b| b.picture));
+            }
+            publish(list.as_deref());
+            LISTS.fetch_add(1, Relaxed);
         }
-        publish(list.as_deref());
-        LISTS.fetch_add(1, Relaxed);
     }
     // SAFETY: as above.
     let (told, free) = unsafe { (((*s).drawn.load(Relaxed), (*s).failed.load(Relaxed)), (*s).free_kb.load(Relaxed)) };

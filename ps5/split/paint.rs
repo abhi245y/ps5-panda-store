@@ -93,7 +93,8 @@ unsafe fn placed(shape: &Value) -> bool {
     n <= 4096 && (0..n).any(|i| at(list + 0x10 + 8 * i) == node)
 }
 
-const VALUES: usize = 2_816;
+/// Enough for a full list: 11 for a box, 10 for a new text, 5 for a button and for the photograph, one for the end.
+const VALUES: usize = 11 * SHAPES + 10 * TEXTS + 5 * ICONS + 6;
 const HTML: usize = 640;
 /// The step of [`draw`] that finds the display tree not whole; after it no movie is drawn in again.
 const NOT_PLACED: u32 = 12;
@@ -114,6 +115,8 @@ const PICTURES: usize = 32;
 struct Shown {
     dictionary: i64,
     texture: i32,
+    /// 1: loading or there. Not 1: the movie refused a step, and what it may still hold of this stays as it is.
+    ready: u32,
     loader: Value,
     request: Value,
     url: Value,
@@ -371,8 +374,7 @@ unsafe fn icon(pen: &Pen, t: &Icon) -> u32 {
                 0
             };
             if failed != 0 {
-                at.write(NOTHING);
-                is.add(i).write(u32::MAX); // not tried again, not touched again
+                is.add(i).write(u32::MAX); // not tried again, not touched again: the movie may still hold it
                 return failed;
             }
         }
@@ -408,7 +410,7 @@ unsafe fn picture(pen: &Pen, p: &Picture) -> u32 {
         let s = all.add(i);
         let loader = &raw mut (*s).loader;
         if known.is_none() {
-            s.write(Shown { dictionary: p.dictionary, texture: p.texture, loader: NOTHING, request: NOTHING, url: NOTHING, text: [0; 64] });
+            s.write(Shown { dictionary: p.dictionary, texture: p.texture, ready: 0, loader: NOTHING, request: NOTHING, url: NOTHING, text: [0; 64] });
             (*o).pictures = n as u32 + 1;
             let text = &mut (*s).text;
             text.iter_mut().zip(b"img://").for_each(|(o, b)| *o = *b);
@@ -425,14 +427,10 @@ unsafe fn picture(pen: &Pen, p: &Picture) -> u32 {
                 && pen.make(&CREATE, c"flash.net.URLRequest", request)
                 && pen.member(&SET, request, c"url", &raw mut (*s).url)
                 && pen.call_at(loader, c"load", request, 1);
-            if !ok {
-                // Never shown, and not tried again with this movie: `known` finds it, and no object is in it.
-                loader.write(NOTHING);
-                return 1;
-            }
+            (*s).ready = ok.into();
         }
-        if !object(&*loader) {
-            return 1;
+        if (*s).ready != 1 {
+            return 1; // not tried again with this movie
         }
         (*o).picture_on = i as u32 + 1;
         let ok = pen.set(loader, c"x", number(p.x * 2.0))
@@ -549,7 +547,17 @@ unsafe fn draw(s: *mut Screen, o: *mut Own) -> u32 {
         let count = ((*list).icons as usize).min(ICONS);
         if (*s).no_icons.load(Relaxed) == 0 {
             let icon = |i| icon(&pen, &(&raw const (*list).icon).cast::<Icon>().add(i).read());
-            (*s).no_icons.store((0..count).map(icon).find(|&n| n != 0).unwrap_or(0), Release);
+            let failed = (0..count).map(icon).find(|&n| n != 0).unwrap_or(0);
+            if failed != 0 {
+                // All or none: the payload draws every one from the next list on.
+                let on = (*o).icons_on;
+                for i in (0..ICONS).filter(|i| on >> i & 1 != 0) {
+                    if pen.member(&SET, (&raw const (*o).icon).cast::<Value>().add(i), c"visible", HIDDEN.place()) {
+                        (*o).icons_on &= !(1 << i);
+                    }
+                }
+            }
+            (*s).no_icons.store(failed, Release);
         }
         (*s).no_picture.store(picture(&pen, &(&raw const (*list).picture).read()), Relaxed);
         if pen.set(shape, c"visible", yes(true)) { 0 } else { 10 }
@@ -615,6 +623,8 @@ unsafe fn step(s: *mut Screen, object_taken: u64, leaving: bool, current: bool, 
             if (*o).broken != FOR_GOOD {
                 (*o).broken = 0;
             }
+            (*s).no_icons.store(0, Release); // the new movie may have them
+            (*s).no_picture.store(0, Relaxed);
             shown.store(0, Release);
             painted.store(0, Release);
         }
