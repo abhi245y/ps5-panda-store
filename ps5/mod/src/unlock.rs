@@ -2,8 +2,10 @@
 //! that list about the item (0x20D9EC0, mask 8, asked at 0x56C7F03 and four more places) and refuses with 0xb1362542.
 //! The game's own cash is among what it says no to. On the PC a hook answers yes for 3 s after each request of the shop
 //! (UNLOCK_GATE). Here the item's own flag is set for that time and then taken back: no hook, and for that item only.
+use crate::shop::{in_one_go, same_player, who};
 use crate::shophud::read;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering::*};
 use std::time::{Duration, Instant};
 
 /// The list: how many places (a power of two), how many taken, where they are. Read in the program 2026-12-27, and in
@@ -13,7 +15,16 @@ const FLAG: u8 = 8;
 /// As long as the PC's hook.
 const TIME: Duration = Duration::from_secs(3);
 
-static OURS: Mutex<Vec<(u32, Instant)>> = Mutex::new(Vec::new());
+/// An item whose flag is set by us: until when it stays, and for which player ([`crate::shop::who`]).
+struct Ours {
+    key: u32,
+    since: Instant,
+    who: [u64; 3],
+}
+
+static OURS: Mutex<Vec<Ours>> = Mutex::new(Vec::new());
+/// The mod ends: nothing new begins, and what was set goes back at once.
+static END: AtomicBool = AtomicBool::new(false);
 
 /// Where the flags of `key` are; None when the list does not have it. A place is the key and, at +8, the address.
 fn flags(list: usize, key: u32, read: impl Fn(usize, usize) -> Option<Vec<u8>>) -> Option<usize> {
@@ -44,36 +55,101 @@ pub fn known(image: usize, key: u32) -> bool {
     flags(list(image), key, read).is_some()
 }
 
-/// The game lets an add of `key` through for the next [`TIME`].
+/// The byte with the flags of `key`, and where it is.
+fn byte(image: usize, key: u32) -> Option<(usize, u8)> {
+    let at = flags(list(image), key, read)?;
+    Some((at, read(at, 1)?[0]))
+}
+
+/// The game lets an add of `key` through for the next [`TIME`]. Nothing is set for what the game has unlocked itself.
 pub fn pass(image: usize, key: u32) {
-    let mut ours = OURS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(o) = ours.iter_mut().find(|o| o.0 == key) {
-        o.1 = Instant::now();
-        return;
-    }
-    let Some(at) = flags(list(image), key, read) else { return };
-    let Some(now) = read(at, 1).map(|b| b[0]) else { return };
-    // SAFETY: the byte was found and read just now, on the game's script thread.
-    if now & FLAG == 0 && unsafe { crate::shop::put(at, now | FLAG) } {
-        ours.push((key, Instant::now()));
-        tracing::info!("shop gate: item {key:08x} counts as unlocked for {} s (flags {now:#x})", TIME.as_secs());
+    in_one_go(|| {
+        let mut ours = OURS.lock().unwrap_or_else(|e| e.into_inner());
+        // Asked with the lock held: `end` either sees what is set here or nothing is set. The title refuses then.
+        if END.load(Acquire) {
+            return;
+        }
+        // SAFETY: on the game's script thread, where every request is made.
+        let who = unsafe { who(image) };
+        // Nobody to set it for, as while loading: it could not be known later whose it was.
+        if same_player(who, who).is_none() {
+            return;
+        }
+        // Another player's: that world and its list are gone.
+        ours.retain(|o| o.key != key || same_player(who, o.who) != Some(false));
+        let Some((at, now)) = byte(image, key) else { return };
+        let since = Instant::now();
+        let known = ours.iter_mut().find(|o| o.key == key);
+        if now & FLAG == 0 {
+            // Noted first: a write that failed half way is taken back too.
+            match known {
+                Some(o) => o.since = since,
+                None => ours.push(Ours { key, since, who }),
+            }
+            // SAFETY: the byte was found and read just now.
+            let done = unsafe { crate::shop::put(at, now | FLAG) };
+            tracing::info!("shop gate: item {key:08x} counts as unlocked for {} s (flags {now:#x}): {done}", TIME.as_secs());
+        } else if let Some(o) = known {
+            o.since = since;
+        }
+    });
+}
+
+/// From any thread: the mod ends. True once every flag is as it was; that takes one more tick.
+pub fn end() -> bool {
+    END.store(true, Release);
+    // Never waits: the work thread may have been stopped for good while it held the lock.
+    OURS.try_lock().is_ok_and(|o| o.is_empty())
+}
+
+/// What to do with a flag of ours. `same`: still the player it was set for, None while there is none.
+#[derive(Debug, PartialEq)]
+enum Next {
+    Keep,
+    Back,
+    /// Another save was loaded: its list says what is right for it.
+    Forget,
+}
+
+fn next(same: Option<bool>, over: bool) -> Next {
+    match same {
+        Some(false) => Next::Forget,
+        Some(true) if over => Next::Back,
+        _ => Next::Keep,
     }
 }
 
-/// Takes back what is over. On every tick.
-pub fn tick(image: usize) {
-    OURS.lock().unwrap_or_else(|e| e.into_inner()).retain(|&(key, since)| {
-        if since.elapsed() < TIME {
-            return true;
-        }
-        // Looked up again: another save may have been loaded since.
-        if let Some(at) = flags(list(image), key, read) && let Some(now) = read(at, 1).map(|b| b[0]) && now & FLAG != 0 {
-            // SAFETY: as above.
-            let done = unsafe { crate::shop::put(at, now & !FLAG) };
-            tracing::info!("shop gate: item {key:08x} as before: {done}");
-        }
-        false
+/// Takes back what is over, however its request ended, and tries again on the next tick if that fails. At the beginning
+/// of every tick; false when the mod ends: then nothing else may be done in this one.
+// ponytail: an item the game itself unlocks within the 3 s is locked again (one bit, nobody's name on it). Nothing for the
+// cash; for homes the flag should go back as soon as the request has ended.
+pub fn tick(image: usize) -> bool {
+    let end = END.load(Acquire);
+    if OURS.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+        return !end;
+    }
+    in_one_go(|| {
+        // SAFETY: on the game's script thread.
+        let now = unsafe { who(image) };
+        OURS.lock().unwrap_or_else(|e| e.into_inner()).retain(|o| match next(same_player(now, o.who), end || o.since.elapsed() >= TIME) {
+            Next::Keep => true,
+            Next::Forget => {
+                tracing::info!("shop gate: item {:08x}: another save, left as it is there", o.key);
+                false
+            }
+            Next::Back => {
+                let Some((at, now)) = byte(image, o.key) else { return true };
+                // SAFETY: the byte was found and read just now.
+                if now & FLAG != 0 && !unsafe { crate::shop::put(at, now & !FLAG) } {
+                    return true;
+                }
+                let after = read(at, 1).map(|b| b[0]);
+                tracing::info!("shop gate: item {:08x} as before, read again: flags {}", o.key, after.map_or("unreadable".into(), |b| format!("{b:#x}")));
+                after.is_none_or(|b| b & FLAG != 0)
+            }
+        });
     });
+    !end
 }
 
 #[cfg(test)]
@@ -95,5 +171,13 @@ mod tests {
         assert_eq!([6, 2, 5, 9, 4, 0].map(|k| flags(0, k, read)), [Some(0x50), Some(0x51), None, None, None, None]);
         // No list: not there, empty, or not one.
         assert!(flags(0x1000, 6, read).is_none() && flags(0x20, 6, read).is_none() && flags(0x108, 6, read).is_none());
+    }
+
+    #[test]
+    fn a_flag_goes_back_only_in_the_save_it_was_set_in() {
+        assert_eq!([(Some(true), false), (Some(true), true)].map(|(s, o)| next(s, o)), [Next::Keep, Next::Back]);
+        assert_eq!([(Some(false), false), (Some(false), true)].map(|(s, o)| next(s, o)), [Next::Forget, Next::Forget]);
+        // No player to ask about, as while loading: wait.
+        assert_eq!(next(None, true), Next::Keep);
     }
 }

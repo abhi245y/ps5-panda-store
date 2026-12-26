@@ -234,6 +234,8 @@ photographs. The order is still buying first, with vehicles, because every other
 tried by itself in the game. What a part still lacks is in MISSING.md. Items the game has not unlocked (its own cash, some homes; no vehicle in the user's save): since
 2026-12-27 the item's own flag in the game's list is set for 3 s around each request of ours and then taken back (`ps5/mod/src/unlock.rs`), in place of the
 PC's hook UNLOCK_GATE.
+Still open there, before homes are sold: an item the game itself unlocks within those 3 s is locked again. Before the alpha: a purchase that is under way when the
+mod is stopped is not finished and its money not given back; stopping has to wait for it. Until then the mod is not stopped during a purchase.
 
 1. The new menu once on the PS5: done, run 5 on 2026-12-26 (36e85e2). Then 30 pages, opened and closed several times, with photographs (run 6).
 2. The real controller. First a run in which the hook only counts, and the four open cases in MENU.md solved, each with a test. The user picks the button.

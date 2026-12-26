@@ -351,11 +351,25 @@ pub unsafe extern "C" fn panda_start(shared: *mut u8) -> bool {
     }
 }
 
-/// No tick begins any more; the one under way may still end. True once none is.
+/// No tick begins any more; the one under way may still end. True once none is. Before that what the mod has set in
+/// the game goes back (unlock.rs), which takes a tick: asked for a hundred times, 2 s, in case the game's scripts sleep.
+#[cfg(feature = "split")]
+pub fn stop() -> bool {
+    static ASKED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if !unlock::end() {
+        match ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+            0..100 => return false,
+            100 => tracing::error!("shop gate: an item may still count as unlocked, until the game is closed"),
+            _ => {}
+        }
+    }
+    outside::stop()
+}
+
 #[cfg(all(feature = "split", not(feature = "fakegame")))]
 #[unsafe(no_mangle)]
 pub extern "C" fn panda_stop() -> bool {
-    outside::stop()
+    stop()
 }
 
 /// For the log: hook calls, ticks, how often the game went on without waiting, and whether the mod is over (0 or 1).
