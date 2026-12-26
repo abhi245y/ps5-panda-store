@@ -10,12 +10,14 @@ use crate::shop::look;
 use larp_gpu::phonescreen::{self as pages, Page, Row, RowKind};
 use larp_hle::settings::{menu as key, ps5 as app, shop};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
 
 const _: () = assert!(size_of::<Screen>() < SCREEN_BYTES);
 
 // ---- The look: PandaMart's own colours (larp-gpu's phonescreen/page.rs), for a television ----
 const PANEL: [f32; 4] = [96.0, 60.0, 900.0, 960.0];
+/// The chosen thing's own window beside it; as tall as what is known needs.
+const SIDE: [f32; 4] = [1016.0, 60.0, 808.0, 960.0];
 const EDGE: f32 = 40.0;
 const TOP: f32 = 88.0;
 const BACK: u32 = 0xf40b_0c0f;
@@ -86,12 +88,15 @@ fn words(text: &str) -> String {
     s
 }
 
+/// The movie has the game's own pictures of the buttons (`Screen::no_icons`). If not, they are drawn here.
+static ICONS_THERE: AtomicBool = AtomicBool::new(true);
+
 /// A list being made. What does not fit any more is left out, never written beside it.
 struct Sheet(Box<List>);
 
 impl Sheet {
     fn new() -> Sheet {
-        Sheet(Box::new(List { shapes: 0, texts: 0, shape: [Shape::default(); SHAPES], text: [Text::default(); TEXTS], bytes: [0; BYTES] }))
+        Sheet(Box::new(List { shapes: 0, texts: 0, icons: 0, icon: [Icon::default(); ICONS], picture: Picture::default(), shape: [Shape::default(); SHAPES], text: [Text::default(); TEXTS], bytes: [0; BYTES] }))
     }
 
     fn shape(&mut self, s: Shape) {
@@ -148,8 +153,27 @@ impl Sheet {
         x + 38.0 + w + 24.0
     }
 
-    /// The controller's cross ("X") or circle, dark on a light disc as the game shows them.
+    /// A button of the controller: the game's own picture of it, or one like it.
     fn button(&mut self, cx: f32, cy: f32, r: f32, button: &str) {
+        let number = match button {
+            "X" => CROSS_BUTTON,
+            "O" => CIRCLE_BUTTON,
+            "L1" => L1_BUTTON,
+            _ => R1_BUTTON,
+        };
+        if ICONS_THERE.load(Relaxed) {
+            if let Some(place) = self.0.icon.get_mut(self.0.icons as usize) {
+                // 64 of its dots hold a disc of about 60 (KEYS' pictures of the PS5).
+                *place = Icon { x: cx, y: cy, size: 2.13 * r, number };
+                self.0.icons += 1;
+            }
+            return;
+        }
+        if number == L1_BUTTON || number == R1_BUTTON {
+            let r = r.min(14.0);
+            self.ring([cx - 20.0, cy - r, 40.0, 2.0 * r], 8.0, SOLID | DIM, 2.0);
+            return self.text([cx - 26.0, cy - r, 52.0, 2.0 * r], 17, SOFT, CENTRE, false, button);
+        }
         self.oval(cx, cy, r, r, SOLID | INK);
         if button == "X" {
             let d = 0.4 * r;
@@ -213,7 +237,7 @@ fn row(s: &mut Sheet, row: &Row, chosen: bool, [x, y, w, h]: [f32; 4]) {
                 s.fill([left, y + 44.0, room, 8.0], 4.0, 0xff2a_2d34);
                 s.fill([left, y + 44.0, (room * row.fill.clamp(0.0, 1.0)).max(8.0), 8.0], 4.0, 0xff9a_a0aa);
             } else {
-                s.fill([x, y + h - 1.0, w, 1.0], 0.0, HAIR);
+                s.fill([left, y + h - 1.0, room, 1.0], 0.0, HAIR);
             }
         }
         RowKind::Item | RowKind::Button => {
@@ -243,8 +267,111 @@ fn row(s: &mut Sheet, row: &Row, chosen: bool, [x, y, w, h]: [f32; 4]) {
     }
 }
 
-/// The page as a list for the screen.
-pub fn sheet(page: &Page) -> Box<List> {
+/// What the window beside the page shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Side {
+    key: u32,
+    kicker: String,
+    title: String,
+    price: String,
+    owned: Option<String>,
+    /// Names and values, and how much of a bar is full.
+    facts: Vec<(String, String, Option<f32>)>,
+    text: String,
+    /// The photograph's file, only when the helper can show it.
+    picture: Option<std::path::PathBuf>,
+}
+
+/// The bar's full length: a round number a little above the fastest car of the shop's list.
+const FASTEST: f32 = 200.0;
+
+/// `c` with what the game says of it.
+fn side(c: app::Chosen, specs: super::specs::Specs) -> Side {
+    let mut facts = Vec::new();
+    if let Some(v) = specs.class {
+        facts.push(("Class".to_owned(), v.to_owned(), None));
+    }
+    if let Some(v) = specs.mph {
+        facts.push(("Top speed".to_owned(), format!("{v} mph"), Some(v as f32 / FASTEST)));
+    }
+    if let Some(v) = specs.kg {
+        facts.push(("Weight".to_owned(), format!("{} kg", larp_i18n::num(v.into())), None));
+    }
+    let mut text = Vec::new();
+    // The entry's own page has its text, price and lines already.
+    if !c.page {
+        text.push(c.about);
+        for line in &c.lines {
+            match line.trim_end_matches('.').split_once(": ") {
+                Some((name, value)) if name.len() <= 24 && value.len() <= 28 => facts.push((name.to_owned(), value.to_owned(), None)),
+                _ => text.push(line.clone()),
+            }
+        }
+    }
+    let (price, owned) = if c.page { (String::new(), None) } else { (c.price, c.owned) };
+    let price = if owned.as_deref() == Some(price.as_str()) || price.starts_with("Owned") { String::new() } else { price };
+    let picture = c.picture.filter(|p| PICTURES && p.is_file());
+    Side { key: c.key, kicker: c.group, title: c.name, price, owned, facts, text: text.join(" "), picture }
+}
+
+/// The game does not get pictures yet: how is written in ../../MENU.md, "Pictures". Here they show in the drawings only.
+const PICTURES: bool = cfg!(feature = "fakegame");
+
+fn beside(s: &mut Sheet, d: &Side) {
+    let [px, py, pw, most] = SIDE;
+    let (x, w) = (px + EDGE, pw - 2.0 * EDGE);
+    let photo = [px + 24.0, py + 28.0, pw - 48.0, (pw - 48.0) * 9.0 / 16.0];
+    let head = if d.picture.is_some() { photo[1] + photo[3] + 18.0 } else { TOP };
+    let facts: f32 = d.facts.iter().map(|f| if f.2.is_some() { 66.0 } else { 48.0 }).sum();
+    let begin = head + 98.0 + if d.price.is_empty() && d.owned.is_none() { 0.0 } else { 48.0 };
+    let mut lines = wrap(&words(&d.text), NOTE, w / 1.04);
+    if d.text.is_empty() {
+        lines.clear();
+    }
+    let room = ((py + most - 28.0 - begin - facts - 18.0) / NOTE_LINE).max(0.0) as usize;
+    if lines.len() > room {
+        lines.truncate(room);
+        if let Some(l) = lines.last_mut() {
+            l.push_str("...");
+        }
+    }
+    let text = if lines.is_empty() { 0.0 } else { 18.0 + NOTE_LINE * lines.len() as f32 };
+    let tall = (begin + facts + text + 28.0 - py).min(most);
+    s.fill([px, py, pw, tall], 18.0, BACK);
+    s.fill([px + 18.0, py, pw - 36.0, 4.0], 0.0, SOLID | GREEN);
+    if d.picture.is_some() {
+        s.fill(photo, 0.0, 0xff15_171c);
+        // Each photograph a dictionary of its own, by the entry's key, with one texture in it.
+        s.0.picture = Picture { dictionary: d.key.into(), texture: 1, wide: 640, high: 360, x: photo[0], y: photo[1], w: photo[2], h: photo[3] };
+    }
+    s.text([x, head, w, 30.0], 20, GREEN, LEFT, false, &d.kicker);
+    s.text([x, head + 30.0, w, 52.0], 38, INK, LEFT, true, &d.title);
+    let mut y = head + 94.0;
+    if !d.price.is_empty() || d.owned.is_some() {
+        s.text([x, y, w * 0.6, 40.0], 30, INK, LEFT, false, &d.price);
+        if let Some(o) = &d.owned {
+            s.text([x + w * 0.6, y, w * 0.4, 40.0], 24, GREEN, RIGHT, false, o);
+        }
+        y += 48.0;
+    }
+    s.fill([x, y, w, 1.0], 0.0, HAIR);
+    y += 4.0;
+    for (name, value, full) in &d.facts {
+        let r = Row { value: Some(value.clone()), fill: full.unwrap_or(0.0), ..Row::of(if full.is_some() { RowKind::Bar } else { RowKind::State }, None, name.clone()) };
+        let h = height(&r);
+        if y + h > py + tall {
+            break;
+        }
+        row(s, &r, false, [x - PAD, y, w + 2.0 * PAD, h]);
+        y += h;
+    }
+    for (i, line) in lines.iter().enumerate() {
+        s.text([x, y + 14.0 + NOTE_LINE * i as f32, w, NOTE_LINE], NOTE, PITCH, LEFT, false, line);
+    }
+}
+
+/// The page as a list for the screen, with the chosen thing's window beside it.
+fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
     let mut s = Sheet::new();
     let [px, py, pw, ph] = PANEL;
     let (x, w) = (px + EDGE, pw - 2.0 * EDGE);
@@ -274,8 +401,7 @@ pub fn sheet(page: &Page) -> Box<List> {
             from += 1;
         }
         for (at, name) in [(x, "L1"), (x + w - 40.0, "R1")] {
-            s.ring([at, y + 4.0, 40.0, 28.0], 8.0, SOLID | DIM, 2.0);
-            s.text([at - 6.0, y + 4.0, 52.0, 28.0], 17, SOFT, CENTRE, false, name);
+            s.button(at + 20.0, y + 18.0, 18.0, name);
         }
         let mut at = x + 58.0;
         for (i, name) in page.tabs.iter().enumerate().skip(from) {
@@ -338,6 +464,9 @@ pub fn sheet(page: &Page) -> Box<List> {
         let above: f32 = tall[..first].iter().sum();
         s.fill([x + w - 6.0, begin, 6.0, track], 3.0, HAIR);
         s.fill([x + w - 6.0, begin + track * above / all, 6.0, (track * seen / all).max(24.0)], 3.0, SOLID | DIM);
+    }
+    if let Some(d) = aside {
+        beside(&mut s, d);
     }
     s.0
 }
@@ -542,13 +671,20 @@ pub(crate) fn tick(image: usize) {
         }
         _ => {}
     }
-    if pages::number() != st.number {
+    let known = super::specs::tick(image);
+    // SAFETY: an atomic in the mapped memory.
+    let icons = unsafe { (*s).no_icons.load(Acquire) } == 0;
+    let changed = ICONS_THERE.swap(icons, Relaxed) != icons;
+    if pages::number() != st.number || (known || changed) && app::is_open() {
         let (number, page) = pages::page();
         st.number = number;
-        let list = page.filter(|p| !p.home_icon).map(|p| sheet(&p));
+        let page = page.filter(|p| !p.home_icon);
+        // SAFETY: on the work thread within a tick.
+        let beside = page.as_ref().and_then(|_| app::at_cursor()).map(|c| unsafe { (super::specs::of(image, c.key), c) }).map(|(v, c)| side(c, v));
+        let list = page.map(|p| sheet(&p, beside.as_ref()));
         #[cfg(feature = "fakegame")]
         if let Some(l) = &list {
-            dump(l);
+            dump(l, beside.and_then(|b| b.picture));
         }
         publish(list.as_deref());
         LISTS.fetch_add(1, Relaxed);
@@ -557,6 +693,11 @@ pub(crate) fn tick(image: usize) {
     let (told, free) = unsafe { (((*s).drawn.load(Relaxed), (*s).failed.load(Relaxed)), (*s).free_kb.load(Relaxed)) };
     if told != st.told {
         tracing::info!("menu: drawn {} times, failed at step {}, free memory {free} KB", told.0, told.1);
+        // SAFETY: atomics as above.
+        let (icons, picture) = unsafe { ((*s).no_icons.load(Relaxed), (*s).no_picture.load(Relaxed)) };
+        if icons != 0 || picture != 0 {
+            tracing::info!("menu: the game's own button pictures {}, the last photograph {}", match icons { 0 => "show".to_owned(), n => format!("are not there ({n})") }, ["shows", "was refused", "is one too many"][picture.min(2) as usize]);
+        }
         st.told = told;
     }
     if now >= st.next_free && free != 0 {
@@ -576,6 +717,9 @@ pub fn written(l: &List) -> String {
     for s in &l.shape[..l.shapes as usize] {
         let _ = writeln!(o, "S {} {} {} {} {} {} {:08x} {:08x} {}", s.x, s.y, s.w, s.h, s.rx, s.ry, s.fill, s.line, s.thick);
     }
+    for i in &l.icon[..l.icons as usize] {
+        let _ = writeln!(o, "I {} {} {} {}", i.x, i.y, i.size, i.number);
+    }
     for t in &l.text[..l.texts as usize] {
         let text = std::str::from_utf8(&l.bytes[t.from as usize..(t.from + t.len) as usize]).unwrap_or("?");
         let _ = writeln!(o, "T {} {} {} {} {} {:06x} {} {} {text}", t.x, t.y, t.w, t.h, t.size, t.colour, t.align, t.bold);
@@ -585,10 +729,10 @@ pub fn written(l: &List) -> String {
 
 /// `PS5_LISTS=<folder>`: each list into a file there.
 #[cfg(feature = "fakegame")]
-fn dump(l: &List) {
+fn dump(l: &List, picture: Option<std::path::PathBuf>) {
     if let Some(dir) = std::env::var_os("PS5_LISTS") {
         let n = LISTS.load(Relaxed);
-        let _ = std::fs::write(std::path::Path::new(&dir).join(format!("list-{n:03}.txt")), written(l));
+        let _ = std::fs::write(std::path::Path::new(&dir).join(format!("list-{n:03}.txt")), written(l) + &picture.map_or(String::new(), |p| format!("P {} {} {} {} {}\n", l.picture.x, l.picture.y, l.picture.w, l.picture.h, p.display())));
     }
 }
 
@@ -601,15 +745,31 @@ mod tests {
         Page { title: "Cars".into(), rows, chosen: Some(chosen), kicker: Some("300 listings".into()), footer: Some("1 of 300".into()), tabs: (0..8).map(|i| format!("Businesses {i}")).collect(), tab: chosen % 8, notice: Some("Sold. ".repeat(60)), ..Page::default() }
     }
 
+    fn long_side(n: usize) -> Side {
+        Side {
+            key: 7,
+            kicker: "Cars".into(),
+            title: "A very long name of a thing ".repeat(4),
+            price: if n % 2 == 0 { "$1,234,567".into() } else { String::new() },
+            owned: (n % 3 == 0).then(|| "Yours x2".into()),
+            facts: (0..n % 9).map(|i| (format!("Fact {i}"), "V".repeat(40), (i % 2 == 0).then_some(3.0))).collect(),
+            text: "Words of the shop. ".repeat(n % 100),
+            picture: (n % 4 < 2).then(|| "x.png".into()),
+        }
+    }
+
     fn whole(l: &List) {
-        let [px, py, pw, ph] = PANEL;
         assert!((l.shapes as usize) < SHAPES && (l.texts as usize) < TEXTS, "{} shapes, {} texts", l.shapes, l.texts);
+        let within = |x: f32, y: f32, w: f32, h: f32| [PANEL, SIDE].iter().any(|[px, py, pw, ph]| x >= *px && y >= *py && x + w <= px + pw + 0.1 && y + h <= py + ph + 0.1);
+        for i in &l.icon[..l.icons as usize] {
+            assert!(within(i.x - i.size / 2.0, i.y - i.size / 2.0, i.size, i.size), "{i:?}");
+        }
         for s in &l.shape[..l.shapes as usize] {
-            assert!(s.w > 0.0 && s.h > 0.0 && s.x >= px && s.y >= py && s.x + s.w <= px + pw + 0.1 && s.y + s.h <= py + ph + 0.1, "{s:?}");
+            assert!(s.w > 0.0 && s.h > 0.0 && within(s.x, s.y, s.w, s.h), "{s:?}");
         }
         for t in &l.text[..l.texts as usize] {
             let text = std::str::from_utf8(&l.bytes[t.from as usize..(t.from + t.len) as usize]).unwrap();
-            assert!(t.x >= px && t.y >= py && t.x + t.w <= px + pw + 0.1 && t.y + t.h <= py + ph + 0.1, "{t:?} {text}");
+            assert!(within(t.x, t.y, t.w, t.h), "{t:?} {text}");
             assert!(width(text, t.size, t.bold != 0) <= t.w + 0.1, "{text}");
         }
     }
@@ -617,7 +777,7 @@ mod tests {
     #[test]
     fn every_place_in_a_long_list_fits_and_shows_the_chosen_row() {
         for chosen in (0..300).step_by(7).chain([298, 299]) {
-            let l = sheet(&long_page(chosen));
+            let l = sheet(&long_page(chosen), Some(&long_side(chosen)));
             whole(&l);
             let shown = written(&l);
             assert!(shown.contains(&format!("Item number {chosen} ")), "{chosen}:\n{shown}");
@@ -626,10 +786,10 @@ mod tests {
 
     #[test]
     fn an_empty_page_and_odd_rows_fit_too() {
-        whole(&sheet(&Page::default()));
+        whole(&sheet(&Page::default(), None));
         let rows = [RowKind::Note, RowKind::Header, RowKind::State, RowKind::Bar, RowKind::Button]
             .map(|k| Row { value: Some("V".repeat(90)), detail: Some("Hold Y at its door. ".repeat(20)), fill: 7.0, ..Row::of(k, None, "L".repeat(90)) });
-        let l = sheet(&Page { rows: rows.into(), title: "T".repeat(200), money: Some("$1,234,567".into()), ..Page::default() });
+        let l = sheet(&Page { rows: rows.into(), title: "T".repeat(200), money: Some("$1,234,567".into()), ..Page::default() }, None);
         whole(&l);
         assert!(written(&l).contains("Hold Triangle") && !written(&l).contains("Hold Y"));
     }
@@ -637,10 +797,21 @@ mod tests {
     #[test]
     fn the_button_is_drawn_not_written() {
         let r = Row { detail: Some("Press A to switch".into()), ..Row::of(RowKind::Item, None, "Price") };
-        let l = sheet(&Page { rows: vec![r], chosen: Some(0), ..Page::default() });
+        let l = sheet(&Page { rows: vec![r], chosen: Some(0), ..Page::default() }, None);
         whole(&l);
         let w = written(&l);
         assert!(w.contains(" Press\n") && w.contains(" to switch\n") && !w.contains(" X"), "{w}");
+        assert_eq!(l.icon[..l.icons as usize].iter().filter(|i| i.number == CROSS_BUTTON).count(), 2, "in the row and in the foot");
+    }
+
+    #[test]
+    fn beside_an_entrys_own_page_nothing_is_said_twice() {
+        let c = app::Chosen { key: 1, name: "Comet".into(), group: "Cars".into(), price: "$100".into(), owned: None, about: "A car.".into(), lines: vec!["Doors: 2.".into(), "It is fast.".into()], picture: None, page: false };
+        let v = crate::ps5::specs::Specs { class: Some("Sports car"), mph: Some(174), kg: Some(1700) };
+        let d = side(c.clone(), v);
+        assert_eq!((d.facts.len(), d.text.as_str(), d.price.as_str()), (4, "A car. It is fast.", "$100"));
+        let d = side(app::Chosen { page: true, ..c }, v);
+        assert_eq!((d.facts.len(), d.text.as_str(), d.price.as_str()), (3, "", ""));
     }
 
     #[test]

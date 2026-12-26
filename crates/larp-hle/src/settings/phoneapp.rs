@@ -71,6 +71,48 @@ pub fn on_a_group() -> bool {
     with(|a| a.level == Level::Home && a.home_at < on_tab(&groups, a.tab).len())
 }
 
+/// The entry under a list's cursor, or the one whose page is open: for a host with room beside the page (the PS5's
+/// menu on the television).
+#[derive(Clone, PartialEq, Debug)]
+pub struct Chosen {
+    pub key: u32,
+    pub name: String,
+    pub group: String,
+    pub price: String,
+    /// "Yours" or a count, when it is owned.
+    pub owned: Option<String>,
+    pub about: String,
+    /// What the shop knows of it now: sentences, and "Label: value." ones.
+    pub lines: Vec<String>,
+    pub picture: Option<std::path::PathBuf>,
+    /// Its own page is open, which says price and text already.
+    pub page: bool,
+}
+
+pub fn at_cursor() -> Option<Chosen> {
+    let groups = groups(with(|a| a.by_price));
+    let (key, page) = with(|a| match a.level {
+        Level::Home => None,
+        Level::List => groups.get(a.group)?.items.get(a.list_at.checked_sub(1)?).map(|i| (i.0, false)),
+        Level::Item => Some((a.item, true)),
+    })?;
+    let d = shop::details().into_iter().find(|d| d.key == key);
+    let live = shop::live(key);
+    let price = price_text(key);
+    let owned = live.tag.or_else(|| price.starts_with("Owned").then(|| price.clone())).map(|t| voice_word(&t));
+    Some(Chosen {
+        key,
+        name: tr(&groups.iter().flat_map(|g| &g.items).find(|i| i.0 == key).map_or_else(|| title_of(key), |i| i.1.clone())),
+        group: d.as_ref().map_or(String::new(), |d| d.group.clone()),
+        price: price_word(&price),
+        owned,
+        about: d.as_ref().map_or(String::new(), |d| tr(&d.about)),
+        lines: live.lines.iter().map(|l| tr(l)).collect(),
+        picture: d.and_then(|d| d.picture),
+        page,
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 enum Level {
     #[default]

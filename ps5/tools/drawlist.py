@@ -13,6 +13,14 @@ def font(bold, size, found={}):
         file = next((every[n] for n in names if n in every), None)
         found[bold, size] = ImageFont.truetype(str(file), size) if file else ImageFont.load_default(size)
     return found[bold, size]
+def button(d, cx, cy, size, number):  # a likeness only: the game draws its own picture there
+    r, light, dark = size * .47, (238, 240, 244, 255), (21, 23, 28, 255); pen = dict(fill=dark, width=round(size * .09)); k = r * .42
+    if number in (34, 35, 36, 37):
+        d.rounded_rectangle((cx - r, cy - r * .62, cx + r, cy + r * .62), r * .35, fill=light)
+        d.text((cx, cy), {34: "L1", 35: "L2", 36: "R1", 37: "R2"}[number], fill=dark, font=font(True, round(size * .42)), anchor="mm"); return
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=light)
+    if number == 30: d.line((cx - k, cy - k, cx + k, cy + k), **pen); d.line((cx + k, cy - k, cx - k, cy + k), **pen)
+    if number == 31: d.ellipse((cx - k, cy - k, cx + k, cy + k), outline=dark, width=pen["width"])
 def colour(argb): return (argb >> 16 & 255, argb >> 8 & 255, argb & 255, argb >> 24)
 def picture(lines, back):
     img = back.copy()
@@ -28,6 +36,11 @@ def picture(lines, back):
             elif rx * 2 >= w - 1 and ry * 2 >= h - 1: d.ellipse(box, **pen)
             else: d.rounded_rectangle(box, min(rx, w / 2, h / 2), **pen)
             img.alpha_composite(over)
+        elif kind == "I":
+            x, y, size, number = rest.split(); button(ImageDraw.Draw(img), float(x) * S, float(y) * S, float(size) * S, int(number))
+        elif kind == "P":
+            x, y, w, h, file = rest.split(" ", 4); x, y, w, h = (round(float(v) * S) for v in (x, y, w, h))
+            img.paste(Image.open(file).convert("RGB").resize((w, h), Image.LANCZOS), (x, y))
         else:
             x, y, w, h, size, rgb, align, bold, text = rest.split(" ", 8)
             x, y, w, h = (float(v) * S for v in (x, y, w, h)); f = font(bold == "1", int(size) * S)
