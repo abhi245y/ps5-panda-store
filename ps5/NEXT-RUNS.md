@@ -8,14 +8,14 @@ a picture, the saves compared again. Two crashes of the same kind end that path.
 | 1 | `LARP_PARTS=modsave,testmove,shophelp,tellmoney`, `LARP_TEST_MOVE=Peewees@15`, `PS5_SECONDS=60` | the test move; the text's shorter pause; the slowest part's name | the log says "there, at ..."; the player can walk after it; the text stays without a blink of a second; "slowest tick so far" names a part |
 | 2 | `LARP_PARTS=modsave,menu`, `LARP_TEST_KEYS=open@15\|close@20`, `PS5_SECONDS=32` | the second hook; the first drawing | one page is seen in a picture and gone after it; "drawn 1 times, failed at step 0"; "the screen's hook is out"; free memory before, at the drawing, and 10 s after it |
 | 3 | as 2, `LARP_TEST_KEYS=open@15\|down@27\|ok@30\|down@33\|back@36\|r1@39\|close@50`, `PS5_SECONDS=60` | six drawings (ten is the limit in this build) | each page in a picture; texts fit their places; what a drawing takes comes back, or the menu stays small until that is solved |
-| 4 | as 3 with `shopnames,shopphone`, every key 25 s later | the game's names and prices | real car names; $5,077 at the top |
+| 4 | as 3 with `shopnames,shopphone`, every key 25 s later | the game's names and prices | $5,077 at the top; the names were found (163 in the log) but not shown: they came only after all 722 rows, and the run ended before |
 
 **All four passed in the night of 2026-12-26** (run 1 with 16b7434, runs 2 to 4 with 7127da6): 1, 6 and 6 drawings, none refused, both hooks out, slowest
 ticks 7.6, 8.9 and 39.4 ms, map, weapon wheel and phone whole afterwards, $5,077 before and after, all nine save slots the same.
 
 | Next | phonemod.ini | What is new in it | Passed when |
 |---|---|---|---|
-| 5 | as 4, in a build after 7127da6 | the second window; the game's button pictures; the display's heap in the log | window and pictures are seen; the heap and the versions stop growing after a few drawings |
+| 5 | as 4, in a build with the early names; `LARP_TEST_KEYS=open@70\|down@80\|ok@90\|down@100\|down@110\|back@120\|r1@130\|close@150`, `PS5_SECONDS=165` | the second window; the game's button pictures; the game's names; the display's heap in the log | 7 drawings, none without a press; window, pictures and names ("Avarus", not "avarus") are seen; the heap and the versions stop growing after a few drawings |
 | 6 | as 5, without a limit of 10 | only if run 5 shows that old drawings come back | 30 pages, the same heap |
 | 7 | a hook on the pad that only counts | after the user has seen the menu | the three open questions in MENU.md, "The controller" |
 

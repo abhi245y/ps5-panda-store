@@ -141,6 +141,7 @@ pub fn rename(names: Vec<(u32, String)>) {
         }
     }
     super::menu::refresh();
+    super::phoneapp::refresh();
 }
 
 /// The name the menu shows for `e`.

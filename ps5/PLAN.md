@@ -227,6 +227,31 @@ The save part found 3 stacks, $6,531; the game's map screen shows $5,077 in the 
 - Proved in the game 2026-12-25 06:19 (part `tellmoney`, reads only): "1 of 3 cash stacks are the player's, $5,077 of $6,531; confirmed true;
   wallet none; accounts [33894998]", found by the bank figure. This is one save, with Lucia as the player and an empty wallet: Jason is not checked.
 
+## Private alpha: PROPOSED, WAITING FOR THE USER (2026-12-26)
+
+Photographs are nice, not required. Homes, businesses, staff and pets come after it.
+
+1. The new menu once on the PS5 (run 5), with proof that the game gets its memory back after each page; then without the limit of 10 drawings (run 6).
+2. The real controller. First a run in which the hook only counts, and the four open cases in MENU.md solved, each with a test. The user picks the button.
+3. A full copy of the nine save slots with checksums, checked for completeness, and written steps to put them back. Before any purchase.
+4. One vehicle bought with the game's money: price, money before and after in the log and on the screen, the vehicle there, all of it still right after save,
+   close and start. Then one that costs too much: refused, money unchanged. The user confirms the first purchase.
+5. Jason as well as Lucia, and one longer session without a crash.
+6. Simple install, a way to remove it, a save backup for others.
+7. The licence question settled before anyone gets a copy.
+
+**Does one cheap vehicle need ROOM_CHECK and UNLOCK_GATE? Read in the code only, nothing tried:** not if two things are true, and both can be asked before any
+money moves.
+- ROOM_CHECK only matters when both of the personal storage's vehicle slots are taken (`shop.rs`, `storage_slot`). With one free, our hook does nothing.
+- UNLOCK_GATE turns the game's "no" into a "yes" for a vehicle that is not unlocked (bit 8). For one the game has unlocked it changes nothing.
+  `UNLOCK_IS_UNLOCK_FLAG_SET` (0x6D56520) should answer that beforehand; that it asks the same as the gate is from the PC's notes, not proved here.
+- To build: a check before payment on the PS5 that refuses the purchase unless a slot is free and the vehicle is unlocked. It is not there now.
+- The price is taken first, and given back when the game refuses the vehicle (`give_back`). That path has never run on the PS5.
+
+**Does the payload refuse every game version but 01.002.001? Not proved.** It compares 42 bytes of code at three places around PLAYER_PED_ID and the first
+bytes of the menu's six functions (`loader/common.h`, `game_ready`; `payload/main.c`, `screen_known`). It never reads the version. An update that left those
+places alone would pass, while other addresses had moved. Before the alpha: compare the version itself, or a checksum over the game's code.
+
 ## Next visible step
 1. **Text at a business**: works in the game since 2026-12-25 (part `shophelp`, `apps/larp/src/shophelp.rs`). The game's own help box says
    "... is for sale for ..." within 5 m of a business, on foot; no button and no buying. See "The help box" below.
