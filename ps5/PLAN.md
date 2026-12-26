@@ -255,16 +255,20 @@ other sum with "this is another version of GTA VI", before it writes anything. J
 another sum. `tools/version_sum.py` checks the number against the copied program. Not yet proved: that the block is the same in every run of the game. It holds no
 address that looks like one of a run. The first start in the game shows it; if not, the start is refused and nothing is touched.
 
-### Must be solved before the first purchase (Codex and agy, 2026-12-26; buying stays locked until then)
+### Solved in the code before the first purchase (2026-12-26; buying stays locked until the user's yes)
 
-1. Another save loaded between payment and vehicle is not noticed on the PS5: `modsave` learns of loads from the PC's save reads, and it runs after the
-   purchase in a tick. The payment must hold the player and inventory it was made for, and both be compared before the vehicle is added.
-2. The same vehicle could be added twice: `buy_again` asks again when the first add ended but does not show within 3 s of being sent. A paid purchase
-   must ask once only: retry after a refusal at most, otherwise wait and say so.
-3. A retry does not ask for the free slot, the unlock and the save again.
-4. A vehicle that was added but not parked is refunded in full and stays.
+Codex and agy found four ways to lose money or get a vehicle twice. On the PS5 a paid vehicle now has rules of its own (`shop.rs`, `paid_next`, asked anew at
+each step; the test `a_paid_vehicle_is_asked_for_once_and_paid_for_once` has a line for each):
 
-These belong together: one small state of its own for a paid purchase on the PS5, with a test for each line, then both reviewers again.
+1. Another save loaded between payment and vehicle: payment and purchase keep the player's ped and inventory (`who`) and end without a word when either is
+   another one. That world has the money it was saved with. The PC's save reads, which tell `modsave` of loads there, are not known on the PS5.
+2. The vehicle is asked for once. No second add, whatever happens.
+3. So there is no retry that would have to ask for the free slot and the unlock again.
+4. Once the vehicle is in the inventory its price is not given back, also when parking failed: "is yours, but the game did not park it".
+
+Not seen 30 s after the add request ended: the price goes back. A vehicle that comes even later stays the player's.
+Left open: `give_back` tries once. If the game's money request cannot start at that moment, the price stays taken and only the log and the menu's line say so.
+Not proven in the game: that the ped is another one after every load. The PC's version relies on the same.
 
 ### The first purchase (after run 5, and only after the user's yes)
 
