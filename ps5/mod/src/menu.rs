@@ -424,7 +424,7 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
     let mut end = foot - 14.0;
     s.fill([x, foot - 8.0, w, 1.0], 0.0, HAIR);
     let mut at = x;
-    if page.chosen.and_then(|i| page.rows.get(i)).is_some_and(|r| !r.disabled) {
+    if page.chosen.and_then(|i| page.rows.get(i)).is_some_and(|r| !r.disabled && matches!(r.kind, RowKind::Item | RowKind::Button)) {
         at = s.hint(at, foot + 10.0, "X", "Select");
     }
     at = s.hint(at, foot + 10.0, "O", if page.title_mark { "Close" } else { "Back" });
@@ -580,8 +580,11 @@ fn allowed(act: u32, level: &str, group: bool) -> bool {
 
 /// The rows whose press [`allowed`] leaves out say so, and do not look as if they worked.
 fn locked(page: &mut Page, level: &str) {
+    // After the home page's groups come its settings: the first without an arrow, and all below it.
+    let mut settings = false;
     for r in &mut page.rows {
-        if r.kind == RowKind::Button && !allowed(key::CONFIRM, level, false) || level == "Home" && r.kind == RowKind::Item && !r.more {
+        settings |= level == "Home" && r.kind == RowKind::Item && !r.more;
+        if r.kind == RowKind::Button && !allowed(key::CONFIRM, level, false) || settings && r.kind == RowKind::Item {
             r.disabled = true;
             r.detail = Some("Not available yet".to_owned());
         }
@@ -858,6 +861,11 @@ mod tests {
         assert_eq!(all("Home", group), (false, false));
         assert_eq!(all("Home", Row::of(RowKind::Item, None, "Price")), (true, true));
         assert_eq!(all("List", Row::of(RowKind::Item, None, "Comet")), (false, false));
+        // "The full list" has an arrow like a group, but comes after the settings.
+        let arrow = |name| Row { more: true, ..Row::of(RowKind::Item, None, name) };
+        let mut p = page(vec![arrow("Cars"), Row::of(RowKind::Item, None, "Price"), arrow("The full list")]);
+        locked(&mut p, "Home");
+        assert_eq!(p.rows.iter().map(|r| r.disabled).collect::<Vec<_>>(), [false, true, true]);
     }
 
     #[test]
