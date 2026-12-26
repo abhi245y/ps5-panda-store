@@ -6,6 +6,8 @@ Without a name: the whole program into ps5/program/. --data NAME: only its writa
 the game's heaps (about 5.5 GB, the largest one last), into ps5/program/snap-NAME/, with maps.json.
 All of it is ignored by git: game code and data, never to be shared. --add puts the whole mapping
 around each address into a copy that exists, --aux the area of the script programs (3 GB).
+PS5_OTHER_VERSION=NAME copies the program of a version nobody has looked at yet, into ~/ps5-game-copies/NAME, with a pause
+after each piece, and refuses 01.002.001.
 Both only make sense in the same run of the game. Ctrl-C or SIGTERM stops between two reads."""
 import hashlib, json, signal, socket, struct, sys, time
 from pathlib import Path
@@ -17,6 +19,10 @@ if MODE: args.remove(MODE)
 WANTED = [int(a, 16) for a in args if a.startswith("0x")]; args = [a for a in args if not a.startswith("0x")]
 if LABEL is not None and not LABEL.replace("-", "").isalnum(): sys.exit("a name of letters, digits and -")
 OUT = Path(__file__).resolve().parent.parent / "program"
+OTHER = __import__("os").environ.get("PS5_OTHER_VERSION")
+if OTHER is not None:
+    if MODE or not OTHER.replace("-", "").isalnum(): sys.exit("another version: only the program, into a folder of letters, digits and -")
+    OUT = Path.home() / "ps5-game-copies" / OTHER
 if LABEL: OUT /= f"snap-{LABEL}"
 BASE, STEP = 0x400000, 1 << 20
 
@@ -68,7 +74,8 @@ if __name__ == "__main__":
     def read(a, n):
         return rx(n) if cmd(0xbdaa0002, struct.pack("<IQI", game[0], a, n)) else None
     head = read(BASE + 0x6c7c1d0, 16)
-    if head != bytes.fromhex("554889e5415741565348 83ec184c8b3d".replace(" ", "")): sys.exit("not GTA VI 01.002.001")
+    known = head == bytes.fromhex("554889e5415741565348 83ec184c8b3d".replace(" ", ""))
+    if known == (OTHER is not None): sys.exit("this is GTA VI 01.002.001" if known else "not GTA VI 01.002.001")
     if not cmd(0xbdaa0004, struct.pack("<I", game[0])): sys.exit("no memory map")
     maps = []
     for _ in range(struct.unpack("<I", rx(4))[0]):
@@ -85,7 +92,7 @@ if __name__ == "__main__":
     for sig in (signal.SIGINT, signal.SIGTERM): signal.signal(sig, lambda *_: stopped.append(1))
     for name, a, b, prot in parts: print(f"{a:#x}-{b:#x} {(b - a) >> 10:8} KB prot {prot:o} {name}")
     if "--list" in sys.argv: sys.exit()
-    OUT.mkdir(parents=True, exist_ok=not MODE or MORE)
+    OUT.mkdir(parents=True, exist_ok=(not MODE or MORE) and OTHER is None)
     if MODE and not MORE: (OUT / "maps.json").write_text(json.dumps([dict(zip(("name", "start", "end", "prot"), m)) for m in maps], indent=1))
     began, index = time.time(), json.loads((OUT / "index.json").read_text()) if MORE and (OUT / "index.json").exists() else []
     for name, a, b, prot in parts:
@@ -97,6 +104,7 @@ if __name__ == "__main__":
                 n = min(STEP, b - at); got = read(at, n)
                 if got is None: bad.append(hex(at)); got = bytes(n)
                 digest.update(got)
+                if OTHER: time.sleep(0.25)  # the game goes on in between
                 if got.count(0) == n: f.seek(n, 1)  # empty memory takes no room on the disk
                 else: f.write(got)
             f.truncate(b - a)
