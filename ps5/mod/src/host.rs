@@ -319,6 +319,13 @@ pub mod fakesplit;
 #[cfg(feature = "split")]
 static FOLDER_HERE: OnceLock<&'static str> = OnceLock::new();
 
+/// Whether a purchase was under way when the last tick ended, and whether a tick has begun with the shop closed and none
+/// under way: nothing can be charged after that. Both are said by the work thread itself, between two ticks.
+#[cfg(feature = "split")]
+static SELLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(feature = "split")]
+static SOLD_OUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// One tick on the payload's work thread; false when the mod is off.
 #[cfg(feature = "split")]
 fn outside_tick() -> bool {
@@ -328,7 +335,12 @@ fn outside_tick() -> bool {
         outside::LOCK_AT.store(title + 0x1050, Relaxed);
         outside::UNLOCK_AT.store(title + 0x1000, Relaxed);
     });
+    if crate::shopmoney::is_closed() && crate::shop::settled() {
+        crate::shopmoney::close(2);
+        SOLD_OUT.store(true, Release);
+    }
     enter(FOLDER_HERE.get().copied().unwrap_or("/nowhere"));
+    SELLING.store(!crate::shop::settled(), Release);
     CONTROL.state.load(Relaxed) <= RUNNING
 }
 
@@ -351,11 +363,33 @@ pub unsafe extern "C" fn panda_start(shared: *mut u8) -> bool {
     }
 }
 
-/// No tick begins any more; the one under way may still end. True once none is. Before that what the mod has set in
-/// the game goes back (unlock.rs), which takes a tick: asked for a hundred times, 2 s, in case the game's scripts sleep.
+#[cfg(feature = "split")]
+const SALES_WAIT: u32 = 4500;
+
+/// Whether the mod may end as far as purchases go, asked for the `asked`th time. `selling`: one was under way after the last
+/// tick, or a tick is under way now. Without a tick for 2 s the game's scripts sleep, and nothing has changed since.
+#[cfg(feature = "split")]
+fn sales_over(asked: u32, sold_out: bool, selling: bool, off: bool) -> bool {
+    sold_out || off || asked >= SALES_WAIT || asked >= 100 && !selling
+}
+
+/// The mod's end, asked for every 20 ms until true. First nothing new is charged, and what is paid for comes or its money
+/// goes back: 90 s at most (30 s each for the payment, the vehicle and the way back). Then what the mod has set in the game goes back (unlock.rs), which takes a tick: 2 s at most,
+/// in case the game's scripts sleep. Then no tick begins any more; the one under way may still end.
 #[cfg(feature = "split")]
 pub fn stop() -> bool {
     static ASKED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    static SALES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    crate::shopmoney::close(1);
+    let asked = SALES.load(Relaxed);
+    // `resting` first: what the last tick said is there once it has ended.
+    if !sales_over(asked, SOLD_OUT.load(Acquire), !outside::resting() || SELLING.load(Acquire), outside::figures()[3] != 0) {
+        SALES.store(asked + 1, Relaxed);
+        if asked + 1 == SALES_WAIT {
+            tracing::error!("shop pay: a purchase may still have been under way when the mod ended");
+        }
+        return false;
+    }
     if !unlock::end() {
         match ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
             0..100 => return false,
@@ -381,4 +415,14 @@ pub extern "C" fn panda_stop() -> bool {
 pub unsafe extern "C" fn panda_figures(out: *mut [u64; 4]) {
     // SAFETY: by contract.
     unsafe { out.write(outside::figures()) };
+}
+
+#[cfg(all(test, feature = "split"))]
+#[test]
+fn the_mod_ends_only_between_purchases() {
+    // Said by the work thread itself, or the mod is off: at once.
+    assert!(sales_over(0, true, false, false) && sales_over(0, false, true, true));
+    // Asleep: after 2 s, but not in the middle of a purchase; then after the whole time.
+    assert!(!sales_over(99, false, false, false) && sales_over(100, false, false, false));
+    assert!(!sales_over(SALES_WAIT - 1, false, true, false) && sales_over(SALES_WAIT, false, true, false));
 }

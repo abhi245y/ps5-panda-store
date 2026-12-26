@@ -411,7 +411,7 @@ fn the_mod_runs_beside_the_game() {
             // SAFETY: ours. The tick under way is still served, as by the hook in the game.
             let late = unsafe {
                 // The other side stops the mod, as the payload does.
-                for _ in 0..8000 {
+                for _ in 0..120_000 {
                     if (*c).turn.load(Acquire) == STOPPED && (*c).later.load(Acquire) == 0 || (*c).dead.load(Relaxed) != 0 {
                         break;
                     }
@@ -457,7 +457,7 @@ fn the_mod_runs_beside_the_game() {
     }
     std::thread::sleep(Duration::from_secs_f32(seconds));
     // As main.c's stop_mod.
-    assert!((0..250).any(|_| super::stop() || { std::thread::sleep(Duration::from_millis(20)); false }), "the mod did not stop");
+    assert!((0..4900).any(|_| super::stop() || { std::thread::sleep(Duration::from_millis(20)); false }), "the mod did not stop");
     let mut status = -1;
     // SAFETY: our child.
     assert_eq!(unsafe { waitpid(game, &mut status, 0) }, game);

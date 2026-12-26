@@ -45,3 +45,9 @@ What one drawing takes, on the copy of the game's memory (2026-12-26): 125 KB st
 - The code means "not unlocked": before an add the game asks its unlock list (0xDCECD00, mask 8) about the item, and currency_cash is in the list without that
   flag. On the PC the hook UNLOCK_GATE says yes for the shop. Found in the program and shown on the memory copy: 0, with the flag set 1, afterwards 0 again.
 - Proved in the game by this run: the lent price table, the added cost entries, sending a request, reading its end, a refusal without a loss.
+
+## Run 8, 2026-12-27 02:23, build f756334: payments work, first purchase not started
+- 7a: $100 out and $100 back, both accepted (state 5, code 0). Bank 5,077, 4,977 (twice), 5,077 (twice), the menu the same. Cash flags 0x96 before and, read again, after each.
+- 7b: BMX refused by our own check before any payment, "vehicle storage is full". Run ended there. All nine save slots same; SAVEDATAPlayer and sce_sdmemory
+  changed, as in runs 6 and 7 (run 6 asked for no money): probably the game's own writing, a guess.
+- Memory copy: personal storage holds carbonrs (slot 0) and drafter (slot 1), the player's own.

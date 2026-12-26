@@ -318,6 +318,13 @@ fn stopped(c: *mut Channel) -> bool {
     turn.compare_exchange(IDLE, STOPPED, AcqRel, Acquire).unwrap_or_else(|now| if now == STOPPED { IDLE } else { now }) == IDLE
 }
 
+/// Whether no tick is under way just now.
+pub fn resting() -> bool {
+    let c = CHANNEL.load(Acquire);
+    // SAFETY: an atomic in the mapped channel.
+    c.is_null() || matches!(unsafe { (*c).turn.load(Acquire) }, IDLE | STOPPED)
+}
+
 /// Ends the ticks, from any thread. True once the last one is over and the helper has done what was put off.
 pub fn stop() -> bool {
     let c = CHANNEL.load(Acquire);

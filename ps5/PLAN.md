@@ -234,8 +234,9 @@ photographs. The order is still buying first, with vehicles, because every other
 tried by itself in the game. What a part still lacks is in MISSING.md. Items the game has not unlocked (its own cash, some homes; no vehicle in the user's save): since
 2026-12-27 the item's own flag in the game's list is set for 3 s around each request of ours and then taken back (`ps5/mod/src/unlock.rs`), in place of the
 PC's hook UNLOCK_GATE.
-Still open there, before homes are sold: an item the game itself unlocks within those 3 s is locked again. Before the alpha: a purchase that is under way when the
-mod is stopped is not finished and its money not given back; stopping has to wait for it. Until then the mod is not stopped during a purchase.
+Still open there, before homes are sold: an item the game itself unlocks within those 3 s is locked again. A purchase under way when the
+mod is stopped: since 2026-12-27 stopping charges nothing new and waits up to 90 s until the item or the money is there (`stop` in `ps5/mod/src/host.rs`).
+Compiled and run without a purchase only; to be tried in the game with the stop file during a paid purchase, after run 7.
 
 1. The new menu once on the PS5: done, run 5 on 2026-12-26 (36e85e2). Then 30 pages, opened and closed several times, with photographs (run 6).
 2. The real controller. First a run in which the hook only counts, and the four open cases in MENU.md solved, each with a test. The user picks the button.
@@ -249,6 +250,8 @@ mod is stopped is not finished and its money not given back; stopping has to wai
 
 **Does one cheap vehicle need ROOM_CHECK and UNLOCK_GATE? Read in the code only, nothing tried:** not if two things are true, and both can be asked before any
 money moves.
+- Run 8 (2026-12-27) showed that both places are taken in the user's save (carbonrs and drafter, their own). Since then such a purchase is added straight
+  to the free garage spot it would be moved to anyway (`first_place` in `shop.rs`), with the title's own room check on: no hook. To be proved in the game.
 - ROOM_CHECK only matters when both of the personal storage's vehicle slots are taken (`shop.rs`, `storage_slot`). With one free, our hook does nothing.
 - UNLOCK_GATE turns the game's "no" into a "yes" for a vehicle that is not unlocked (bit 8). For one the game has unlocked it changes nothing.
   `UNLOCK_IS_UNLOCK_FLAG_SET` (0x6D56520) makes the same test on the same list as the add path (read in the program, see MISSING.md).
