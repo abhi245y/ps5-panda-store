@@ -232,6 +232,8 @@ The save part found 3 stacks, $6,531; the game's map screen shows $5,077 in the 
    "... is for sale for ..." within 5 m of a business, on foot; no button and no buying. See "The help box" below.
 2. **The shop page** (part `menu`): works in the game since 2026-12-26 05:30, with test keys. PandaMart's own pages, drawn as boxes and texts by the
    game's own on-screen display. How, sources, limits: MENU.md.
+   Photographs beside it: from the folder `plugins/catalog` of PandaMart's public v8 release, copied by the player, never in this repository; the release
+   names no licence for them (its NOTICE.txt is silent). Without the folder the window shows none. Not made yet: the texture behind them.
 
 ## Test moves
 Part `testmove` with `LARP_TEST_MOVE=<business or x,y,z[,heading]>@<seconds>|...` puts the player at a place, to save the walk in a test. Off by
