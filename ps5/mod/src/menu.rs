@@ -25,14 +25,14 @@ const INK: u32 = 0xff_ffff;
 const NAME: u32 = 0xd2_d6dc;
 const PITCH: u32 = 0xd7_dae0;
 const SOFT: u32 = 0xb9_bec8;
-const DIM: u32 = 0x8a_909a;
+const DIM: u32 = 0x9e_a4ae;
 const GREEN: u32 = 0x3f_ae6a;
 const ON_GREEN: u32 = 0x03_160a;
 const WARN: u32 = 0xd9_a441;
 /// On the light disc of a button.
 const ON_LIGHT: u32 = 0xff15_171c;
 const HAIR: u32 = 0x24ff_ffff;
-const CHOSEN: u32 = 0x1eff_ffff;
+const CHOSEN: u32 = 0x38ff_ffff;
 const SOLID: u32 = 0xff00_0000;
 
 /// How wide `text` is at `size`, a little more than it will be: the game's own font is not here
@@ -148,8 +148,8 @@ impl Sheet {
     /// A button of the controller with what it does, from `x` on; the place after it.
     fn hint(&mut self, x: f32, y: f32, button: &str, does: &str) -> f32 {
         self.button(x + 14.0, y + 14.0, 14.0, button);
-        let w = width(does, 20, false) + 8.0;
-        self.text([x + 38.0, y, w, 28.0], 20, SOFT, LEFT, false, does);
+        let w = width(does, 24, false) + 8.0;
+        self.text([x + 38.0, y - 2.0, w, 32.0], 24, SOFT, LEFT, false, does);
         x + 38.0 + w + 24.0
     }
 
@@ -226,7 +226,7 @@ fn row(s: &mut Sheet, row: &Row, chosen: bool, [x, y, w, h]: [f32; 4]) {
                 s.text([left, y + 4.0 + i as f32 * NOTE_LINE, room, NOTE_LINE], NOTE, PITCH, LEFT, false, line);
             }
         }
-        RowKind::Header => s.text([left, y, room, h], 21, GREEN, LEFT, true, &row.label.to_uppercase()),
+        RowKind::Header => s.text([left, y, room, h], 23, GREEN, LEFT, true, &row.label.to_uppercase()),
         RowKind::State | RowKind::Bar => {
             let line = if row.kind == RowKind::Bar { 40.0 } else { h };
             s.text([left, y, name_w, line], 24, SOFT, LEFT, false, &row.label);
@@ -248,7 +248,7 @@ fn row(s: &mut Sheet, row: &Row, chosen: bool, [x, y, w, h]: [f32; 4]) {
                 s.fill(area, 10.0, SOLID | GREEN);
             } else if chosen {
                 s.fill(area, 10.0, CHOSEN);
-                s.ring(area, 10.0, 0xb0ff_ffff, 2.0);
+                s.ring(area, 10.0, 0xf0ff_ffff, 3.0);
             } else if button {
                 s.ring(area, 10.0, 0x50ff_ffff, 1.5);
             }
@@ -256,7 +256,7 @@ fn row(s: &mut Sheet, row: &Row, chosen: bool, [x, y, w, h]: [f32; 4]) {
             let (top, tall) = if row.detail.is_some() { (y + 8.0, 38.0) } else { (y, h) };
             s.text([left, top, name_w, tall], 27, name, LEFT, false, &row.label);
             if let Some(d) = &row.detail {
-                s.line([left, y + 44.0, name_w, 28.0], 20, second, d);
+                s.line([left, y + 44.0, name_w, 30.0], 23, second, d);
             }
             match &value {
                 Some(v) => s.text([left + room - value_w, y, value_w, h], 25, right, RIGHT, false, v),
@@ -345,7 +345,7 @@ fn beside(s: &mut Sheet, d: &Side) {
         // Each photograph a dictionary of its own, by the entry's key, with one texture in it.
         s.0.picture = Picture { dictionary: d.key.into(), texture: 1, wide: 640, high: 360, x: photo[0], y: photo[1], w: photo[2], h: photo[3] };
     }
-    s.text([x, head, w, 30.0], 20, GREEN, LEFT, false, &d.kicker);
+    s.text([x, head, w, 30.0], 23, GREEN, LEFT, false, &d.kicker);
     s.text([x, head + 30.0, w, 52.0], 38, INK, LEFT, true, &d.title);
     let mut y = head + 94.0;
     if !d.price.is_empty() || d.owned.is_some() {
@@ -384,7 +384,7 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
         s.text([x + w - money_w, TOP, money_w, 34.0], 26, INK, RIGHT, false, m);
     }
     if let Some(k) = &page.kicker {
-        s.text([x, TOP, w - money_w - 20.0, 30.0], 20, GREEN, LEFT, false, k);
+        s.text([x, TOP, w - money_w - 20.0, 30.0], 23, GREEN, LEFT, false, k);
     }
     let mark = if page.title_mark { 62.0 } else { 0.0 };
     if page.title_mark {
@@ -394,7 +394,7 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
     let mut y = TOP + 100.0;
     if !page.tabs.is_empty() {
         let gap = 20.0;
-        let wide: Vec<f32> = page.tabs.iter().map(|t| width(t, 21, false)).collect();
+        let wide: Vec<f32> = page.tabs.iter().map(|t| width(t, 23, false)).collect();
         // L1 and R1 at the ends, the tabs between them; so many that the chosen one shows.
         let room = w - 2.0 * 58.0;
         let mut from = 0;
@@ -409,7 +409,7 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
             if at + wide[i] > x + 58.0 + room {
                 break;
             }
-            s.text([at, y, wide[i] + 6.0, 36.0], 21, if i == page.tab { INK } else { DIM }, LEFT, false, name);
+            s.text([at, y, wide[i] + 6.0, 36.0], 23, if i == page.tab { INK } else { DIM }, LEFT, false, name);
             if i == page.tab {
                 s.fill([at, y + 38.0, wide[i], 3.0], 0.0, SOLID | GREEN);
             }
@@ -426,7 +426,7 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
     let mut at = s.hint(x, foot + 10.0, "X", if page.chosen.is_some() { "Select" } else { "-" });
     at = s.hint(at, foot + 10.0, "O", if page.title_mark { "Close" } else { "Back" });
     if let Some(f) = page.footer.as_deref().filter(|_| at < x + w - 120.0) {
-        s.text([at, foot + 10.0, x + w - at, 28.0], 18, DIM, RIGHT, false, f);
+        s.text([at, foot + 8.0, x + w - at, 32.0], 22, DIM, RIGHT, false, f);
     }
     if let Some(n) = &page.notice {
         let lines = wrap(&words(n), 22, w - 48.0);
