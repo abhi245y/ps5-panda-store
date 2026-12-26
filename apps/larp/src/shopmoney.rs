@@ -223,6 +223,9 @@ pub(crate) unsafe fn lend_cash(all: &mut Vec<[u8; 0x28]>, car: [u8; 0x28]) {
                 return;
             }
             list.extend_from_slice(&own);
+        } else if n != 0 {
+            tracing::warn!("money: the game's own costs of currency_cash cannot be read: no payments");
+            return;
         }
     }
     let n = list.len() / 0x30 + 2;

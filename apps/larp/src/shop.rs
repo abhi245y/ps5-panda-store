@@ -4031,6 +4031,7 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
     unsafe {
         let base = crate::shop::look::<usize>(crate::modaddr::data(image + internal::ITEM_DB));
         if base == 0 {
+            DONE.store(false, Ordering::Relaxed);
             return false;
         }
         let Some((table, counts)) = cost_table(base) else {
@@ -4040,6 +4041,11 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
         };
         let count = usize::from(counts as u16);
         let old: Vec<[u8; 0x28]> = look_many(table, count);
+        if old.len() != count {
+            tracing::warn!("shop lend: the cost table cannot be read");
+            DONE.store(false, Ordering::Relaxed);
+            return false;
+        }
         let key_of = |e: &[u8; 0x28]| u32::from_le_bytes([e[0], e[1], e[2], e[3]]);
         let find = |k: u32| old.binary_search_by_key(&k, key_of).ok().map(|i| old[i]);
         let (Some(car), Some(house)) = (find(VEHICLE_DONOR), find(HOUSE_DONOR)) else {
