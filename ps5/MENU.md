@@ -106,7 +106,8 @@ only classes that were in use when the copy was made can be created there. So th
 
 Only written down. Before any of it runs on the PS5 the user has seen the menu.
 
-**Where.** The game reads each pad at 0x84123b0 through the import slot 0xa3ea780 (scePadRead; one other caller, 0x6f52802). Replacing that pointer is a
+**Where.** The game reads each pad at 0x84123b0 through the import slot 0xa3ea780 (one other caller, 0x6f52802). Its caller takes the answer 0
+as "well" and then looks at "connected" (+0x4c): the kind that gives the present state, not a count of readings, so the name noted earlier, scePadRead, was wrong. Replacing that pointer is a
 change of data, like the two hooks that are there. KEYS has the same place. The other way, the scripts' `DISABLE_CONTROL_ACTION`, is given up: the
 control's numbers are not known for the PS5, a late tick lets a press through, and in the pause page no script runs at all.
 
@@ -118,12 +119,13 @@ passes the pad on or gives a neutral one: no buttons, both sticks in the middle,
 | the payload's flag "menu has the pad" is set | the menu closes |
 | the payload's beat is younger than 500 ms | the payload hangs, is killed, or the game's scripts sleep (pause, loading) |
 | the menu really shows (`painted` is not 0) | nothing is on the screen, for whatever reason |
-| the pad is connected and the call went well | it is unplugged: passed on as it is |
+| the pad is connected and the call went well | it is unplugged: passed on as it is. One bad reading forgets nothing |
+| it is the pad last used | another one is never touched while the menu is open; if this one is gone, the next that is used takes its place |
 
 **Presses for the menu.** The hook adds newly pressed buttons to a word in the shared memory and never takes one out; the payload swaps it for 0 at its tick. So
 a short press between two ticks is not lost. Held directions repeat as on the PC (phoneapp.rs).
 
-**Giving back.** After the menu closes the buttons that are still down stay hidden until each was let go once, at the longest 2 s. Else the circle that closes
+**Giving back.** After the menu closes the buttons, sticks and triggers that are still in use stay hidden until each was let go once, at the longest 2 s. Else the circle that closes
 the menu would also act in the game.
 
 | Case | What happens |
@@ -131,7 +133,7 @@ the menu would also act in the game.
 | Death, arrest, a cutscene, a mission starts, getting into a car | the payload sees it at its next tick (on foot, alive and in control: the shop's own rule), closes the menu, gives back |
 | Phone call | the same, by the phone's state; if it is not seen, the player closes with circle and the phone still rings |
 | Pause menu | cannot open while the pad is taken. If the system opens it: no beat, given back after 500 ms, the menu hides |
-| PS button | the system takes that itself, the hook does not touch it |
+| PS button | the system takes that itself, the hook does not touch it. What is still down when its panel closes is no press for the menu |
 | Payload stopped in order | flag off, buttons let go or 2 s, pointer put back, only then the helper goes: the same order as the screen's hook |
 | Payload killed | the beat stops, given back after 500 ms; the hook stays and only passes on |
 

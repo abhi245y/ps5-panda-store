@@ -176,7 +176,7 @@ fn hangar_links_only_to_owned_aircraft_that_fit() {
 /// The class of a vehicle model (the catalogue's model names, vehicles.tsv).
 fn class_of(model: &str) -> usize {
     const BIKES: &[&str] = &[
-        "akane", "avarus", "blazer4", "bmx", "carbonrs", "cliffhanger", "cruiser", "double", "esskey", "fcr", "manchez", "sanchez",
+        "avarus", "blazer4", "bmx", "carbonrs", "cliffhanger", "cruiser", "double", "esskey", "fcr", "manchez", "sanchez",
         "scorcher", "tribike", "verus", "zombieb",
     ];
     const SERVICE: &[&str] = &[

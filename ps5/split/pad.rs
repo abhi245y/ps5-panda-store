@@ -19,94 +19,105 @@ pub struct Pad {
 
 /// The hook's own, for the one pad the player uses.
 pub struct Keep {
-    /// The first pad that answered, -1 for none.
+    /// The pad last used, -1 for none yet.
     handle: i32,
+    /// Its last reading failed or it is unplugged: another one may take its place.
+    gone: bool,
     down: u32,
     taken: bool,
     beat: u32,
     beat_at: u64,
-    /// Hidden from the game until let go once, or until `until`.
+    /// Hidden from the game until let go once, or until `until`: buttons, and of `away` the sticks and triggers.
     wait: u32,
-    wait_stick: bool,
+    wait_away: u8,
     until: u64,
 }
 impl Keep {
-    pub const NEW: Keep = Keep { handle: -1, down: 0, taken: false, beat: 0, beat_at: 0, wait: 0, wait_stick: false, until: 0 };
+    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, beat: 0, beat_at: 0, wait: 0, wait_away: 0, until: 0 };
 }
 
 /// "The system has taken the buttons": the game knows it and has its own way for it.
 const SYSTEM: u32 = 1 << 31;
-const L2: u32 = 1 << 8;
-const R2: u32 = 1 << 9;
 const SILENT_NS: u64 = 500_000_000;
 const DRAIN_NS: u64 = 2_000_000_000;
 
-fn off_middle(v: u8) -> bool {
-    v.abs_diff(128) > 24
+/// What is not at rest: 1 the left stick, 2 the right one, 4 and 8 the triggers.
+fn away(data: &[u8; 0x50]) -> u8 {
+    let stick = |at: usize| data[at].abs_diff(128) > 24 || data[at + 1].abs_diff(128) > 24;
+    u8::from(stick(4)) | u8::from(stick(6)) << 1 | u8::from(data[8] > 8) << 2 | u8::from(data[9] > 8) << 3
 }
 
-/// `result` is what the game's reading of `handle` answered, `data` what it wrote. `shows`: the menu is on the screen.
-/// `beat` goes up with every tick of the payload; `now` in ns.
+/// Puts what `which` names (as in `away`) to rest.
+fn rest(data: &mut [u8; 0x50], which: u8) {
+    for (bit, at, to) in [(1, 4..6, 128), (2, 6..8, 128), (4, 8..9, 0), (8, 9..10, 0)] {
+        if which & bit != 0 {
+            data[at].fill(to);
+        }
+    }
+}
+
+/// `result` is what the game's reading of `handle` answered (0: well), `data` what it wrote. `shows`: the menu is on the
+/// screen. `beat` goes up with every tick of the payload; `now` in ns.
 pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut [u8; 0x50], shows: bool, beat: u32, now: u64) {
     if beat != k.beat {
         (k.beat, k.beat_at) = (beat, now);
     }
+    let nothing_held = || {
+        p.held.store(0, Relaxed);
+        p.stick.store(0x8080, Relaxed);
+    };
     if result != 0 || data[0x4c] == 0 {
-        // Gone or unplugged: the game sees that as it is, and another one may be the player's from now on.
+        // The game sees that as it is. What was down or hidden is kept: it may be one bad reading.
         if k.handle == handle {
-            *k = Keep { beat: k.beat, beat_at: k.beat_at, ..Keep::NEW };
-            p.held.store(0, Relaxed);
-            p.stick.store(0x8080, Relaxed);
+            k.gone = true;
+            nothing_held();
         }
         return;
     }
-    if k.handle == -1 {
-        k.handle = handle;
-    }
+    let raw = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
+    let off = away(data);
+    let taken = p.want.load(Acquire) != 0 && shows && now.saturating_sub(k.beat_at) < SILENT_NS;
     if k.handle != handle {
+        // Whoever presses something is the player, but not in the middle of the menu or of giving back.
+        let free = k.gone || !k.taken && k.wait == 0 && k.wait_away == 0;
+        if !free || raw & !SYSTEM == 0 && off == 0 {
+            return;
+        }
+        (k.handle, k.down, k.wait, k.wait_away) = (handle, if taken { 0 } else { raw }, 0, 0);
+    }
+    k.gone = false;
+    if raw & SYSTEM != 0 {
+        // Its panel is open. Whatever is down afterwards was pressed for that, not for the menu.
+        k.down = u32::MAX;
+        nothing_held();
         return;
     }
-    let raw = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
-    let taken = p.want.load(Acquire) != 0 && shows && now.saturating_sub(k.beat_at) < SILENT_NS;
     if taken && !k.taken {
         p.pressed.store(0, Relaxed); // nothing from the last time
     }
     if !taken && k.taken {
         // What is down now was meant for the menu, also the press that closed it.
-        (k.wait, k.wait_stick, k.until) = (raw & !SYSTEM, off_middle(data[4]) || off_middle(data[5]), now + DRAIN_NS);
-        p.held.store(0, Relaxed);
-        p.stick.store(0x8080, Relaxed);
+        (k.wait, k.wait_away, k.until) = (raw, off, now + DRAIN_NS);
+        nothing_held();
     }
     k.taken = taken;
-    let new = raw & !k.down & !SYSTEM;
+    let new = raw & !k.down;
     k.down = raw;
-    if raw & SYSTEM != 0 {
-        return;
-    }
     if taken {
         p.pressed.fetch_or(new, Release);
         p.held.store(raw, Relaxed);
         p.stick.store(u32::from(data[4]) | u32::from(data[5]) << 8, Relaxed);
         data[..4].fill(0);
-        data[4..8].fill(128);
-        data[8..10].fill(0);
+        rest(data, 15);
         return;
     }
     if now >= k.until {
-        (k.wait, k.wait_stick) = (0, false);
+        (k.wait, k.wait_away) = (0, 0);
     }
     k.wait &= raw;
-    k.wait_stick &= off_middle(data[4]) || off_middle(data[5]);
+    k.wait_away &= off;
     data[..4].copy_from_slice(&(raw & !k.wait).to_le_bytes());
-    if k.wait & L2 != 0 {
-        data[8] = 0;
-    }
-    if k.wait & R2 != 0 {
-        data[9] = 0;
-    }
-    if k.wait_stick {
-        data[4..6].fill(128);
-    }
+    rest(data, k.wait_away);
 }
 
 #[cfg(test)]
@@ -114,6 +125,7 @@ mod tests {
     use super::*;
     const CIRCLE: u32 = 0x2000;
     const DOWN: u32 = 0x40;
+    const L2: u32 = 1 << 8;
     const MS: u64 = 1_000_000;
 
     struct Stand {
@@ -200,24 +212,79 @@ mod tests {
     }
 
     #[test]
-    fn unplugged_another_pad_and_the_system() {
+    fn unplugged_and_another_pad() {
         let mut s = Stand::new();
+        s.read(DOWN, 128);
         s.p.want.store(1, Relaxed);
         assert_eq!(s.read(DOWN, 128), (0, 128));
         // A second player's pad is not the menu's.
         let mut d = pad(DOWN, 9);
         after(&s.p, &mut s.k, 8, 0, &mut d, true, s.beat, s.now);
         assert_eq!(d, pad(DOWN, 9));
-        // The system's own sign goes through untouched.
-        assert_eq!(s.read(SYSTEM, 128), (SYSTEM, 128));
-        // Unplugged: as it is, and then the other one is the player's.
+        // Unplugged: as it is. Another one that lies there is not the player's, one that is used is.
         let mut d = pad(0, 128);
         d[0x4c] = 0;
         let same = d;
         after(&s.p, &mut s.k, 7, 0, &mut d, true, s.beat, s.now);
         assert_eq!((d, s.p.held.load(Relaxed)), (same, 0));
+        after(&s.p, &mut s.k, 9, 0, &mut pad(0, 128), true, s.beat, s.now);
         let mut d = pad(DOWN, 9);
         after(&s.p, &mut s.k, 8, 0, &mut d, true, s.beat, s.now);
-        assert_eq!((d[0], d[4]), (0, 128));
+        assert_eq!((d[0], d[4], s.p.pressed.load(Relaxed)), (0, 128, DOWN));
+    }
+
+    #[test]
+    fn a_bad_reading_forgets_nothing() {
+        let mut s = Stand::new();
+        s.p.want.store(1, Relaxed);
+        s.read(DOWN, 128);
+        s.read(CIRCLE, 128);
+        let bad = |s: &mut Stand| after(&s.p, &mut s.k, 7, -1, &mut [0; 0x50], true, s.beat, s.now);
+        bad(&mut s);
+        assert_eq!(s.read(CIRCLE, 128), (0, 128));
+        assert_eq!(s.p.pressed.load(Relaxed), DOWN | CIRCLE); // still there, and not twice
+        // Closed during a bad reading, and one more while giving back.
+        bad(&mut s);
+        s.p.want.store(0, Relaxed);
+        assert_eq!(s.read(CIRCLE, 128), (0, 128));
+        bad(&mut s);
+        assert_eq!(s.read(CIRCLE, 128), (0, 128));
+        s.read(0, 128);
+        assert_eq!(s.read(CIRCLE, 128), (CIRCLE, 128));
+    }
+
+    #[test]
+    fn what_was_pressed_for_the_systems_panel_is_not_the_menus() {
+        let mut s = Stand::new();
+        s.p.want.store(1, Relaxed);
+        s.read(DOWN, 0);
+        s.p.pressed.store(0, Relaxed);
+        assert_eq!(s.read(SYSTEM, 128), (SYSTEM, 128));
+        assert_eq!((s.p.held.load(Relaxed), s.p.stick.load(Relaxed)), (0, 0x8080));
+        s.read(CIRCLE, 128);
+        assert_eq!(s.p.pressed.load(Relaxed), 0);
+        // The menu goes while the panel is open.
+        s.p.want.store(0, Relaxed);
+        s.read(SYSTEM, 128);
+        assert_eq!(s.read(CIRCLE, 128), (0, 128));
+        s.read(0, 128);
+        assert_eq!(s.read(CIRCLE, 128), (CIRCLE, 128));
+    }
+
+    #[test]
+    fn right_stick_and_triggers_wait_too() {
+        let mut s = Stand::new();
+        let mut go = |want: u32, right: u8, l2: u8| {
+            s.p.want.store(want, Relaxed);
+            let mut d = pad(0, 128);
+            (d[6], d[8]) = (right, l2);
+            after(&s.p, &mut s.k, 7, 0, &mut d, true, s.beat, s.now);
+            (d[6], d[8])
+        };
+        assert_eq!(go(1, 250, 90), (128, 0));
+        assert_eq!(go(0, 250, 90), (128, 0));
+        assert_eq!(go(0, 130, 90), (130, 0));
+        assert_eq!(go(0, 250, 3), (250, 3));
+        assert_eq!(go(0, 250, 90), (250, 90));
     }
 }

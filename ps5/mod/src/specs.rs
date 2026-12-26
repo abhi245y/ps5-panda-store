@@ -22,16 +22,29 @@ pub struct Specs {
     pub kg: Option<u32>,
 }
 
+impl Specs {
+    /// Boats and aircraft have another sum for their speed in the game, not read yet.
+    fn drives(&self) -> bool {
+        !matches!(self.class, Some("Boat" | "Helicopter" | "Plane"))
+    }
+
+    fn whole(&self) -> bool {
+        self.class.is_some() && self.kg.is_some() && (self.mph.is_some() || !self.drives())
+    }
+}
+
 #[derive(Default)]
 struct State {
     entries: Vec<usize>,
     /// The model's joaat of each entry read so far.
     models: Vec<u32>,
-    /// The entry, what is known of it, how often it was asked for, and with how much of the table read.
-    known: Vec<(u32, Specs, u32, usize)>,
+    /// How often the next entry could not be read.
+    missed: u32,
+    /// The entry, what is known of it, how often it was asked for in vain.
+    known: Vec<(u32, Specs, u32)>,
     next: u64,
 }
-static STATE: Mutex<State> = Mutex::new(State { entries: Vec::new(), models: Vec::new(), known: Vec::new(), next: 0 });
+static STATE: Mutex<State> = Mutex::new(State { entries: Vec::new(), models: Vec::new(), missed: 0, known: Vec::new(), next: 0 });
 
 /// GET_VEHICLE_CLASS_FROM_NAME's answers, by what the 147 vehicles of the shop's list are. 0 is also its answer when it has none.
 fn class(n: u32) -> Option<&'static str> {
@@ -84,10 +97,10 @@ pub fn tick(image: usize, now: u64) {
     // SAFETY: `look` copies through the kernel and gives zeroes for what is not there. On the work thread within a tick.
     unsafe {
         if st.entries.is_empty() {
-            st.next = now + 1_000;
             let (at, n) = (look::<usize>(image + TABLE), look::<u16>(image + TABLE + 8) as usize);
-            let mut bytes = vec![0u8; 8 * n];
+            let mut bytes = vec![0u8; 8 * n.min(4096)];
             if !place(at) || !(1..=4096).contains(&n) || !super::outside::read(at, &mut bytes) {
+                st.next = now + 1_000;
                 return;
             }
             st.entries = bytes.chunks_exact(8).map(|b| usize::from_le_bytes(b.try_into().expect("eight"))).collect();
@@ -98,8 +111,11 @@ pub fn tick(image: usize, now: u64) {
                 return;
             };
             let mut model = [0u8; 4];
-            // Twice, then it is taken as not there.
-            let _ = place(e) && (super::outside::read(e + 8, &mut model) || super::outside::read(e + 8, &mut model));
+            if place(e) && !super::outside::read(e + 8, &mut model) && st.missed < TRIES {
+                st.missed += 1; // again in the next tick, then it is taken as not there
+                return;
+            }
+            st.missed = 0;
             st.models.push(u32::from_le_bytes(model));
         }
     }
@@ -142,33 +158,33 @@ fn find(groups: &[u8], hash: u32) -> Option<usize> {
 pub unsafe fn of(image: usize, key: u32) -> Specs {
     let Some(name) = crate::shopvalet::model_name(key) else { return Specs::default() };
     let Ok(mut st) = STATE.try_lock() else { return Specs::default() };
-    let read = st.models.len();
     let at = st.known.iter().position(|k| k.0 == key);
-    let (mut specs, tries) = at.map_or((Specs::default(), 0), |i| {
-        let k = st.known[i];
-        (k.1, if k.3 == read { k.2 } else { 0 })
-    });
-    if tries >= TRIES || specs.class.is_some() && specs.kg.is_some() {
+    let (mut specs, tries) = at.map_or((Specs::default(), 0), |i| (st.known[i].1, st.known[i].2));
+    if tries >= TRIES || specs.whole() {
         return specs;
     }
+    let hash = joaat(name.as_bytes());
+    let entry = st.models.iter().position(|&m| m == hash).map(|i| st.entries[i]);
     // SAFETY: as in `tick`; the native takes the model's key (shopbribes.rs calls it the same way).
     unsafe {
         if let Some(model) = crate::shopvalet::vehicle_model(key).filter(|_| specs.class.is_none()) {
             specs.class = class(crate::shop::call(image + crate::modaddr::vise::VEHICLE::GET_VEHICLE_CLASS_FROM_NAME, &[model])[0] as u32);
         }
-        let hash = joaat(name.as_bytes());
-        if let Some(i) = st.models.iter().position(|&m| m == hash) {
-            let [core, gears] = parts(st.entries[i], [CORE, GEARS]);
-            specs.kg = core.map(|p| look::<f32>(p + 8)).filter(|kg| (5.0..1e6).contains(kg)).map(|kg| kg.round() as u32);
-            // Boats and aircraft have another sum in the game, not read yet.
-            if !matches!(specs.class, Some("Boat" | "Helicopter" | "Plane")) {
-                specs.mph = gears.and_then(|p| mph(look::<f32>(p + 0x9c)));
+        if let Some(e) = entry {
+            let [core, gears] = parts(e, [CORE, GEARS]);
+            let kg = core.map(|p| look::<f32>(p + 8)).filter(|kg| (5.0..1e6).contains(kg)).map(|kg| kg.round() as u32);
+            specs.kg = specs.kg.or(kg);
+            if specs.drives() {
+                specs.mph = specs.mph.or_else(|| mph(look::<f32>(gears? + 0x9c)));
             }
         }
     }
+    // Before the table is read as far as this vehicle, asking again is no failure.
+    let counts = entry.is_some() || !st.entries.is_empty() && st.models.len() == st.entries.len();
+    let now = (key, specs, tries + u32::from(counts));
     match at {
-        Some(i) => st.known[i] = (key, specs, tries + 1, read),
-        None => st.known.push((key, specs, 1, read)),
+        Some(i) => st.known[i] = now,
+        None => st.known.push(now),
     }
     specs
 }
