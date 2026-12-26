@@ -639,7 +639,7 @@ pub(crate) fn tick(image: usize, handler: usize) {
     NEXT_MS.store(now + 3000, Ordering::Relaxed);
     let Some(base) = read(image + internal::ITEM_DB, 8).map(|b| u64_at(&b, 0) as usize).filter(|&b| b != 0) else { return };
     // SAFETY: the item database, on a script thread.
-    let (table, counts) = unsafe { crate::shop::cost_table(base) };
+    let Some((table, counts)) = (unsafe { crate::shop::cost_table(base) }) else { return };
     let count = (counts & 0xffff) as usize;
     let Some(rows) = read(table, count * 0x28) else { return };
     // A row the title does not sell is lent the Sultan's or the donor

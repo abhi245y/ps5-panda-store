@@ -370,7 +370,8 @@ fn what_was_put_off_is_done_without_the_payload() {
 }
 
 /// The mod is loaded again into the same running game, twice after it ended without putting anything back: the
-/// game never finds the price of an earlier run, and gets its own table back.
+/// game never finds the price of an earlier run, and gets its own table back. Where the earlier table cannot be told
+/// from the game's (its mark is gone), nothing is paid.
 fn prices_never_come_from_an_earlier_run() {
     use crate::shop::{COST_KEY, FREE_KEY, HOUSE_DONOR, VEHICLE_DONOR};
     const CASH: u32 = 0x7c40_7083;
@@ -389,13 +390,22 @@ fn prices_never_come_from_an_earlier_run() {
     let own: &[[u8; 0x28]; 2] = Box::leak(Box::new([HOUSE_DONOR, VEHICLE_DONOR].map(|k| row(k, 0x18, records.as_ptr() as u64, 0x2_0002))));
     let mut database = [0u64; 8];
     (database[6], database[7]) = (own.as_ptr() as u64, 0x2_0002);
-    let database: &'static [u64; 8] = Box::leak(Box::new(database));
-    let global: &'static usize = Box::leak(Box::new(database.as_ptr() as usize));
+    let database: *mut u64 = Box::leak(Box::new(database)).as_mut_ptr();
+    let global: &'static usize = Box::leak(Box::new(database as usize));
     // SAFETY: the helper writes there while this process waits.
-    let now = || unsafe { [database.as_ptr().add(6).read_volatile(), database.as_ptr().add(7).read_volatile()] };
+    let pair = |i: usize| unsafe { [database.add(i).read_volatile(), database.add(i + 1).read_volatile()] };
+    let now = || pair(6);
     let was = now();
-    let mut first = None;
-    for (n, ends_well) in [(9, false), (10, false), (11, true)] {
+    let (mut first, mut last) = (None, was);
+    for (n, ends_well) in [(9, false), (10, false), (11, true), (12, false)] {
+        if n == 12 {
+            // SAFETY: run 11's table and its mark lie in shared memory of this process; the database as above.
+            unsafe {
+                ((last[0] - 0x20) as *mut u64).write_volatile(0);
+                database.add(6).write_volatile(last[0]);
+                database.add(7).write_volatile(last[1]);
+            }
+        }
         let at = shared(n);
         static BACK: AtomicU32 = AtomicU32::new(0);
         BACK.store(u32::from(ends_well), Relaxed);
@@ -426,6 +436,7 @@ fn prices_never_come_from_an_earlier_run() {
                         // What the game has in use, noted in its own memory: before it goes back.
                         let base = crate::shop::look::<usize>(GLOBAL.load(Relaxed));
                         assert!(crate::shop::put(base, crate::shop::look::<[u64; 2]>(base + 0x30)));
+                        assert!(crate::shop::put(base + 16, 1 + u64::from(crate::shopmoney::raw_ready(image))));
                         if BACK.load(Relaxed) == 1 {
                             crate::shop::costs_back(image);
                             assert!(crate::shop::costs_are_back());
@@ -436,11 +447,17 @@ fn prices_never_come_from_an_earlier_run() {
             });
             std::thread::sleep(Duration::from_millis(1200));
         });
-        // SAFETY: as in `now`.
-        let seen = unsafe { [database.as_ptr().read_volatile(), database.as_ptr().add(1).read_volatile()] };
+        let seen = pair(0);
+        // 1: no payments, 2: payments are ready.
+        assert_eq!(pair(2)[0], if n == 12 { 1 } else { 2 }, "run {n}: payments");
+        if n == 12 {
+            assert_ne!(seen, last, "run {n} did nothing");
+            break;
+        }
         let rows = look(seen);
         assert!(rows > own.len() && *first.get_or_insert(rows) == rows, "run {n}: {rows} rows, {first:?} in the first");
         assert_eq!(now(), if ends_well { was } else { seen }, "run {n}: the table in use at the end");
+        last = seen;
     }
     println!("prices never come from an earlier run: ok");
 }

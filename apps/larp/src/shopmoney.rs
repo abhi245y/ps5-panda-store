@@ -217,6 +217,11 @@ pub(crate) unsafe fn lend_cash(all: &mut Vec<[u8; 0x28]>, car: [u8; 0x28]) {
         let at = u64_at(&all[i], 0x18) as usize;
         let n = usize::from(u16_at(&all[i], 0x20));
         if let Some(own) = read(at, n * 0x30) {
+            // The title takes the first it finds, so an old price: no payments rather than that.
+            if own.chunks_exact(0x30).any(|r| [INCOME_KEY, CHARGE_KEY].contains(&u32_at(r, 0))) {
+                tracing::error!("money: costs of an earlier run of the mod are still in the game: no payments until the game is started again");
+                return;
+            }
             list.extend_from_slice(&own);
         }
     }
@@ -1711,7 +1716,6 @@ pub(crate) fn close(level: u8) {
     CLOSING.fetch_max(level, Ordering::AcqRel);
 }
 
-#[cfg(feature = "split")]
 pub(crate) fn is_closed() -> bool {
     CLOSING.load(Ordering::Acquire) != 0
 }
