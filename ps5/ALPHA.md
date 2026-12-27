@@ -13,7 +13,7 @@ Written 2026-12-28, 02:30. Measured against SOUL.md. "Proven" means seen on the 
 | Persistence | Cars and garage (they are in the game's save); the mod's own journal was written and read back once | The journal with a business or a home in it; loading an older save | (Solved 2026-12-28: a garage's row read differently after a load because of five bits this version does not know; same packs. One journal for each profile now) |
 | The app | The mod's own menu with prices, details and photographs, by a virtual controller | The same by a real controller (the user, run 12c) | The app on the game's own phone (7 places not found); it is a menu of our own, opened with R3 and the down button |
 
-Also: a run ends after 10 minutes at most, a limit from the tests. An alpha needs hours. No long session has been tried.
+Also: until 24dd4b7 a run ended after 10 minutes at most, a limit from the tests. It now runs until the game is closed (PS5_SECONDS=0). No long session has been tried.
 
 ## The smallest alpha that has the soul
 

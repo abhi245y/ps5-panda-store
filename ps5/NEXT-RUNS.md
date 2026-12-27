@@ -245,6 +245,7 @@ The PS5 build with the journal is a new one: not to be mixed with cc9c31e, the b
 - Saved by hand into empty slot 10; slots 1-9 byte for byte the same. Game restarted, slot 10 loaded by hand.
 - 13e look: $78,337, McClane "Yours", 1 vehicle parked, the game's list has 54b80379 and 318d0040.
 - Open: the car seen in the garage and driven. The journal row of the garage went from mask 401 to f8000401 right after the load ("NOT the same as the lines taken"): find out why before homes are sold.
+  Found 2026-12-28: this version knows 27 of the 32 bits; a load fills the other five from the home's own default. The packs are the same. Now written without those bits.
 - For the driver of the menu: the sort order and the tab stay as left; from a list one Circle leads home, a second closes the menu and the presses then reach the game. Look before each Cross.
 - The USB3 capture card is black in short openings: one reader stays open for the whole run (tools/s.sh takes its newest frame, which can lag one press).
 
@@ -293,7 +294,7 @@ of the profile's `savedata.db` (or put the copy from step 1 back, if the list wa
 - Next (run 18, looking only): slot 11 with the audit, and the records of these cars beside those of slot 10. Then 14f is needed only if they show no difference.
 
 ## Run 18, next: the game's parked cars beside ours, value by value (looking only, needs GRANTED, about 10 minutes)
-Build a3c5c5f, settings `runs/18a.ini`: only modsave and shopprobe; no menu, no purchase, no payment, no controller hook. Nothing is saved by hand.
+Build 35d0f55 (sha256 2227cfbe505b22c7…), settings `runs/18a.ini`: only modsave and shopprobe; no menu, no purchase, no payment, no controller hook. Nothing is saved by hand.
 Seen offline: in the memory copy the Vigero that is parked has 0 in word 10 of its item row (SunshineGarage: 1 = outside the garage) and 0 in the yes/no value of its record;
 the two vehicles that were out in the world have 1 in both. Ours were written with 1 in the record. Guess to be tested: 1 = out in the world, so the game does not put ours into the room.
 1. Start the game; it loads the finished save by itself (100% in the Load list, else stop). Mod for 60 s; log to the laptop.
