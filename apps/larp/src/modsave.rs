@@ -73,6 +73,7 @@ static WORLDS: AtomicU64 = AtomicU64::new(0);
 unsafe fn worlds(image: usize, inventory: u32, me: [u64; 2]) -> u64 {
     // SAFETY: by contract.
     let clock = unsafe { crate::shopclock::epoch(image) };
+    let looked = Instant::now();
     // SAFETY: by contract.
     let minute = unsafe { crate::shopclock::ms_per_minute(image) };
     let mut last = LOOKED.lock().unwrap_or_else(|e| e.into_inner());
@@ -82,12 +83,12 @@ unsafe fn worlds(image: usize, inventory: u32, me: [u64; 2]) -> u64 {
         let seen = crate::shop::in_one_go(|| unsafe { (crate::shopclock::epoch(image), crate::shopmoney::total(&crate::shopmoney::stacks(image, inventory))) });
         *FIRST.lock().unwrap_or_else(|e| e.into_inner()) = Some(seen);
     };
-    let Some((was, at, them)) = last.replace((clock, Instant::now(), me)) else {
+    let Some((was, at, them)) = last.replace((clock, looked, me)) else {
         tracing::info!("mod state: a minute of the game takes {minute} ms");
         first();
         return WORLDS.load(Ordering::Acquire);
     };
-    let gone = at.elapsed().as_millis() as u64;
+    let gone = looked.duration_since(at).as_millis() as u64;
     let other = journal::another_world(was, clock, gone, minute, them == me);
     if other || journal::another_world(was, clock, gone, minute, false) {
         tracing::info!("mod state: the clock went from {was} to {clock} in {gone} ms, the player {}: {}", if them == me { "the same" } else { "another" }, if other { "another world" } else { "the same world" });

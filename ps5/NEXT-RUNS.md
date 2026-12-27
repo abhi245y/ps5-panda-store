@@ -187,3 +187,17 @@ What the menu does when something comes between, played on the laptop with the m
 in a car, dead, arrested, in a cutscene or while the player is switched it closes within 0.2 s, what is held then stays hidden from the game until it is let go,
 the next press is the game's, and it does not open before that is over. While the game runs no script the pad is the game's after 0.5 s, and the menu goes on
 afterwards. While the PS5's own panel is open nothing counts; a Cross held at its end is no press.
+## Run 15: does the journal know the save again? (looking only, needs GRANTED, after 13 and 14)
+
+The mod's own homes and businesses hang on it (`modjournal.rs`, PLAN.md point 4). Passed on the memory copy; nothing is bought here.
+Settings `runs/15.ini`: LARP_PARTS=modsave. The file is `/data/pandamart/journal.txt`, new and ours.
+
+| Step | What is done | What must be seen |
+|---|---|---|
+| 15a | Load the save, load the mod, stand still a minute, let it end, close without saving | "a minute of the game takes 5000 ms"; the world's clock and cash; the file holds `L` and `S` rows |
+| 15b | Start again, load the same save, load the mod | nearly the same clock as in 15a, the same cash, its lines from the journal, not "NOT SURE" unless the mod came later than 15a's last row |
+| 15c | With the mod running, load the same save once more from the game's own list | "the clock went from ... another world" once, then the same lines |
+| 15d | Switch to the other of the two players and back, with the mod running | "the same world" or nothing; never "another world" |
+
+Stop: a world taken for another in 15d, or none seen in 15c. Then no home or business of the mod's own is sold until it is understood.
+The PS5 build with the journal is a new one: not to be mixed with cc9c31e, the build of run 13.
