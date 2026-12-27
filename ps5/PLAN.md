@@ -392,3 +392,16 @@ the code. So the copy of that day has no code, and no address can be found in it
 
 Order: copy the new version's program, `tools/find_version.py`, the rest by hand, both reviews, self-test on 14.42, a look-only run, then a purchase.
 Until all of that has passed on 14.42, no text says that 01.003.001 is supported.
+
+## Goal of the first test version (the user, 2026-12-27, evening)
+
+Buying that lasts: a vehicle bought in the menu is the player's own, stands in a garage, and can be used after the game was closed and started again; the same for
+homes, by whatever way works. With the mod running is fine. In this order:
+
+1. **Vehicles.** The purchase puts the vehicle among the player's own, by the game's own request, with no detour over a stolen car. Proven: one car, $1,650, still
+   listed after closing the game (runs 10 and 11). Not seen yet: the car standing in the garage, driving it, My Vehicles' Request.
+2. **Garages.** 17 are items of the game itself, kept in its save. Built, run 13. Without a second garage no second car.
+3. **Homes that are items of the game** (`HOUSES`): kept in its save; the door is the mod's, so the mod must run to go in. Doors: branch port/homes.
+4. **Homes of `DEED_KEYS` and businesses**: kept in the mod's own file, chosen by the save that is loaded (modsave.rs). How the PS5 game tells of a save or a load
+   is not known yet: until it is, these are not sold.
+Furniture, staff, pets, services after that.
