@@ -60,12 +60,10 @@ pub struct Keep {
     shown_at: u64,
     beat: u32,
     beat_at: u64,
-    /// The number of the last reading looked at.
-    turn: u32,
     hide: [Hide; 4],
 }
 impl Keep {
-    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, shown: 0, shown_at: 0, beat: 0, beat_at: 0, turn: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4] };
+    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, shown: 0, shown_at: 0, beat: 0, beat_at: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4] };
 }
 
 /// "The system has taken the buttons": the game knows it and has its own way for it.
@@ -200,17 +198,21 @@ struct Own(UnsafeCell<Keep>);
 unsafe impl Sync for Own {}
 static OWN: Own = Own(UnsafeCell::new(Keep::NEW));
 static BUSY: AtomicBool = AtomicBool::new(false);
-static TURNS: AtomicU32 = AtomicU32::new(0);
-/// A number for a reading, taken before it is made: the game reads from many threads (run 12a), 30 times a second.
-pub fn turn() -> u32 {
-    TURNS.fetch_add(1, AcqRel).wrapping_add(1)
+static TURNS: [AtomicU32; 8] = [const { AtomicU32::new(0) }; 8];
+/// How many readings of this pad (or one that shares its place) have begun.
+fn turns(handle: i32) -> &'static AtomicU32 {
+    &TURNS[handle as usize % TURNS.len()]
+}
+/// To be called before a reading is made: the game reads from many threads (run 12a), 30 times a second.
+pub fn turn(handle: i32) -> u32 {
+    turns(handle).fetch_add(1, SeqCst).wrapping_add(1)
 }
 /// Until then something is kept from the game: for a reading that finds the hook at work.
 static GUARD: AtomicU64 = AtomicU64::new(0);
 
 /// What the hook does with a reading. `look` gives `shown`, `beat` and `now` as in `after`; `thread`: a number for the thread
-/// it is on; `turn`: from [`turn`]. One that comes after a later one was looked at says nothing about now: a button that seems up
-/// in it would count a second time when it is seen down again.
+/// it is on; `turn`: from [`turn`]. Only a reading after which no other one of that pad has begun is looked at: so all that are,
+/// were made one after the other. In a wrong order a button held down could seem up for a moment and count twice.
 pub fn reading(p: &Pad, turn: u32, handle: i32, result: i32, data: &mut Data, look: impl Fn() -> (u32, u32, u64), thread: u64) {
     p.reads.fetch_add(1, Relaxed);
     p.handles.fetch_or(1 << handle.clamp(0, 31), Relaxed);
@@ -219,8 +221,7 @@ pub fn reading(p: &Pad, turn: u32, handle: i32, result: i32, data: &mut Data, lo
     }
     // Another thread is at it: a few hundred steps, no more.
     let ours = (0..2000).any(|_| !BUSY.swap(true, Acquire) || { core::hint::spin_loop(); false });
-    // SAFETY: only with BUSY ours.
-    let late = ours && turn.wrapping_sub(unsafe { (*OWN.0.get()).turn }) as i32 <= 0;
+    let late = ours && turns(handle).load(SeqCst) != turn;
     if late {
         BUSY.store(false, Release);
     }
@@ -236,10 +237,10 @@ pub fn reading(p: &Pad, turn: u32, handle: i32, result: i32, data: &mut Data, lo
     }
     // SAFETY: BUSY is ours.
     let k = unsafe { &mut *OWN.0.get() };
-    k.turn = turn;
     let (shown, beat, now) = look(); // not before it is our turn: never older than what the last one saw
     after(p, k, handle, result, data, shown, beat, now);
-    let hidden = k.hide.iter().filter(|h| h.buttons != 0 || h.away != 0).map(|h| h.until).max().unwrap_or(0);
+    // Also when all was let go: a late reading may still hold the press that closed the menu.
+    let hidden = k.hide.iter().map(|h| h.until).max().unwrap_or(0);
     GUARD.store(if k.taken { hidden.max(now + SILENT_NS) } else { hidden }, Release);
     BUSY.store(false, Release);
 }
@@ -462,14 +463,14 @@ mod tests {
         let p = Pad::default();
         p.want.store(1, Relaxed);
         let passed = AtomicU32::new(0);
-        reading(&p, turn(), 7, 0, &mut pad(0, 128), || (2, 1, 1_000 * MS), 1); // the menu is open before anybody presses
+        reading(&p, turn(7), 7, 0, &mut pad(0, 128), || (2, 1, 1_000 * MS), 1); // the menu is open before anybody presses
         std::thread::scope(|t| {
             for thread in 1..=4u64 {
                 let (p, passed) = (&p, &passed);
                 t.spawn(move || {
                     for i in 0..20_000u64 {
                         let mut d = pad(DOWN, 128);
-                        reading(p, turn(), 7, 0, &mut d, || (2, 1 + i as u32, 1_000 * MS), thread);
+                        reading(p, turn(7), 7, 0, &mut d, || (2, 1 + i as u32, 1_000 * MS), thread);
                         passed.fetch_add(u32::from(d[0] != 0), Relaxed);
                     }
                 });
@@ -477,16 +478,22 @@ mod tests {
         });
         assert_eq!((passed.load(Relaxed), p.reads.load(Relaxed)), (0, 80_001));
         assert!(p.others.load(Relaxed) > 0 && p.handles.load(Relaxed) == 1 << 7);
-        // One made before the button went down comes in after it: no second press. (Here, as the hook's own state is for all tests.)
+        // Two that overlap: whichever comes in first, and whatever each saw, the held button counts once. (Here, as the hook's
+        // own state is for all tests.)
         let now = 1_000 * MS;
         let go = |turn, buttons| {
             let mut d = pad(buttons, 128);
             reading(&p, turn, 7, 0, &mut d, || (2, 30_000, now), 1);
             (d[0] != 0 || d[1] != 0, p.pressed.swap(0, Relaxed) & CROSS)
         };
-        go(turn(), 0);
-        let (early, later) = (turn(), turn());
-        assert_eq!([go(later, CROSS), go(early, 0), go(turn(), CROSS)], [(false, CROSS), (false, 0), (false, 0)]);
+        for (first, second, early_first) in [(CROSS, 0, true), (CROSS, 0, false), (0, CROSS, true), (0, CROSS, false), (CROSS, CROSS, true)] {
+            go(turn(7), 0);
+            let (early, later) = (turn(7), turn(7));
+            let two = if early_first { [go(early, first), go(later, second)] } else { [go(later, second), go(early, first)] };
+            let all = [two[0], two[1], go(turn(7), CROSS), go(turn(7), CROSS)];
+            assert!(all.iter().all(|a| !a.0), "the game got it");
+            assert_eq!(all.iter().filter(|a| a.1 != 0).count(), 1, "{first:#x} {second:#x} {early_first}");
+        }
     }
 
     #[test]

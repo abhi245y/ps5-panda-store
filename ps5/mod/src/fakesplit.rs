@@ -491,7 +491,7 @@ impl FakePad {
                 (shown, (*s).beat.load(Acquire), helper::now())
             })
         };
-        super::pad::reading(p, super::pad::turn(), 1, 0, &mut d, look, 1);
+        super::pad::reading(p, super::pad::turn(1), 1, 0, &mut d, look, 1);
         let game = u32::from_le_bytes([d[0], d[1], d[2], d[3]]);
         if (raw, game) != self.got {
             self.got = (raw, game);
