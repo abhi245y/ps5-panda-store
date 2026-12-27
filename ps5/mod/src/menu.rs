@@ -652,12 +652,10 @@ struct State {
     next_look: u64,
     /// Since when the helper has not drawn the newest list, although the menu is open.
     behind: Option<u64>,
-    /// The list last seen drawn (its `seq`), and since when.
-    shown: (u32, u64),
     /// When something to buy was last asked for.
     asked: u64,
 }
-static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, next_free: 0, next_side: 0, side: None, last: None, drawn: None, told: (0, 0), hands: Hands::NEW, next_look: 0, behind: None, shown: (0, 0), asked: 0 });
+static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, next_free: 0, next_side: 0, side: None, last: None, drawn: None, told: (0, 0), hands: Hands::NEW, next_look: 0, behind: None, asked: 0 });
 /// How many lists were given to the helper.
 pub static LISTS: AtomicU64 = AtomicU64::new(0);
 
@@ -722,15 +720,11 @@ fn by_hand(image: usize, st: &mut State, p: &super::pad::Pad, now: u64) {
         return;
     }
     st.behind = None;
-    if st.shown.0 != seq {
-        st.shown = (seq, now);
-    }
     let mut pressed = p.pressed.swap(0, AcqRel);
     let held = p.held.load(Acquire); // after `pressed`: what went down is in it
     app::freshen(); // a new price, before anybody says yes to the old one
-    // Also the page may have come between the press and this tick. Nobody reads one within 100 ms: such a Cross was for the
-    // one before too.
-    let seen = p.cross.load(Relaxed) == seq && now >= st.shown.1 + 100 && pages::number() == st.number;
+    // Also the page may have come between the press and this tick, or just before the press (pad.rs, `cross`).
+    let seen = p.cross.load(Relaxed) == seq && pages::number() == st.number;
     if pressed & hands::CROSS != 0 && (!seen || left_out(st, key::CONFIRM, now)) {
         pressed &= !hands::CROSS;
         st.hands.forget(hands::CROSS);
@@ -757,6 +751,9 @@ pub(crate) fn tick(image: usize) {
             // No press from this save for the next one.
             app::close();
             publish(None);
+            if let Ok(mut st) = STATE.try_lock() {
+                st.last = None;
+            }
         }
         return;
     }

@@ -59,6 +59,7 @@ impl Hands {
 
     fn came_together(&mut self, held: u32, all: u32) -> bool {
         if held & UNKNOWN != 0 {
+            self.were = true; // they must be seen let go first: what is down after the system's panel was meant for that
             return false;
         }
         let are = held & all == all;
