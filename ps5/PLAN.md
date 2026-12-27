@@ -405,11 +405,12 @@ homes, by whatever way works. With the mod running is fine. In this order:
 4. **Homes of `DEED_KEYS` and businesses**: kept in the mod's own file, chosen by the save that is loaded (modsave.rs). How the PS5 game tells of a save or a load
    is not known yet: until it is, these are not sold.
 
-**Point 4, the way chosen to try (not built):** the PC mod is told by the game's save calls which save is written or read. On the PS5 the autosave goes into the
+**Point 4, built 2026-12-27 (`apps/larp/src/modjournal.rs`), passed on the memory copy over three starts, not on the PS5:** the PC mod is told by the game's save calls which save is written or read. On the PS5 the autosave goes into the
 save memory without a line in the console's log, so there may be no such moment to see. Instead the loaded world says itself which save it is: its clock
 (`_GET_SECONDS_SINCE_BASE_YEAR`, kept in the save) and its cash total. The mod's file is a list of changes: clock, cash, what is owned from then on. After a load the
 last change not later than the world's clock counts. An older save loaded and played on is a second branch with times that overlap: then the cash total and the last
-load decide, and if two still fit, nothing is given or taken and the log says so. To prove first, looking only: that clock and cash after a load are those of the
+load decide; if no stretch has that cash, the newest one is taken and the log says NOT SURE. One file for all profiles and playthroughs so far: two people on one
+PS5 would share it, to be split by profile before the mod is given to others. To prove first, looking only: that clock and cash after a load are those of the
 moment of saving, and how a load inside a running game shows (the clock jumps back, the player is made anew).
 
 Furniture, staff, pets, services after that.

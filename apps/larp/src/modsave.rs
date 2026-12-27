@@ -51,6 +51,49 @@ use larp_hle::modules::xgamesave::{self, SaveSeen};
 #[path = "modarchitectdraft.rs"]
 mod draft;
 pub(crate) use draft::queue as queue_architect_draft;
+#[cfg(all(feature = "ps5", feature = "split"))]
+#[path = "modjournal.rs"]
+mod journal;
+/// The PS5's journal; the clock and the moment of the last look; the loads seen by it.
+#[cfg(all(feature = "ps5", feature = "split"))]
+static JOURNAL: Mutex<Option<journal::Journal>> = Mutex::new(None);
+#[cfg(all(feature = "ps5", feature = "split"))]
+static LOOKED: Mutex<Option<(i64, Instant)>> = Mutex::new(None);
+#[cfg(all(feature = "ps5", feature = "split"))]
+static WORLDS: AtomicU64 = AtomicU64::new(0);
+
+/// How many worlds were made anew since the mod began, as the clock tells it.
+///
+/// # Safety
+/// As `tick`.
+#[cfg(all(feature = "ps5", feature = "split"))]
+unsafe fn worlds(image: usize) -> u64 {
+    // SAFETY: by contract.
+    let clock = unsafe { crate::shopclock::epoch(image) };
+    let mut last = LOOKED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((was, at)) = last.replace((clock, Instant::now()))
+        && journal::another_world(was, clock, at.elapsed().as_millis() as u64, 12)
+    {
+        tracing::info!("mod state: the clock went from {was} to {clock} in {} ms: another world", at.elapsed().as_millis());
+        WORLDS.fetch_add(1, Ordering::AcqRel);
+    }
+    WORLDS.load(Ordering::Acquire)
+}
+
+/// The state of the world in play, by the PS5's journal.
+///
+/// # Safety
+/// As `tick`.
+#[cfg(all(feature = "ps5", feature = "split"))]
+unsafe fn from_journal(image: usize, cash: i64) -> Result<Slot, String> {
+    let folder = crate::ps5::FOLDER_HERE.get().ok_or("no folder")?;
+    // SAFETY: by contract.
+    let clock = unsafe { crate::shopclock::epoch(image) };
+    let mut journal = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (lines, sure) = journal.get_or_insert_with(|| journal::Journal::new(Path::new(folder))).loaded(clock, cash).map_err(|e| format!("journal.txt: {e}"))?;
+    tracing::info!("mod state: the world's clock is {clock}, its cash {cash}: {} lines of the journal{}", lines.len(), if sure { "" } else { ", NOT SURE: no state was noted with this cash at that time" });
+    Ok(Slot { lines, sampled: sure, ..Slot::default() })
+}
 
 const VERSION: u32 = 3;
 const INVENTORY_ID_FROM_PED: Addr = vise::INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED;
@@ -493,7 +536,11 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
     let _write = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     READY.store(false, Ordering::Release);
     let pending = crate::shopmoney::buckme::compat::finish(seen.as_ref(), inventory, &all, ended);
+    #[cfg(not(all(feature = "ps5", feature = "split")))]
     let loaded = load_slot(seen.as_ref(), cash);
+    // SAFETY: as this function.
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    let loaded = unsafe { from_journal(image, cash.unwrap_or(0)) };
     let mut valid = loaded.is_ok();
     let mut slot = loaded.unwrap_or_else(|why| {
         tracing::warn!("mod state: {why}; writes blocked until another slot is loaded");
@@ -637,7 +684,11 @@ pub(crate) unsafe fn tick(image: usize, handler: usize, now: u64) {
     if !unsafe { crate::shopmoney::inventory_ready(image, inventory) } {
         return;
     }
+    #[cfg(not(all(feature = "ps5", feature = "split")))]
     let (loads, seen) = xgamesave::last_load();
+    // SAFETY: by contract.
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    let (loads, seen) = (unsafe { worlds(image) }, None::<SaveSeen>);
     if generation() == 0 && !ready() && crate::shopmoney::buckme::compat::waiting(loads, inventory, now, || {
         // SAFETY: we just checked the inventory on the script thread.
         unsafe { crate::shopmoney::stacks(image, inventory) }
@@ -657,7 +708,8 @@ pub(crate) unsafe fn tick(image: usize, handler: usize, now: u64) {
             tracing::info!("mod state: a save was read whole ({:?}) while in the world; waiting for the world to be made anew", seen.as_ref().map(|v| (&v.name, v.version)));
             Instant::now()
         });
-        if me != s.ped {
+        // (The PS5's clock has said so: the player may be the same.)
+        if me != s.ped || cfg!(all(feature = "ps5", feature = "split")) {
             // A new world: nothing is acted on until its state is read.
             READY.store(false, Ordering::Release);
             if since.elapsed().as_secs() < 5 {
@@ -735,6 +787,19 @@ pub(crate) unsafe fn tick(image: usize, handler: usize, now: u64) {
 unsafe fn sample(image: usize, inventory: u32, all: &[crate::shop::Item]) {
     let cash = crate::shopmoney::total(all);
     let mut lines = owners_lines();
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    if let Some(j) = JOURNAL.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        // SAFETY: by contract.
+        let clock = unsafe { crate::shopclock::epoch(image) };
+        match j.now(clock, cash, &lines) {
+            Ok(true) => tracing::info!("mod state: noted at {clock}, cash {cash}: {} lines", lines.len()),
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!("mod state: journal.txt not written: {e}");
+                WRITE_FAILED.store(true, Ordering::Release);
+            }
+        }
+    }
     // SAFETY: by contract.
     lines.extend(unsafe { crate::shopmoney::buckme::sample(image, inventory, all) });
     let mut points = POINTS.lock().unwrap_or_else(|e| e.into_inner());
