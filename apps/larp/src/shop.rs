@@ -1968,11 +1968,12 @@ pub(crate) fn road_vehicle(key: u32) -> bool {
     crate::shopvalet::vehicle_model(key).is_some() && garage_eligible(key).is_ok() && !crate::shoprooms::yacht::water::boat_spec(key)
 }
 
-/// Whether `key` is one of the game's own garages, with a door the game itself opens. The homes need the mod's doors
-/// (shopentry.rs), which are not tried on the PS5 yet.
+/// Whether `key` is one of the game's own garages, with a door the game itself opens. The homes and four garages need the
+/// mod's doors or rooms (shopentry.rs), which are not tried on the PS5 yet.
 #[cfg(feature = "ps5")]
 pub(crate) fn own_garage(key: u32) -> bool {
-    HOUSES.contains(&key) && crate::shopentry::WAYS.iter().any(|w| w.key == key && w.made.is_none())
+    use crate::shopentry::{PERSISTENCE_GARAGE, WAYS, needs_ready_room};
+    HOUSES.contains(&key) && key != PERSISTENCE_GARAGE && !needs_ready_room(key) && WAYS.iter().any(|w| w.key == key && w.made.is_none())
 }
 
 /// What the PS5's menu sells so far.
