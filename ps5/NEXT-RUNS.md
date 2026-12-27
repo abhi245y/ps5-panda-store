@@ -335,3 +335,26 @@ Build 23baf0a (sha256 a2196fd1ed7d87d0…; not 8dd15e4: PS5 builds of that night
 3. The player is put before the trailer at (-2675.45, -6052.9), which this save owns: "Hold Triangle: Enter", in, the bed is offered, out again. No sleeping.
 4. Close, start, load, the same run again: the same state, sure.
 Stop: another profile's number in a path, a copy that is not whole, a fall, a crash.
+
+### Run 19a, 2026-12-28 03:27-03:57, PS5 A (13.00, 01.002.001), build 35d0f55, slot 10, nothing bought
+- The player was put before McClane Garage by the test move (settings `19m.ini`, 6.4 km from Belville); the mod had ended before the car was requested.
+- Request for the Primo: $100 (base fee only: the game counts it as being here), 78,337 to 78,237 (the balance after the second $100 was not read). It came to the street behind the yard. The yard is closed: no way out on foot found, the fence
+  cannot be climbed. So nothing was driven in: **driving into a garage is untested**, the README must not promise it.
+- The exchange does the storing: at the request of one vehicle the game parks the one that was outside in the spot that became free (McClane, 54b80379). Primo asked for: Carbon RS parked there.
+  Carbon RS asked for ($100): Primo parked there. By the game's own code, both times.
+- The fields, low half of +0x20 / +0x24:
+
+| | before | delivered, outside | parked by the exchange |
+|---|---|---|---|
+| Primo (ours) | 0 / 0x60 | 85a52e14 / 0x820 | 85a52e14 / 0x20 |
+| Carbon RS (the game's) | c424d6fa / 0x870 (outside) | c424d6fa / 0x870 | c424d6fa / 0x70 |
+| Asterope GZ (control, never asked for) | 0 / 0x60 | the same | the same |
+
+- So the key belongs to the car, the game makes it at the first delivery (whether at the request or at the arrival was not separated), and it stays. Bit 0x800 of the state is "outside". Bit 0x40 went
+  from ours at the same time. Nothing has to be written there by us.
+- **The Primo parked by the game itself does not stand in the room either** (in by the mod's door, all round, a minute). So our record is not the cause: the room of McClane, entered by the mod's door, shows no car.
+- Saved by hand into the empty slot 12, game closed and started: it loads the newest save by itself, which was slot 12 (03:52; the autosave was of 03:50). All values the same as before the restart,
+  the Primo in McClane with its key, the Carbon RS outside at the player's side, the Asterope unchanged. The room was empty again (about 20 s).
+- Rule for players: a bought car comes by phone (from $100); ask for another one and the game puts the first back by itself. That it is to be SEEN in the garage is not true for McClane.
+- Next question: which part shows the parked cars in a room (Sky Garage of the finished save does). Not before the money line and run 19b.
+- 19b was not begun: next turn. The console still has only the old `journal.txt`.

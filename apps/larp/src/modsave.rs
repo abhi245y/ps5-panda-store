@@ -54,6 +54,9 @@ pub(crate) use draft::queue as queue_architect_draft;
 #[cfg(all(feature = "ps5", feature = "split"))]
 #[path = "modjournal.rs"]
 mod journal;
+#[cfg(all(feature = "ps5", feature = "split"))]
+#[path = "shopdue.rs"]
+pub(crate) mod due;
 /// The PS5's journal; the clock, the moment and the player of the last look; the loads seen by it.
 #[cfg(all(feature = "ps5", feature = "split"))]
 static JOURNAL: Mutex<Option<journal::Journal>> = Mutex::new(None);
