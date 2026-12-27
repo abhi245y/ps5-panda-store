@@ -232,7 +232,7 @@ bikes cannot all be parked, and all garages together cost over $400,000. So: a s
 Start: slot 10, one load, 13h settings. Stop at the first thing not as planned; no second try; nothing with less than 2 minutes left; no money added.
 1. Look: the new log lines "vehicle prices" (class 0 car, 1 bike, 2 service): choose the vehicles from them, all of different kinds. Open the game's map: which garage is nearest to the player?
 2. Garages: Mitchel Auto Center $5,000, Paradise $5,300, Domestic Timbers $5,700, Southside Storage $8,000 (together $24,000, leaves $54,337). If the nearest one is another of at most $15,000, it replaces Southside.
-3. Vehicles, one each, to the number of free spots: a bicycle or motorbike, a van or truck, a sports car, an SUV; together at most $50,000. After each: money and "Vehicles parked".
+3. Vehicles, one each, to the number of free spots: a bicycle or motorbike, a van or truck, a sports car, an SUV; together at most what is left after the garages, minus $2,000. After each, 6 seconds later (the count shown is up to 5 seconds old): money and "Vehicles parked".
 4. No free spot left: one more try to buy must be refused BEFORE paying ("No free garage spot").
 5. Save into the next empty slot (11), restart, load it, look again.
 6. Drive: to the nearest garage with a bought car, in, out, a few hundred metres, back. Only that car, no crime, nobody touched. No save after it.
