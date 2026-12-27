@@ -381,8 +381,10 @@ The system: our virtual pad program for tests exits at once on 14.42 (another bu
 **What the first look at 14.42 showed (2026-12-27).** The program of 01.003.001 does not begin at 0x400000 but was at 0x18880000 in the one start seen; it has to be
 looked up (mappings named "executable"). Its data reads well. Its code reads as zeros through ps5debug-ng, with "ok" as the answer; on 13.00 the same read gives
 the code. So the copy of that day has no code, and no address can be found in it. Open, each to be answered before anything is built on it:
-1. The code for the search: the console's FTP server gives program files decrypted (`SELF ON`, used by the Dcord work for system files). To be tried with the game's
-   own eboot.bin; the switch is for the whole server, so it is off again right after.
+1. The code itself is not to be had there. **Never fetch the game's eboot.bin or modules from that console by FTP, plain or decrypted:** by the server's own source,
+   reading a PS5 game's code back from 14.00 on panics the console, and the server running there decrypts by default (told by the 14.42 session, not tried).
+   Instead `tools/match_functions.py` lines up the two versions' tables of all functions, which are readable: 283 of our places sure, 170 likely, 23 not found,
+   24 are data (2026-12-27). Not proven until the natives are looked up by their hash in the running game. No answer yet for the 23 and the 24.
 2. The checks in `loader/common.h` and `screen_known` read code. There they need other proof: the sum over the read-only block, which can be read, is enough for the version.
 3. The script hook changes five bytes of code. If 14.42 does not take that write, the hook must go into a pointer in the data, as the screen and the pad do.
    Not tried, and not to be tried on the running game before a harmless test in a program of our own.
