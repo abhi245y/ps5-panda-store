@@ -211,3 +211,8 @@ The PS5 build with the journal is a new one: not to be mixed with cc9c31e, the b
 - Written, NOT built or tested or reviewed: the check reads the cost itself (`takes_no_cash`), three reasons with their own log line (`house_stop`); a full account
   pays by the way for over-full ones (`primary_candidate`, `>=`).
 - Next: build, unit tests, faults put back, Codex, PS5 build, then READY: garage alone, the car into it, slot 10, restart, look. Settings `runs/13h.ini`, no money step.
+
+**Since then built and reviewed (ee3170f, Codex three times, agy open until 28 December).** For the next version, before anybody else plays:
+- Another character or save during a purchase or refund: only the log says that the money is gone from this one (`shop.rs`, `prepay_tick`, `owed_tick`, `house_tick`). Tell the player.
+- A refund whose request record is gone before its end was seen while there was no player counts as fully paid (`shopmoney.rs`, about 2243). Say "not verified" instead.
+- Left on purpose: five failed reads right after the in-memory debit of a full account lock payments and ask for the save to be loaded again.
