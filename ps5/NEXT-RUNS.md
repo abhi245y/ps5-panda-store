@@ -132,7 +132,7 @@ has tried the menu (12c) and says yes to exactly this purchase; the Coordinator 
 | Step | What | Passed when | Stops the run |
 |---|---|---|---|
 | 13a, looking | a load without the parts `shopmoney` and `buy`: page Garages, details of McClane Garage | 17 garages with the game's names, McClane at $4,400 as in the game's own list, the owned one marked as owned; homes locked | another price; a garage missing; an owned one for sale |
-| 13b, money | a fresh game; `LARP_MONEY_TEST=income:2000@w19` | bank $3,427, then $5,427, once | any other sum. No second try |
+| 13b, money | a fresh game; `runs/13c.ini`: `LARP_MONEY_TEST=income:2000@w19`, which needs the part `shopprobe` | bank $3,427, then $5,427, once | any other sum. No second try |
 | 13c, buying | the same load as 13b (one load with buying for each game start, see run 9): the menu, McClane Garage, Buy, once | one charge of $4,400, one add request, bank $1,027, "owned" on the page; the log says that the item's unlock flag is as before | refused: the $4,400 must be back in the bank, once. No second try |
 | 13d, the player's save | the user, or with the user's yes the virtual controller: the game's own Save, **into an empty slot only** | one new save, the nine others the same by checksum | no empty slot; any question about writing over a save; never Square in the list (it deletes) |
 | 13e, after a restart | close the game, start, load the save of 13d; a load that only looks | the garage still owned, bank $1,027, the Asterope still in its garage | the garage or the money is not as saved |
