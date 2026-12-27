@@ -122,7 +122,9 @@ refused until the next load; a test purchase needs the parts `shopphone` and `bu
 locked there.
 
 The point left open at 85aba4b (two readings overlap exactly when the menu comes up, that press reaches the game too) is solved: such a reading now sees for itself
-that the menu is up.
+that the menu is up. Left open after two review rounds, both only when readings overlap (never seen in runs 12a and 12b), none of
+them about buying: 1. a second late reading in the very moment between setting BEAT and GUARD still reaches the game; 2. when the payload has died, the pad can be
+taken once more for up to 0.5 s. Way to solve both at once: beat and its time in one 64-bit word, asked by both kinds of readings, instead of BEAT and `k.beat`.
 
 What the menu does when something comes between, played on the laptop with the memory copy (`PS5_GONE=car@5-7`, `PS5_PAUSE=5-7`; not yet seen on the PS5):
 in a car, dead, arrested, in a cutscene or while the player is switched it closes within 0.2 s, what is held then stays hidden from the game until it is let go,

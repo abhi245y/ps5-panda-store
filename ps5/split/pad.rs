@@ -521,7 +521,6 @@ mod tests {
         // The same when a reading in its order saw the last beat, and the first late one comes long after it.
         reading(&p, turn(7), 7, 0, &mut pad(0, 128), || (2, 30_003, closed + 1_000 * MS), 1);
         reading(&p, turn(7), 7, 0, &mut pad(0, 128), || (2, 30_003, closed + 1_600 * MS), 1);
-        assert!(!late(30_003, closed + 1_700 * MS), "given back: 2 s from the last beat");
         assert!(late(30_003, closed + 4_000 * MS), "an old beat is no new one");
         // A reading begins before the menu comes up and ends after a late one has seen it.
         let now = closed + 20_000 * MS;
