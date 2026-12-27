@@ -18,7 +18,8 @@ pub struct Pad {
     /// What went down while it was taken, the left stick as directions too (STICK). The hook only adds; the payload swaps it for 0,
     /// and empties it before each opening.
     pub pressed: AtomicU32,
-    /// The page that was on the screen at the last press of Cross while it was taken: Screen.shown.
+    /// The page that was on the screen at the last press of Cross while it was taken: Screen.shown. 0 when it had come less
+    /// than READ_NS before: nobody reads a page so fast, that press was for the one before.
     pub cross: AtomicU32,
     /// What is down now on the player's pad, the stick as directions too, taken or not. UNKNOWN alone while that is not known.
     pub held: AtomicU32,
@@ -53,18 +54,22 @@ pub struct Keep {
     gone: bool,
     down: u32,
     taken: bool,
+    /// The page on the screen, and since when.
+    shown: u32,
+    shown_at: u64,
     beat: u32,
     beat_at: u64,
     hide: [Hide; 4],
 }
 impl Keep {
-    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, beat: 0, beat_at: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4] };
+    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, shown: 0, shown_at: 0, beat: 0, beat_at: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4] };
 }
 
 /// "The system has taken the buttons": the game knows it and has its own way for it.
 const SYSTEM: u32 = 1 << 31;
 /// In `held`: the last reading failed or the system has the pad. Not the same as let go.
 pub const UNKNOWN: u32 = 1 << 30;
+const READ_NS: u64 = 100_000_000;
 const SILENT_NS: u64 = 500_000_000;
 const DRAIN_NS: u64 = 2_000_000_000;
 pub const CROSS: u32 = 0x4000;
@@ -116,6 +121,9 @@ pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut Data, s
     if beat != k.beat {
         (k.beat, k.beat_at) = (beat, now);
     }
+    if shown != k.shown {
+        (k.shown, k.shown_at) = (shown, now);
+    }
     // First of all, whatever pad this is and however its reading went: the time of giving back counts from the closing.
     let taken = p.want.load(Acquire) != 0 && shown != 0 && now.saturating_sub(k.beat_at) < SILENT_NS;
     if k.taken && !taken {
@@ -163,7 +171,7 @@ pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut Data, s
         p.held.store(menu, Release);
         if taken {
             if new & CROSS != 0 {
-                p.cross.store(shown, Relaxed);
+                p.cross.store(if now >= k.shown_at + READ_NS { shown } else { 0 }, Relaxed);
             }
             p.pressed.fetch_or(new, Release);
             data[..4].fill(0);
@@ -203,8 +211,8 @@ pub fn reading(p: &Pad, handle: i32, result: i32, data: &mut Data, look: impl Fn
     if !(0..2000).any(|_| !BUSY.swap(true, Acquire) || { core::hint::spin_loop(); false }) {
         p.met.fetch_add(1, Relaxed);
         // Not known whose pad this is. Rather nothing for the game than a press that was meant for the menu.
-        let (shown, _, now) = look();
-        if result == 0 && data[0x4c] != 0 && data[3] & 0x80 == 0 && (now < GUARD.load(Acquire) || p.want.load(Acquire) != 0 && shown != 0) {
+        let (_, _, now) = look();
+        if result == 0 && data[0x4c] != 0 && data[3] & 0x80 == 0 && now < GUARD.load(Acquire) {
             data[..4].fill(0);
             rest(data, 15);
         }
@@ -437,6 +445,7 @@ mod tests {
         let p = Pad::default();
         p.want.store(1, Relaxed);
         let passed = AtomicU32::new(0);
+        reading(&p, 7, 0, &mut pad(0, 128), || (2, 1, 1_000 * MS), 1); // the menu is open before anybody presses
         std::thread::scope(|t| {
             for thread in 1..=4u64 {
                 let (p, passed) = (&p, &passed);
@@ -449,7 +458,7 @@ mod tests {
                 });
             }
         });
-        assert_eq!((passed.load(Relaxed), p.reads.load(Relaxed)), (0, 80_000));
+        assert_eq!((passed.load(Relaxed), p.reads.load(Relaxed)), (0, 80_001));
         assert!(p.others.load(Relaxed) > 0 && p.handles.load(Relaxed) == 1 << 7);
     }
 
@@ -457,7 +466,9 @@ mod tests {
     fn a_cross_belongs_to_the_page_on_the_screen() {
         let mut s = Stand::new();
         s.p.want.store(1, Relaxed);
-        for (shown, buttons, belongs) in [(4, CROSS, 4), (6, CROSS, 4), (6, 0, 4), (6, CROSS, 6)] {
+        // Page, buttons, ms later: held on while the page changes it is no new press; pressed 50 ms after the page came it is for none.
+        for (shown, buttons, later, belongs) in [(4, 0, 8, 0), (4, CROSS, 100, 4), (6, CROSS, 8, 4), (6, 0, 8, 4), (6, CROSS, 42, 0), (6, 0, 8, 0), (6, CROSS, 42, 6)] {
+            (s.now, s.beat) = (s.now + later * MS, s.beat + 1);
             after(&s.p, &mut s.k, 7, 0, &mut pad(buttons, 128), shown, s.beat, s.now);
             assert_eq!(s.p.cross.load(Relaxed), belongs);
         }
