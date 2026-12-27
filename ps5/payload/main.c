@@ -13,7 +13,6 @@
 #define SECONDS 60
 #endif
 #include "../loader/common.h"
-#include "saves.h"
 #include <fcntl.h>
 #include <sys/syscall.h>
 #define Control ModControl /* the mod's own, in this process */
@@ -103,6 +102,7 @@ static bool start_mod(uint64_t title, uint64_t code_end) {
 
 static int run_seconds = SECONDS;
 #ifndef SELFTEST
+#include "saves.h"
 static bool with_screen; /* the part `menu` is asked for: only then is the second hook put in */
 static bool with_pad; /* and LARP_PAD=look or on: the third */
 /* As the system's libraries have them. */

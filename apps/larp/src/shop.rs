@@ -980,6 +980,12 @@ fn part(name: &'static &'static str) -> bool {
     on
 }
 
+/// What is owed, taken out.
+#[cfg(all(test, feature = "ps5"))]
+pub(crate) fn owed_now() -> Option<(u32, u32, [u64; 3])> {
+    OWED.lock().unwrap().take().map(|o| (o.key, o.left, o.who))
+}
+
 /// Whether the part called `name` runs, asked by another part.
 pub(crate) fn named(name: &str) -> bool {
     #[cfg(feature = "ps5")]
@@ -1782,6 +1788,10 @@ struct Owed {
     since: Instant,
 }
 static OWED: std::sync::Mutex<Option<Owed>> = std::sync::Mutex::new(None);
+/// PS5: `left` goes back to `who`, and no other purchase starts before that is over.
+pub(crate) fn owe(key: u32, left: u32, who: [u64; 3]) {
+    *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left, who, ticket: None, came: None, unseen: false, tries: 0, since: Instant::now() });
+}
 /// PS5: whose press the wish in the menu's queue is, taken up together with it.
 static ASKER: std::sync::Mutex<Option<[u64; 3]>> = std::sync::Mutex::new(None);
 
@@ -3016,7 +3026,7 @@ unsafe fn prepay_tick(image: usize) -> bool {
         // A part was taken and could not all be put back: the rest is owed.
         if cfg!(feature = "ps5") && o.charged_some() {
             let left = (-o.delta()).min(i64::from(price)) as u32;
-            *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left, who: payer, ticket: None, came: None, unseen: false, tries: 0, since: Instant::now() });
+            owe(key, left, payer);
             menu::status(format!("{name} not bought: {why}. Your {} is coming back.", crate::shopmoney::money(i64::from(left))));
             return false;
         }
@@ -3135,7 +3145,7 @@ unsafe fn give_back(image: usize, inventory: u32, key: u32) -> String {
     if price == 0 { return String::new(); }
     if cfg!(feature = "ps5") {
         let who = *PAYER.lock().unwrap_or_else(|e| e.into_inner());
-        *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left: price, who, ticket: None, came: None, unseen: false, tries: 0, since: Instant::now() });
+        owe(key, price, who);
         return format!(" Your {} is coming back.", crate::shopmoney::money(i64::from(price)));
     }
     // SAFETY: by contract.
