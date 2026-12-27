@@ -571,7 +571,7 @@ unsafe fn display_use(hud: usize) -> (u64, u64, u64) {
 
 // ---- What a test presses ----
 
-/// What an entry's button may ask the shop for: road vehicles, and the list of parked ones. The parts behind the
+/// What an entry's button may ask the shop for: what [`crate::shop::sells`], and the list of parked vehicles. The parts behind the
 /// others are not proven on the PS5, and a test must not reach them by mistake. One after the other they come in here.
 fn works(asked: Option<u32>) -> bool {
     asked.is_some_and(|k| crate::shop::sells(k) || crate::shop::garage_ui::only_looks(k))
@@ -1091,10 +1091,12 @@ mod tests {
     fn only_what_is_proven_can_be_asked_for() {
         use crate::shop::garage_ui;
         assert!(works(Some(ASTEROPE)));
-        // The game's garages, but no home and no garage with a door of the mod's.
-        let sold: Vec<_> = crate::shop::HOUSES.iter().filter(|k| works(Some(**k))).collect();
-        assert!(sold.len() == 17 && sold.contains(&&0x54b8_0379), "{sold:x?}");
-        for k in [0x398a_64a7, 0x3bbf_01dd, 0x1d28_5cdb, 0x3bb3_ec12, 0xbb1c_2bf6, 0x846a_e545, crate::shoprooms::hangar::AIRFIELD, crate::shop::HOMES[0]] {
+        // The game's garages and seven of its homes, but no home whose room the mod makes and no garage with a door of the mod's.
+        let (garages, homes): (Vec<u32>, Vec<u32>) = crate::shop::HOUSES.iter().filter(|k| works(Some(**k))).partition(|k| crate::shop::own_garage(**k));
+        assert!(garages.len() == 17 && garages.contains(&0x54b8_0379) && homes.len() == 7 && homes.contains(&0x3bbf_01dd), "{garages:x?} {homes:x?}");
+        // The businesses, but not PandaMart itself.
+        assert!(crate::business::BUSINESSES.iter().all(|b| works(Some(b.key))) && !works(Some(larp_hle::settings::shop::PANDAMART)));
+        for k in [0x398a_64a7, 0x1d28_5cdb, 0x3bb3_ec12, 0xbb1c_2bf6, 0x846a_e545, crate::shoprooms::hangar::AIRFIELD, crate::shop::HOMES[0]] {
             assert!(!works(Some(k)), "{k:#x}");
         }
         // An aircraft, a boat, a home, cover, the call for an owned car, and nothing at all.
