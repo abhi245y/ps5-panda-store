@@ -236,3 +236,6 @@ Start: slot 10, one load, 13h settings. Stop at the first thing not as planned; 
 4. No free spot left: one more try to buy must be refused BEFORE paying ("No free garage spot").
 5. Save into the next empty slot (11), restart, load it, look again.
 6. Drive: to the nearest garage with a bought car, in, out, a few hundred metres, back. Only that car, no crime, nobody touched. No save after it.
+
+For later (Codex, rare): after a charge the game has not ended in 30 seconds, a refund that came in short is not tried again before the save is
+loaded anew (the player is told). Letting refunds pass that lock could give one twice, so it was taken out again.
