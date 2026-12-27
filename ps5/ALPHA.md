@@ -1,0 +1,78 @@
+# The first alpha: what it is, what is proven, what is left
+
+Written 2026-12-28, 02:30. Measured against SOUL.md. "Proven" means seen on the user's PS5 (system 13.00, GTA VI 01.002.001), and only there.
+
+## Where each foundation stands
+
+| Foundation | Proven on the console | Written, never run on the console | Missing or broken |
+|---|---|---|---|
+| Economy | The game's own prices are read; paying takes exactly the price; a purchase that fails gives the exact money back; three purchases of $1,650, $4,400 and $2,250 | Business takings paid into the account; paying more than $4,400 at once; paying in the finished save | Two messages to the player when a payment is cut off by a change of character or save |
+| Ownership | Two cars and one garage, still owned after save, close and restart | Homes that are items of the game; the mod's own homes; businesses; bikes and service vehicles | A bought car does not stand in its garage |
+| Progression | Nothing yet | 14 businesses, their upgrades, PandaMart itself at $500,000,000 | A run in which money really grows |
+| World interaction | The game's phone brings the bought car, and it drives (a few metres); the mod's door into one garage and out again; markers on the map; the line at a door | Doors of homes; sleeping and the like at home; collecting at a business | Furniture, staff, pets, guards and services: places in the game still to be found or tried (MISSING.md) |
+| Persistence | Cars and garage (they are in the game's save); the mod's own journal was written and read back once | The journal with a business or a home in it; loading an older save | Why the row of a garage changed right after a load; one journal for all profiles of a PS5 |
+| The app | The mod's own menu with prices, details and photographs, by a virtual controller | The same by a real controller (the user, run 12c) | The app on the game's own phone (7 places not found); it is a menu of our own, opened with L3 and R3 |
+
+Also: a run ends after 10 minutes at most, a limit from the tests. An alpha needs hours. No long session has been tried.
+
+## The smallest alpha that has the soul
+
+1. Buy a car, bike or service vehicle at its real price; the game's phone brings it; it is there after a restart.
+2. Buy one of the game's garages.
+3. Buy one home, go in by its door, find it again after a restart.
+4. Buy one business; it earns with the game's clock; collect there or get it into the account; the menu shows it; it is there after a restart.
+5. The menu with photographs. What is not tried yet is visible and says "Not available yet". Only kinds that passed a run are unlocked.
+6. It runs until the game is closed, copies the saves before its first change, and refuses another version of the game.
+
+**Cut first, in this order:** more than one home; sleeping and the like at home; business upgrades; photographs (if their licence stays open);
+the bought car standing in the garage (then the text says: call it by the phone); the home itself.
+**Never cut:** exact payment, the copy of the saves, the refusal of other versions, what was bought being there after a restart.
+
+## Runs on PS5 A, in order
+
+Every run: saves copied and compared before and after; game closed from outside; stop at the first thing not as planned, no second try; a crash ends the turn.
+
+| Run | Buys | What | Passed | Stops |
+|---|---|---|---|---|
+| 18 | no | Records of the cars the game stored itself (slot 11) beside ours (slot 10) | a difference that every one of them shows | not slot 11 at the start; a crash; a pause of the game that can be seen |
+| 19 | no | The journal over a restart and a load (run 15), and a home already owned in slot 11: in by the mod's door and out | the same lines come back; the room is whole; out at the same place | another world taken for ours; a fall; a black room for more than 10 s |
+| 20 | no | One hour without the 10-minute limit: menu opened and closed often, walking, the game's own menu; memory and longest tick in the log | no crash, memory not falling, no hitch | memory falling steadily; one tick over 50 ms; a crash |
+| 21 | yes | The list below in one session, one after the other, money looked at after each; then one save by hand into the empty slot 12 | each price exact; each thing "Yours" | a price or a sum that is not the expected one; any question about overwriting |
+| 22 | no | Restart, slot 12: all of it still there; collect at the business; into the home; request the car, a short drive | all five | anything missing: no repair in that save |
+| 23 | no | A stranger's first start: empty folder, the packed files only, the copy of the saves is made, the texts are read | works with README only | anything that needed knowledge from here |
+
+The fix that run 18 leads to goes into the build of run 21. Both reviewers read that build first (agy is back on 28 December, about 16:30).
+
+## Shopping list for run 21 (real prices, slot 11 holds about $998.8 million)
+
+| | Price |
+|---|---|
+| Salon Belle partnership (first, so that it earns meanwhile; $1,600 for each day of the game, a day is 2 hours) | $50,000 |
+| McClane Garage | $4,400 |
+| Primo, the car we know | $2,250 |
+| Thrax, a car above the old limit of $85,000, only if a garage spot is free | $100,000 |
+| Port Gellhorn Motel Room, a home | $60,000 |
+| Together | $216,650 |
+
+If the finished save already owns the garage: Mitchel Auto Center, $5,000. If it owns the home: Bayside Apartment, $180,000. With both, $337,250. Requesting a car costs
+about $220 more each time.
+
+## Which consoles
+
+- Tried on one console only: system 13.00, GTA VI 01.002.001 (PPSA38500). Nothing is known about other systems, not even 12.x or 13.x.
+- 01.003.001 does not work: its code cannot be read on the console we have. The mod sums the game's read-only block before it writes anything and refuses
+  every other version with "this is another version of GTA VI". That refusal has not been seen on a real other version yet: to be tried on the 14.42 console, with its own turn.
+- A stranger needs: a PS5 that already runs homebrew payloads, GTA VI 01.002.001, a way to send an ELF file, and the package: the payload, `pandamart.ini`,
+  the photographs, README. The payload is sent when the story has loaded, again after each start of the game.
+- Not known: whether it works without the closing-error repair that the user runs (`patch-server.elf`, `patch-web.elf`).
+
+## A first-time user's safety
+
+Built: exact payments and refunds; other versions refused; the game's own limit of the account respected.
+To build: the copy of the saves of the profile that plays, before the mod's first change (126 MB for 14 files here), kept per start, never overwritten,
+and no start without it; the journal separate for each profile; a refusal in the online mode, before anything is hooked; a first page that says in plain words
+what changes in the save and how to go back.
+
+## Only the user can decide
+
+Publishing; the licence of the photographs (PandaMart's release names none for them); credit for the member of the Discord who sent their own port.
