@@ -2,7 +2,7 @@
  * ../split/outside.rs starts, and only a small helper (../helper) goes into GTA VI. The two share
  * SHARED_BYTES of this program's memory at the same address. ../DESIGN-split.md
  * With SELFTEST the helper runs in this process too, in a stand-in game.
- * It leaves when SECONDS are over (PS5_SECONDS in phonemod.ini: up to 600), when /data/pandamart/stop exists, or when the mod is off. */
+ * It leaves when SECONDS are over (PS5_SECONDS in phonemod.ini: 10 to 600, or 0: until the game is closed), when /data/pandamart/stop exists, or when the mod is off. */
 #define ROOM (1 << 20)
 #ifdef SELFTEST
 #define LOG_NAME "ps5-panda-store-selftest.log"
@@ -13,6 +13,7 @@
 #define SECONDS 60
 #endif
 #include "../loader/common.h"
+#include "saves.h"
 #include <fcntl.h>
 #include <sys/syscall.h>
 #define Control ModControl /* the mod's own, in this process */
@@ -104,8 +105,63 @@ static int run_seconds = SECONDS;
 #ifndef SELFTEST
 static bool with_screen; /* the part `menu` is asked for: only then is the second hook put in */
 static bool with_pad; /* and LARP_PAD=look or on: the third */
+/* As the system's libraries have them. */
+int sceUserServiceInitialize(void *);
+int sceUserServiceGetForegroundUser(int *);
+int sceKernelGetAppInfo(int, void *);
+/* "PPSA38500" in what sceKernelGetAppInfo gives: at +20 by ps5debug-ng's source, looked for all the same. */
+static const char *title_in(const char info[256]) {
+    for (const char *t = info; t < info + 64; ++t)
+        if (strspn(t, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == 4 && strspn(t + 4, "0123456789") == 5 && !t[9]) return t;
+    return 0;
+}
+static bool saves_kept(void) {
+    char info[256] = {0}, from[128], list[128], to[160], day[32];
+    int user = -1, last = sceKernelGetAppInfo(pid, info);
+    const char *title = title_in(info), *why = 0;
+    if (last || !title) { say("refused: no copy of your saves: the game's number is not known (%#x)", last); return false; }
+    sceUserServiceInitialize(0); /* says no when it already runs */
+    last = sceUserServiceGetForegroundUser(&user);
+    if (last || user <= 0) { say("refused: no copy of your saves: the profile that plays is not known (%#x)", last); return false; }
+    char profile[12];
+    snprintf(profile, sizeof(profile), "%x", (unsigned)user);
+    if (setenv("PANDA_PROFILE", profile, 1)) { say("refused: %s", strerror(errno)); return false; } /* the mod keeps a journal for each */
+    time_t now = time(0);
+    struct tm t;
+    if (!gmtime_r(&now, &t) || !strftime(day, sizeof(day), "%Y%m%d-%H%M%S", &t)) return false;
+    mkdir("/data/pandamart/saves", 0777);
+    snprintf(from, sizeof(from), "/user/home/%x/savedata_prospero/%s", (unsigned)user, title);
+    snprintf(list, sizeof(list), "/system_data/savedata_prospero/%x/db/user/savedata.db", (unsigned)user);
+    snprintf(to, sizeof(to), "/data/pandamart/saves/%s-%x-%s", title, (unsigned)user, day);
+    long long bytes = 0;
+    int files = copy_saves(from, to, &bytes, &why);
+    if (!files) { say("refused: no copy of your saves: %s", why); return false; }
+    char keep[200];
+    snprintf(keep, sizeof(keep), "%s/savedata.db", to);
+    say("your saves are copied: %d files, %lld MB, %s%s", files, bytes >> 20, to, copy_sure(list, keep) > 0 ? "" : " (without the console's list of them)");
+    return true;
+}
+/* What a player gets who has no settings yet: only what was tried on a PS5, until the game is closed. */
+#define SETTINGS "/data/pandamart/phonemod.ini"
+static const char settings[] =
+    "# PandaMart for the PS5. Delete this file to get the standard settings back.\n"
+    "LARP_SHOP=1\n"
+    "LARP_PARTS=modsave,tellmoney,shopphone,shopnames,shopmoney,buy,menu,business,shopentry,shophelp,shophome,shopmap\n"
+    "# How the menu opens: press the right stick (R3) and the down button together\n"
+    "LARP_PAD=on\n"
+    "# How long it runs, in seconds from 10 to 600. 0: until the game is closed\n"
+    "PS5_SECONDS=0\n";
+static bool settings_there(void) {
+    int fd = open(SETTINGS, O_WRONLY | O_CREAT | O_EXCL, 0666);
+    if (fd < 0) return errno == EEXIST;
+    bool ok = write(fd, settings, sizeof(settings) - 1) == (ssize_t)sizeof(settings) - 1;
+    if (close(fd)) ok = false;
+    if (ok) say("the standard settings were written to " SETTINGS);
+    else unlink(SETTINGS);
+    return ok;
+}
 static void read_settings(void) {
-    FILE *f = fopen("/data/pandamart/phonemod.ini", "r");
+    FILE *f = fopen(SETTINGS, "r");
     char line[1024];
     while (f && fgets(line, sizeof(line), f)) {
         /* As apply_settings in ../../apps/phonemod/src/front.rs reads it: spaces do not count, the last line does. */
@@ -124,21 +180,26 @@ static void read_settings(void) {
         }
     }
     if (f) fclose(f);
-    if (run_seconds < 10 || run_seconds > 600) run_seconds = 60;
-    say("this run: %d seconds%s", run_seconds, with_screen ? with_pad ? ", with the menu on the screen and the controller" : ", with the menu on the screen" : "");
+    if (run_seconds && (run_seconds < 10 || run_seconds > 600)) run_seconds = 60;
+    char span[40] = "until the game is closed";
+    if (run_seconds) snprintf(span, sizeof(span), "%d seconds", run_seconds);
+    say("this run: %s%s", span, with_screen ? with_pad ? ", with the menu on the screen and the controller" : ", with the menu on the screen" : "");
 }
 #endif
 
+static bool game_closed; /* while the mod ran: nothing is left to take out */
 /* False when the helper cannot be reached any more, or the mod is off. */
 static bool watch(void) {
     const char *why = "the time is up";
     uint32_t state = NEW, error = 0;
     uint64_t f[4] = {0};
     bool joined = false, off = false;
-    for (time_t end = seconds() + run_seconds; seconds() < end;) {
+    if (!run_seconds) alarm(0);
+    for (time_t end = seconds() + run_seconds; !run_seconds || seconds() < end;) {
         usleep(100000);
         show_log();
-        if (!alive() || !get(AT(state), &state) || !get(AT(error), &error)) return false;
+        if (!alive()) { game_closed = true; say("the game was closed"); return began && !missing; }
+        if ( !get(AT(state), &state) || !get(AT(error), &error)) return false;
         if (state == FAILED) { say("the helper did not get the shared memory: %s (%u)", error ? strerror((int)error) : "another address", error); return false; }
         if (state == READY && !joined) { joined = true; say("the helper has the shared memory"); }
         panda_figures(f);
@@ -288,9 +349,10 @@ int main(void) {
     syscall(SYS_thr_set_name, -1, "ps5-panda-store.elf"); /* in the process list, instead of payload.elf */
     alarm(600 + 180); /* This process only. Every wait below is shorter. */
     begin("PandaMart, build " BUILD);
+    if (!settings_there()) { say("refused: " SETTINGS " could not be written: %s", strerror(errno)); return 1; }
     read_settings();
     if (!access(STOP_FILE, F_OK)) { say("refused: " STOP_FILE " exists"); return 1; }
-    if (!game_ready()) return 1;
+    if (!game_ready() || !saves_kept()) return 1;
     find_modules();
     uint32_t size = 0;
     unsigned char *image = prepare_near(&size);
@@ -306,6 +368,8 @@ int main(void) {
         if (ok && with_screen) screen_in();
         if (ok && with_pad && screen_hooked) pad_in();
         ok = ok && watch();
+        if (game_closed) leave(ok, "RUN"); /* the hooks went with the game */
+        alarm(180);
         ok = stop_mod() && ok;
         ok = pad_out() && ok;
         ok = screen_out() && ok;

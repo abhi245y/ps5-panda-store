@@ -510,6 +510,10 @@ fn the_mod_runs_beside_the_game() {
     if let Some(p) = std::env::var_os("PS5_PHOTOS") {
         std::os::unix::fs::symlink(p, folder.join("photos.bin")).unwrap();
     }
+    // PS5_FIRST: as for a player who never opened the shop.
+    if std::env::var_os("PS5_FIRST").is_none() {
+        std::fs::write(folder.join("first-page-read"), "").unwrap();
+    }
     // PS5_JOURNAL: the mod's own state of an earlier run; at the end it holds this run's too.
     let journal = std::env::var_os("PS5_JOURNAL");
     if let Some(p) = journal.as_ref().filter(|p| std::path::Path::new(p).exists()) {

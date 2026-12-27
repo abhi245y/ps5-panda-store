@@ -2697,10 +2697,11 @@ fn fixture_merge(home: u32, saved: u32, known: u32) -> u32 {
 }
 
 /// The per-save lines of the flags (only homes whose flags differ from the
-/// default): home, flags, the groups this version knows.
+/// default): home, flags, the groups this version knows. Only their bits are written: a load fills the others from the home's
+/// default, and the same packs would read as another line after it.
 pub(crate) fn fixture_save_lines() -> Vec<String> {
     let known = fixture_known();
-    FIXTURE_FLAGS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(h, f)| format!("f {h:08x} {f:x} {known:x}")).collect()
+    FIXTURE_FLAGS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(h, f)| format!("f {h:08x} {:x} {known:x}", f & known)).collect()
 }
 
 /// The flags of a save read (no line: the default for every home).
@@ -6333,6 +6334,16 @@ mod tests {
         let lodge = crate::shopentry::MOTOR_LODGE;
         assert_eq!(fixture_merge(lodge, heavy, heavy) & heavy, heavy);
         assert_eq!(fixture_merge(lodge, heavy, 0) & heavy, 0);
+    }
+
+    /// Seen on the PS5 after a load: "f 54b80379 401 7ffffff" came back as f8000401, the same packs as another line.
+    #[test]
+    fn a_homes_packs_read_the_same_after_a_load() {
+        let line = format!("f 54b80379 401 {:x}", fixture_known());
+        fixture_restore(std::slice::from_ref(&line));
+        let again = fixture_save_lines();
+        fixture_restore(&[]);
+        assert_eq!(again, [line]);
     }
 
     #[test]

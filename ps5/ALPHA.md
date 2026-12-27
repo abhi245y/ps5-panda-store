@@ -11,7 +11,7 @@ Written 2026-12-28, 02:30. Measured against SOUL.md. "Proven" means seen on the 
 | Progression | Nothing yet | 14 businesses, their upgrades, PandaMart itself at $500,000,000 | A run in which money really grows |
 | World interaction | The game's phone brings the bought car, and it drives (a few metres); the mod's door into one garage and out again; markers on the map; the line at a door | Doors of homes; sleeping and the like at home; collecting at a business | Furniture, staff, pets, guards and services: places in the game still to be found or tried (MISSING.md) |
 | Persistence | Cars and garage (they are in the game's save); the mod's own journal was written and read back once | The journal with a business or a home in it; loading an older save | Why the row of a garage changed right after a load; one journal for all profiles of a PS5 |
-| The app | The mod's own menu with prices, details and photographs, by a virtual controller | The same by a real controller (the user, run 12c) | The app on the game's own phone (7 places not found); it is a menu of our own, opened with L3 and R3 |
+| The app | The mod's own menu with prices, details and photographs, by a virtual controller | The same by a real controller (the user, run 12c) | The app on the game's own phone (7 places not found); it is a menu of our own, opened with R3 and the down button |
 
 Also: a run ends after 10 minutes at most, a limit from the tests. An alpha needs hours. No long session has been tried.
 
@@ -21,7 +21,7 @@ Also: a run ends after 10 minutes at most, a limit from the tests. An alpha need
 2. Buy one of the game's garages.
 3. Buy one home, go in by its door, find it again after a restart.
 4. Buy one business; it earns with the game's clock; collect there or get it into the account; the menu shows it; it is there after a restart.
-5. The menu with photographs. What is not tried yet is visible and says "Not available yet". Only kinds that passed a run are unlocked.
+5. The menu with photographs. What is not tried yet is visible and says "Not in this test version yet". Only kinds that passed a run are unlocked.
 6. It runs until the game is closed, copies the saves before its first change, and refuses another version of the game.
 
 **Cut first, in this order:** more than one home; sleeping and the like at home; business upgrades; photographs (if their licence stays open);

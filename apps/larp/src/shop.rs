@@ -1757,6 +1757,17 @@ fn paid_next(same: Option<bool>, adding: bool, there: bool, state: Option<i32>, 
     }
 }
 
+/// What the player reads when another character or save came between the payment and the item.
+fn cancelled(key: u32, price: u32) -> String {
+    cancelled_name(&menu::catalog().iter().find(|e| e.key == key).map_or_else(|| format!("{key:#x}"), menu::shown), price)
+}
+pub(crate) fn cancelled_name(name: &str, price: u32) -> String {
+    format!("Buying {name} was cancelled because the character or save changed. If {} was taken, loading your last save brings it back.", crate::shopmoney::money(i64::from(price)))
+}
+fn not_watched(name: &str) -> String {
+    format!("The character or save changed while {name} was on its way, so we stopped watching. It may still arrive for the first character.")
+}
+
 /// PS5: the price of something that did not come, on its way back to the player. No other purchase starts before that is over.
 struct Owed {
     key: u32,
@@ -1765,6 +1776,8 @@ struct Owed {
     ticket: Option<u64>,
     /// What the last try brought, collected as soon as it is there: also while there is no player to ask about.
     came: Option<i64>,
+    /// A try whose end nobody saw counts as come: then the player is told to look.
+    unseen: bool,
     tries: u32,
     since: Instant,
 }
@@ -1815,13 +1828,17 @@ unsafe fn owed_tick(image: usize) -> bool {
     let Some(o) = guard.as_mut() else { return false };
     if let Some(end) = o.ticket.and_then(crate::shopmoney::take) {
         (o.ticket, o.came, o.since) = (None, Some(end.paid_in()), Instant::now());
+        o.unseen |= end.code == crate::shopmoney::NOT_SEEN;
     }
     // SAFETY: by contract, throughout.
     match same_player(unsafe { who(image) }, o.who) {
         None => return true,
         Some(false) => {
             tracing::warn!("shop pay: {:#x}: the player is another one, nothing is given back", o.key);
+            let left = crate::shopmoney::money(i64::from(o.left));
             *guard = None;
+            drop(guard);
+            menu::status(format!("{left} was on its way back to you, but the character or save changed, so it was not returned. Load your last save from before the purchase to undo this."));
             return false;
         }
         Some(true) => {}
@@ -1832,7 +1849,9 @@ unsafe fn owed_tick(image: usize) -> bool {
     let (left, again) = still_owed(o.left, o.came.take().unwrap_or(0), o.tries);
     o.left = left;
     if !again {
-        let text = if left == 0 {
+        let text = if left == 0 && o.unseen {
+            "We asked the game to give your money back but could not see if it did. Please check your balance.".to_owned()
+        } else if left == 0 {
             "Your money was returned.".to_owned()
         } else {
             format!("{} could not be returned.", crate::shopmoney::money(i64::from(left)))
@@ -2039,10 +2058,18 @@ pub(crate) fn own_garage(key: u32) -> bool {
     HOUSES.contains(&key) && key != PERSISTENCE_GARAGE && !needs_ready_room(key) && WAYS.iter().any(|w| w.key == key && w.made.is_none())
 }
 
-/// What the PS5's menu sells so far.
+/// Whether `key` is one of the game's own homes that the mod's door leads into: the game keeps it in its save, the room is
+/// the game's too. Not those whose room the mod has to build or wait for.
+#[cfg(feature = "ps5")]
+pub(crate) fn own_home(key: u32) -> bool {
+    use crate::shopentry::{PERSISTENCE_GARAGE, WAYS, needs_ready_room};
+    HOUSES.contains(&key) && key != PERSISTENCE_GARAGE && !needs_ready_room(key) && WAYS.iter().any(|w| w.key == key && w.made.is_some())
+}
+
+/// What the PS5's menu sells so far. Of the businesses the 14 places in the world, not PandaMart itself.
 #[cfg(feature = "ps5")]
 pub(crate) fn sells(key: u32) -> bool {
-    road_vehicle(key) || own_garage(key)
+    road_vehicle(key) || own_garage(key) || own_home(key) || crate::business::is_business(key) && key != menu::PANDAMART
 }
 
 fn garage_eligible(key: u32) -> Result<(), String> {
@@ -2603,15 +2630,13 @@ fn buy_now(now: u64) {
                 Paid::Go => None,
                 Paid::Back(why) => Some(format!("{} not bought. {why}{}", name(b.key), give_back(image, b.inventory, b.key))),
                 Paid::Kept => Some(not_parked(&name(b.key))),
-                Paid::Drop => Some(String::new()),
+                Paid::Drop => Some(not_watched(&name(b.key))),
             };
             if let Some(text) = failed {
-                tracing::warn!("shop buy: item {:#x} ended at state {state:?}: {}", b.key, if text.is_empty() { "the player is another one: dropped" } else { &text });
+                tracing::warn!("shop buy: item {:#x} ended at state {state:?}: {}", b.key, text);
                 *PAID.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 *guard = None;
-                if !text.is_empty() {
-                    menu::status(text);
-                }
+                menu::status(text);
                 return;
             }
         }
@@ -2958,6 +2983,8 @@ unsafe fn prepay_tick(image: usize) -> bool {
             Some(false) => {
                 tracing::warn!("shop pay: {key:#x}: the player is another one since the payment, nothing is bought");
                 *pre = None;
+                drop(pre);
+                menu::status(cancelled(key, price));
                 return false;
             }
             Some(true) => *PAYER.lock().unwrap_or_else(|e| e.into_inner()) = payer,
@@ -2978,6 +3005,9 @@ unsafe fn prepay_tick(image: usize) -> bool {
     let name = menu::catalog().iter().find(|e| e.key == key).map_or_else(|| format!("{key:#x}"), menu::shown);
     if (bid.is_some() || cfg!(feature = "ps5")) && (save != crate::modsave::generation() || !crate::modsave::ready()) {
         tracing::warn!("shop pay: save changed during checkout, discarding the old ticket");
+        if cfg!(feature = "ps5") {
+            menu::status(cancelled(key, price));
+        }
         return false;
     }
     if !o.charged() {
@@ -2986,8 +3016,12 @@ unsafe fn prepay_tick(image: usize) -> bool {
         // A part was taken and could not all be put back: the rest is owed.
         if cfg!(feature = "ps5") && o.charged_some() {
             let left = (-o.delta()).min(i64::from(price)) as u32;
-            *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left, who: payer, ticket: None, came: None, tries: 0, since: Instant::now() });
+            *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left, who: payer, ticket: None, came: None, unseen: false, tries: 0, since: Instant::now() });
             menu::status(format!("{name} not bought: {why}. Your {} is coming back.", crate::shopmoney::money(i64::from(left))));
+            return false;
+        }
+        if o.code == crate::shopmoney::NOT_SEEN {
+            menu::status(format!("{name} was not bought. We asked the game to return your money but could not see if it did. Please check your balance."));
             return false;
         }
         menu::status_args("{0} not bought: {1}. Nothing was taken.", &[&name, &why]);
@@ -3101,7 +3135,7 @@ unsafe fn give_back(image: usize, inventory: u32, key: u32) -> String {
     if price == 0 { return String::new(); }
     if cfg!(feature = "ps5") {
         let who = *PAYER.lock().unwrap_or_else(|e| e.into_inner());
-        *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left: price, who, ticket: None, came: None, tries: 0, since: Instant::now() });
+        *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left: price, who, ticket: None, came: None, unseen: false, tries: 0, since: Instant::now() });
         return format!(" Your {} is coming back.", crate::shopmoney::money(i64::from(price)));
     }
     // SAFETY: by contract.
@@ -3896,6 +3930,7 @@ fn house_tick() {
                     tracing::warn!("shop house: {name}: the player is another one since the request, nothing more is done");
                     PAID.lock().unwrap_or_else(|e| e.into_inner()).take();
                     *guard = None;
+                    menu::status(not_watched(&name));
                     return;
                 }
                 // Money goes back only for a home that was never seen.
@@ -4696,6 +4731,18 @@ mod purchase_tests {
         assert_eq!(w.next(Some(true), Some(1), || None), Paid::Wait);
         // Another player.
         assert_eq!(Watch::new().next(Some(false), Some(5), || panic!("another inventory")), Paid::Drop);
+    }
+
+    #[cfg(feature = "ps5")]
+    #[test]
+    fn the_ps5_sells_what_was_unlocked_and_nothing_else() {
+        let homes: Vec<&str> = crate::shopentry::WAYS.iter().filter(|w| own_home(w.key)).map(|w| w.name).collect();
+        assert_eq!(homes, ["Pegassi Penthouse", "Port Gellhorn Motel Room", "Bayside Apartment", "Key Lento House", "Leonida Keys Trailer", "Port Gellhorn Motel Suite", "Key Lento Beach House"]);
+        assert!(homes.len() + crate::shopentry::WAYS.iter().filter(|w| own_garage(w.key)).count() == 24);
+        assert!(sells(joaat(b"larp_business_salon_belle")) && !sells(menu::PANDAMART));
+        for key in crate::shopentry::DEED_KEYS.into_iter().chain([0x398a_64a7, crate::shopisland::KEY, med::KEY]) {
+            assert!(!sells(key), "{key:08x}");
+        }
     }
 
     #[test]

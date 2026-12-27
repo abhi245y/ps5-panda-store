@@ -319,6 +319,8 @@ static bool known_version(void) {
 static bool game_ready(void) {
     if (!find_game()) { say("refused: GTA VI is not running, or more than one game is"); return false; }
     if (!connect_debug()) { say("refused: ps5debug does not answer on port 744"); return false; }
+    /* 01.003.001 lies elsewhere. Asked of the list of its memory, not of its code: that must not be read on newer systems. */
+    if (vacant(GAME, 1)) { say("refused: not GTA VI 01.002.001"); return false; }
     static const uint8_t head[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x48, 0x83, 0xec, 0x18, 0x4c, 0x8b, 0x3d};
     static const uint8_t tail[] = {0x48, 0x89, 0xfb, 0x49, 0x8b, 0x07, 0x48, 0x89, 0x45, 0xe0, 0x83, 0x7f, 0x10, 0, 0x78, 0x55};
     static const uint8_t before[] = {0x3d, 0x15, 0xad, 0xa3, 7};

@@ -36,7 +36,7 @@ echo "clock_nanosleep pandamart_clock_nanosleep" >> rename
 llvm-objcopy --redefine-syms=rename "$rust" mod.a
 cd ..
 sdk -c ../std-test/shim.c -o target/std.o
-program() { out=$1; shift; sdk -Wl,--gc-sections -Wl,--eh-frame-hdr -I../helper -Itarget -DBUILD="\"$name\"" "$@" -o "target/$out" main.c target/std.o target/mod.a "$lib/libunwind.a"; }
+program() { out=$1; shift; sdk -Wl,--gc-sections -Wl,--eh-frame-hdr -I../helper -Itarget -DBUILD="\"$name\"" "$@" -o "target/$out" main.c target/std.o target/mod.a "$lib/libunwind.a" -lSceUserService; }
 program ps5-panda-store-selftest.elf -DSELFTEST -DSECONDS=12
 program ps5-panda-store.elf -DSECONDS="${3:-60}"
 llvm-strip --strip-debug target/*store*.elf

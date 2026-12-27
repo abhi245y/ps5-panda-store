@@ -180,7 +180,7 @@ without the mod ("went on without the mod" in the log). Nothing to change.
 
 - **The controller** works in the game with a virtual pad (run 12b); the real one is not tried yet: "The controller: design" below.
 - **Buying and settings, all but two.** Select works for road vehicles ("Buy", "Buy another") and for the list in My Vehicles (refresh, next,
-  previous); not yet pressed in the game. Every other row that would buy, call, open a link or change a setting is grey, says "Not available yet"
+  previous); not yet pressed in the game. Every other row that would buy, call, open a link or change a setting is grey, says "Not in this test version yet"
   and its press is left out (`menu.rs`, `works`). One part after another is let in there once it is proven.
 - **Photographs** are built and not yet tried on the PS5: "Photographs" above.
 

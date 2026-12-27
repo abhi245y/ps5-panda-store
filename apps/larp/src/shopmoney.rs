@@ -376,6 +376,10 @@ const PAID_SHORT: u32 = 0xab06_03bc;
 const NOT_ENOUGH: u32 = 0x0e0e_0001;
 /// A native payment could not proceed despite enough nominal cash.
 const NO_PAYER: u32 = 0x0e0e_0002;
+/// PS5: money was asked to come in, and nobody saw whether it did. It counts as come.
+pub(crate) const NOT_SEEN: u32 = 0x0e0e_0003;
+/// PS5: another character or save came in between.
+pub(crate) const CHANGED: u32 = 0x0e0e_0004;
 const UNAVAILABLE: &str = "The game cannot charge this balance.";
 const AMBIGUOUS: &str = "Could not verify your bank account.";
 // Inventory refused the destination of the $1 change (shop.rs ROOM_CHECK).
@@ -1642,6 +1646,8 @@ impl Outcome {
         match self.code {
             NOT_ENOUGH => larp_i18n::tr("not enough money"),
             NO_PAYER => "the game cannot charge this balance".into(),
+            NOT_SEEN => "the game did not say whether your money came back".into(),
+            CHANGED => "the character or save changed".into(),
             0 => larp_i18n::tr("the game did not answer"),
             // The code is in the log.
             _ => larp_i18n::tr("the game refused the payment"),
@@ -1702,6 +1708,7 @@ impl Job {
     // Report only the net debit so a buyer cannot refund it a second time.
     fn outcome(&self, state: Option<i32>, code: u32, sampled: i64, returned: i64) -> Outcome {
         let (ask, state, code) = match &self.work {
+            Work::Income { fail: Some((ask, state, _)), .. } if code == NOT_SEEN => (*ask, *state, NOT_SEEN),
             Work::Income { fail: Some(failure), .. } => *failure,
             _ => (self.ask, state, code),
         };
@@ -1710,7 +1717,7 @@ impl Job {
 
     /// PS5: the end of a job whose player is gone. Neither charged nor paid in.
     fn dropped(&self) -> Outcome {
-        self.outcome(Some(6), NO_PAYER, self.before, 0)
+        Outcome { code: CHANGED, ..self.outcome(Some(6), CHANGED, self.before, 0) }
     }
 }
 
@@ -2256,7 +2263,7 @@ unsafe fn tick_job(image: usize) {
         after = from + i64::from(amount);
         let job = guard.take().expect("a job is out");
         drop(guard);
-        remember_outcome(job.id, job.outcome(Some(5), 0, after, 0));
+        remember_outcome(job.id, job.outcome(Some(5), NOT_SEEN, after, 0));
         return;
     }
     let this = after - job.before_this;
@@ -2453,6 +2460,9 @@ mod payment_tests {
         job.work = Work::Income { next: vec![], fail: Some((Ask::Charge(900), Some(6), NO_PAYER)) };
         let o = job.dropped();
         assert!(!o.charged() && !o.charged_some());
+        // Nobody saw the money come back: neither charged nor owed, but not called safe either.
+        let o = job.outcome(Some(5), NOT_SEEN, job.before, 0);
+        assert!(!o.charged() && !o.charged_some() && o.code == NOT_SEEN);
     }
 
     // 110519: one oversized primary, a normal BuckMe account, another
