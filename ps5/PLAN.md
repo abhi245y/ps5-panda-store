@@ -364,3 +364,31 @@ take a text away and ask for its state are from the native list of rage.tools (M
   `shophelp.rs` was written for this port. PandaMart already is under the GPL, so sharing the port means sharing its source either way.
 - Open: if parts of FruitBasket itself are ever used, the whole may only be passed on under version 3, not "or later". Does the user want
   that, or should the port stay free of FruitBasket's code? Only matters before the repository becomes public or a build is given to others.
+
+## Two game versions, two systems (decided by the user, 2026-12-27)
+
+One `ps5-panda-store.elf` supports GTA VI 01.002.001 (tried on system 13.00) and 01.003.001 (to be tried on system 14.42). It works out the version itself and
+refuses every other one, as now.
+
+What is tied to a version today:
+1. `data/ps5-natives.tsv` and `data/ps5-internals.tsv` (500 places), chosen in `apps/larp/src/modaddr.rs`: a second pair of files, the pair picked at the start.
+2. `loader/common.h` (the hook's place, the lock, the read-only block and its sum), `payload/main.c` (SCREEN_SLOT, SCREEN_TAKE, PAD_SLOT, CODE_END, the
+   movie functions) and the same functions in `split/paint.rs`: one record for each version, picked by the sum, handed to the helper through `Control`.
+3. Offsets inside the game's structures: expected to be the same, to be checked one by one on the copy of the new version.
+4. Item keys, prices, scripts: read from the game at run time; a changed one is refused by the shop's own checks, not guessed.
+
+The system: our virtual pad program for tests exits at once on 14.42 (another build of it works). So the payload's self-test runs there first, without the game.
+**What the first look at 14.42 showed (2026-12-27).** The program of 01.003.001 does not begin at 0x400000 but was at 0x18880000 in the one start seen; it has to be
+looked up (mappings named "executable"). Its data reads well. Its code reads as zeros through ps5debug-ng, with "ok" as the answer; on 13.00 the same read gives
+the code. So the copy of that day has no code, and no address can be found in it. Open, each to be answered before anything is built on it:
+1. The code itself is not to be had there. **Never fetch the game's eboot.bin or modules from that console by FTP, plain or decrypted:** by the server's own source,
+   reading a PS5 game's code back from 14.00 on panics the console, and the server running there decrypts by default (told by the 14.42 session, not tried).
+   Instead `tools/match_functions.py` lines up the two versions' tables of all functions, which are readable: 283 of our places sure, 170 likely, 23 not found,
+   24 are data (2026-12-27). Not proven until the natives are looked up by their hash in the running game. No answer yet for the 23 and the 24.
+2. The checks in `loader/common.h` and `screen_known` read code. There they need other proof: the sum over the read-only block, which can be read, is enough for the version.
+3. The script hook changes five bytes of code. If 14.42 does not take that write, the hook must go into a pointer in the data, as the screen and the pad do.
+   Not tried, and not to be tried on the running game before a harmless test in a program of our own.
+4. Whether the helper gets memory that may run code there.
+
+Order: copy the new version's program, `tools/find_version.py`, the rest by hand, both reviews, self-test on 14.42, a look-only run, then a purchase.
+Until all of that has passed on 14.42, no text says that 01.003.001 is supported.

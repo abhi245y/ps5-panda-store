@@ -10,6 +10,8 @@ mod channel;
 mod drawlist;
 #[path = "../../split/helper.rs"]
 mod helper;
+#[path = "../../split/pad.rs"]
+mod pad;
 #[path = "../../split/paint.rs"]
 mod paint;
 
@@ -33,8 +35,10 @@ pub struct Control {
     pub free_now: AtomicU64,
     /// Written by the payload before that hook goes in: the function by which the game takes a screen movie.
     pub original_screen: AtomicU64,
+    /// Likewise: the system's function by which the game reads a pad.
+    pub original_pad: AtomicU64,
 }
-const _: () = assert!(size_of::<Control>() == 120);
+const _: () = assert!(size_of::<Control>() == 128);
 const NEW: u32 = 0;
 const JOINING: u32 = 1;
 const READY: u32 = 2;
@@ -52,6 +56,7 @@ pub static CONTROL: Control = Control {
     free_before: AtomicU64::new(0),
     free_now: AtomicU64::new(0),
     original_screen: AtomicU64::new(0),
+    original_pad: AtomicU64::new(0),
 };
 
 unsafe extern "C" {
@@ -136,6 +141,33 @@ pub extern "C" fn screen_hook(object: u64) -> u64 {
         let stop = CONTROL.stop.load(Acquire) != 0;
         // SAFETY: mapped by `join` for good; the game has just taken the movie of `object`.
         unsafe { paint::paint((CONTROL.shared.load(Relaxed) as usize + channel::SCREEN_AT) as *mut drawlist::Screen, object, stop, paint::mine(object), free) };
+    }
+    CONTROL.inside.fetch_sub(1, AcqRel);
+    result
+}
+
+/// In place of the system's function by which the game reads a pad: that function, then the menu's part (pad.rs).
+#[unsafe(no_mangle)]
+pub extern "C" fn pad_hook(handle: c_int, data: *mut pad::Data) -> c_int {
+    CONTROL.inside.fetch_add(1, AcqRel);
+    // SAFETY: the function that was in this place, written there before the hook went in.
+    let original: extern "C" fn(c_int, *mut pad::Data) -> c_int = unsafe { core::mem::transmute(CONTROL.original_pad.load(Relaxed) as usize) };
+    let turn = pad::turn(handle);
+    let result = original(handle, data);
+    if CONTROL.state.load(Acquire) == READY && CONTROL.stop.load(Acquire) == 0 && !data.is_null() {
+        let at = CONTROL.shared.load(Relaxed) as usize;
+        // A reading that failed may have written nothing: then there is nothing to look at either.
+        let mut none = [0; pad::BYTES];
+        let data = if result == 0 { data } else { &raw mut none };
+        // SAFETY: mapped by `join` for good, atomics only; `data` is the caller's and written by a reading that went well.
+        unsafe {
+            let screen = (at + channel::SCREEN_AT) as *const drawlist::Screen;
+            let look = || {
+                let shown = if (*screen).painted.load(Acquire) != 0 { (*screen).shown.load(Acquire).max(1) } else { 0 };
+                (shown, (*screen).beat.load(Acquire), helper::now())
+            };
+            pad::reading(&*((at + channel::PAD_AT) as *const pad::Pad), turn, handle, result, &mut *data, look, helper::thread_block());
+        }
     }
     CONTROL.inside.fetch_sub(1, AcqRel);
     result

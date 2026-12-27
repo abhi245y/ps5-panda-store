@@ -111,7 +111,8 @@ only classes that were in use when the copy was made can be created there. So th
 
 ## The controller: design
 
-Only written down. Before any of it runs on the PS5 the user has seen the menu.
+In the code since 2026-12-27 (`split/pad.rs` in the game, `mod/src/hands.rs` in the payload), tried in the game with a virtual pad in run 12b. The user has seen pictures of the menu
+and wants this before homes and businesses. `LARP_PAD=look`: the hook only counts. `LARP_PAD=on`: the menu takes the pad while it shows. Neither: no hook.
 
 **Where.** The game reads each pad at 0x84123b0 through the import slot 0xa3ea780 (one other caller, 0x6f52802). Its caller takes the answer 0
 as "well" and then looks at "connected" (+0x4c): the kind that gives the present state, not a count of readings, so the name noted earlier, scePadRead, was wrong. Replacing that pointer is a
@@ -132,29 +133,33 @@ passes the pad on or gives a neutral one: no buttons, both sticks in the middle,
 **Presses for the menu.** The hook adds newly pressed buttons to a word in the shared memory and never takes one out; the payload swaps it for 0 at its tick. So
 a short press between two ticks is not lost. Held directions repeat as on the PC (phoneapp.rs).
 
-**Before this goes into the helper** four cases found in review (2026-12-26) must be solved, each with a test; `ps5/split/pad.rs` does not have them yet:
-1. The pad that closed the menu fails one reading, a second pad takes its place, the first comes back with the button still down: the game gets that press.
-   What is hidden must belong to its own pad.
-2. The menu closes while the system's panel is open or readings fail: the two seconds must count from the closing, not from the first good reading after it.
-3. `shows` is false for one reading: a short press that the payload has not fetched is lost. Only a new opening may empty the word.
-4. The pad that has the menu is unplugged, the menu closes, another pad is used: its first press is hidden although it never had the menu.
+**The four cases from the review of 2026-12-26** are solved, each with a test in `pad.rs`: what is hidden belongs to its own pad; the two seconds count from
+the closing, whatever reading comes first after it; only the payload empties the word, before an opening; a pad that never had the menu has nothing hidden.
+Two threads at once: one waits a moment, and if it cannot be known whose the reading is, the game gets a pad at rest, never a press of the menu.
+
+**A press is for the page the player sees.** The payload takes a press out of the word only when the helper has drawn the newest list; if that takes 2 s the menu
+closes and the pad goes back. A second press on "Buy" while a purchase is under way is left out; on the PC it is kept and buys again.
+
+**Whose function is in the slot.** The value differs from start to start. The payload puts its hook in only if the value lies in the code of `libScePad.sprx`;
+after another mod, or a run that was killed, there is no controller for the menu and the log says so.
 
 **Giving back.** After the menu closes the buttons, sticks and triggers that are still in use stay hidden until each was let go once, at the longest 2 s. Else the circle that closes
 the menu would also act in the game.
 
 | Case | What happens |
 |---|---|
-| Death, arrest, a cutscene, a mission starts, getting into a car | the payload sees it at its next tick (on foot, alive and in control: the shop's own rule), closes the menu, gives back |
-| Phone call | the same, by the phone's state; if it is not seen, the player closes with circle and the phone still rings |
+| Death, arrest, a cutscene, a change of player, getting into a car | the payload sees it within 0.2 s, closes the menu, gives back |
+| A mission starts, a phone call | not seen (none of the known natives tells it): the player closes with circle; a cutscene closes it |
 | Pause menu | cannot open while the pad is taken. If the system opens it: no beat, given back after 500 ms, the menu hides |
 | PS button | the system takes that itself, the hook does not touch it. What is still down when its panel closes is no press for the menu |
 | Payload stopped in order | flag off, buttons let go or 2 s, pointer put back, only then the helper goes: the same order as the screen's hook |
 | Payload killed | the beat stops, given back after 500 ms; the hook stays and only passes on |
 
-**Opening.** On the PC the page opens with the phone. Which button opens it here is the user's choice.
+**Opening.** On the PC the page opens with the phone. Here two buttons together open it and close it, `LARP_PAD_OPEN=r3+down` until the user chooses (right is "detonate explosives" on foot) (KEYS has
+L3+R3). The game sees those two as well, once, when it opens. It opens only on foot, alive, free, in no cutscene; when that ends the menu closes.
 
-**Not known yet:** which thread reads the pad and how often; whether anything else in the game reads it by another way (0x6f52802); what bit 31 of the buttons
-("taken by the system") does to the readers of 0xe065fc8. All three can be counted by a hook that only looks: that is the first run.
+**Seen in run 12a:** 30 readings a second of one pad, never two at once, from many threads. A reading counts only when no newer one of that pad has begun
+(`turn` in pad.rs). Not seen: the system's bit 31, and whether 0x6f52802 reads as well.
 
 ## Old drawings
 
@@ -173,7 +178,7 @@ without the mod ("went on without the mod" in the log). Nothing to change.
 
 ## Not there yet
 
-- **The controller.** Presses come from the test keys only. The design is below; nothing of it is in the game.
+- **The controller** works in the game with a virtual pad (run 12b); the real one is not tried yet: "The controller: design" below.
 - **Buying and settings, all but two.** Select works for road vehicles ("Buy", "Buy another") and for the list in My Vehicles (refresh, next,
   previous); not yet pressed in the game. Every other row that would buy, call, open a link or change a setting is grey, says "Not available yet"
   and its press is left out (`menu.rs`, `works`). One part after another is let in there once it is proven.

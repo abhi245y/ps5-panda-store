@@ -266,7 +266,7 @@ fn give_up(dead: &AtomicU32) {
 }
 
 /// This thread's own block. Its first cell holds its address, on the PS5 as on Linux.
-fn thread_block() -> u64 {
+pub fn thread_block() -> u64 {
     let at: u64;
     // SAFETY: a read of that cell; every thread has it.
     unsafe { core::arch::asm!("mov {}, fs:[0]", out(reg) at, options(nostack, readonly, preserves_flags)) };

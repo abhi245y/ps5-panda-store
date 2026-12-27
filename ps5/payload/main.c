@@ -19,7 +19,7 @@
 #include "../mod/loader/control.h"
 #undef Control
 #define STOP_FILE "/data/pandamart/stop"
-enum { SHARED_BYTES = 0x400000, SCREEN_AT = 0x388000 }; /* ../split/channel.rs */
+enum { SHARED_BYTES = 0x400000, SCREEN_AT = 0x388000, PAD_AT = 0x7000 }; /* ../split/channel.rs */
 typedef struct { uint64_t hud, painted; uint32_t beat, on, seq, shown, drawn, failed, leave, left, others[3]; } Screen; /* the first of ../split/drawlist.rs */
 
 /* ../mod/src/host.rs */
@@ -103,6 +103,7 @@ static bool start_mod(uint64_t title, uint64_t code_end) {
 static int run_seconds = SECONDS;
 #ifndef SELFTEST
 static bool with_screen; /* the part `menu` is asked for: only then is the second hook put in */
+static bool with_pad; /* and LARP_PAD=look or on: the third */
 static void read_settings(void) {
     FILE *f = fopen("/data/pandamart/phonemod.ini", "r");
     char line[1024];
@@ -114,6 +115,7 @@ static void read_settings(void) {
         *value++ = 0;
         p[strcspn(p, " \t")] = 0;
         if (!strcmp(p, "PS5_SECONDS")) run_seconds = atoi(value);
+        if (!strcmp(p, "LARP_PAD")) { value += strspn(value, " \t"); with_pad = !strncmp(value, "look", 4) || !strncmp(value, "on", 2); }
         if (strcmp(p, "LARP_PARTS")) continue;
         with_screen = false;
         for (p = strtok(value, ",\r\n"); p; p = strtok(0, ",\r\n")) {
@@ -123,7 +125,7 @@ static void read_settings(void) {
     }
     if (f) fclose(f);
     if (run_seconds < 10 || run_seconds > 600) run_seconds = 60;
-    say("this run: %d seconds%s", run_seconds, with_screen ? ", with the menu on the screen" : "");
+    say("this run: %d seconds%s", run_seconds, with_screen ? with_pad ? ", with the menu on the screen and the controller" : ", with the menu on the screen" : "");
 }
 #endif
 
@@ -240,10 +242,51 @@ static bool screen_out(void) {
     say(out ? "the screen's hook is out" : "ERROR: the screen's hook is still in. Close the game normally, do not start this again before");
     return out && !s->failed;
 }
+/* The place from which the game calls the system's function by which it reads a pad (../MENU.md, "The controller"). What is in it
+ * differs from start to start: it must lie in the pad library's code. If not, another mod has it, or a run of ours that was killed. */
+enum { PAD_SLOT = 0xa3ea780 };
+static uint64_t pad_theirs; /* 0: our hook was never put in */
+static bool in_pad_library(uint64_t at) {
+    uint32_t count = 0, id = (uint32_t)pid;
+    bool in = false;
+    if (!command(0xbdaa0004, &id, 4) || !status() || !transfer(&count, 4, false) || !count || count > 10000) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        Mapping m;
+        if (!transfer(&m, sizeof(m), false)) return false;
+        in |= at >= m.start && at < m.end && m.prot & 4 && !strncmp(m.name, "libScePad.sprx", sizeof(m.name));
+    }
+    return in;
+}
+static bool pad_is(uint64_t want) {
+    uint64_t now = 0;
+    return read_game(GAME + PAD_SLOT, &now, 8) && now == want;
+}
+/* After screen_in. A failure here is no reason to end the run either. */
+static void pad_in(void) {
+    uint64_t now = 0, ours = base + IMAGE_pad_hook;
+    if (!read_game(GAME + PAD_SLOT, &now, 8) || !in_pad_library(now)) { say("no controller for the menu: the place where the game reads it is not the system's (%#llx). Another mod, or restart the game", (unsigned long long)now); return; }
+    if (!write_game(AT(original_pad), &now, 8)) { say("no controller for the menu: the helper cannot be told"); return; }
+    pad_theirs = now; /* also when the write fails half way */
+    if (!write_game(GAME + PAD_SLOT, &ours, 8) || !pad_is(ours)) say("the controller's hook did not go in");
+    else say("the controller's hook is in");
+}
+/* The first to go, while the helper still works: the game gets its pad, and what is still down is let go or 2 s pass. */
+static bool pad_out(void) {
+    if (!pad_theirs || !alive()) return true;
+    __atomic_store_n((uint32_t *)((char *)shared + PAD_AT), 0, __ATOMIC_RELEASE); /* Pad.want */
+    usleep(2200000);
+    bool out = false;
+    for (int i = 0; i < 2 && !out; ++i) {
+        if (i && !connect_debug()) break;
+        out = pad_is(pad_theirs) || (pad_is(base + IMAGE_pad_hook) && write_game(GAME + PAD_SLOT, &pad_theirs, 8) && pad_is(pad_theirs));
+    }
+    say(out ? "the controller's hook is out" : "ERROR: the controller's hook is still in, it only passes readings on. Close the game normally, do not start this again before");
+    return out;
+}
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     syscall(SYS_thr_set_name, -1, "ps5-panda-store.elf"); /* in the process list, instead of payload.elf */
-    alarm(600 + 120); /* This process only. Every wait below is shorter. */
+    alarm(600 + 180); /* This process only. Every wait below is shorter. */
     begin("PandaMart, build " BUILD);
     read_settings();
     if (!access(STOP_FILE, F_OK)) { say("refused: " STOP_FILE " exists"); return 1; }
@@ -261,8 +304,10 @@ int main(void) {
     if (ok) {
         ok = hook_in();
         if (ok && with_screen) screen_in();
+        if (ok && with_pad && screen_hooked) pad_in();
         ok = ok && watch();
         ok = stop_mod() && ok;
+        ok = pad_out() && ok;
         ok = screen_out() && ok;
         if (hooked && alive() && !panda_stop()) { /* the game's scripts sleep: the helper lets the player go when they go on */
             say("ERROR: the player may still be held. The hook stays in until the game goes on. Close the game normally, do not start this again before");

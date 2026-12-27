@@ -65,4 +65,6 @@ pub const KEPT_BYTES: usize = 0x30_0000;
 pub const STACK_BYTES: usize = 0x80000;
 pub const SCREEN_AT: usize = CHANNEL_BYTES + KEPT_BYTES + STACK_BYTES;
 pub const SHARED_BYTES: usize = SCREEN_AT + super::drawlist::SCREEN_BYTES;
-const _: () = assert!(size_of::<Channel>() <= CHANNEL_BYTES);
+/// The controller's words (pad.rs), behind the channel.
+pub const PAD_AT: usize = 0x7000;
+const _: () = assert!(size_of::<Channel>() <= PAD_AT && PAD_AT + size_of::<super::pad::Pad>() <= CHANNEL_BYTES);

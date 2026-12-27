@@ -161,6 +161,11 @@ pub fn ask(key: u32) {
     want(key);
 }
 
+/// Something was asked for and nobody has taken it up yet.
+pub fn asked() -> bool {
+    WANT.load(Ordering::Acquire) != 0
+}
+
 /// Return the selection and the version of any timed offer on that row.
 pub fn wanted() -> Option<(u32,u32)> {
     match WANT.swap(0, Ordering::AcqRel) {

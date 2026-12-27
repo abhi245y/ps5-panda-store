@@ -72,20 +72,40 @@ Run 10: a fresh game and one load only, step 9c.
 2. 10e, second load, look only: the car is in the garage, storage as before, the price table found was the game's own (25,064 entries).
 3. Slowest tick 78 ms and 47 ms, no error line, nine save slots as before.
 
-Open: the car was not seen in the game, only in its inventory; My Vehicles shows only its own first row; nothing was saved, so whether the car
-survives saving and loading is not known.
+Open: the car was not seen in the game, only in its inventory; My Vehicles shows only its own first row; nothing was saved by us (the
+game's autosave had it, see run 11).
 
 **My Vehicles** was no fault: the page lists cars only after "Refresh parked list", and that button was locked. The purchase carries the mark the
 list asks for (`flags 00000060` in 10c). On the memory copy the game counts the player's own two cars, so their pages say "Owned".
 
-## Run 11, prepared: buy, look in My Vehicles, save, load
+## Run 11, 2026-12-27 11:14, build 6cb377d: the car outlives closing the game
 
-1. Before: a full copy of the profile's save folder, compared by checksum; date and name of the newest slot noted; look whether autosave is on.
-2. 11a, a fresh game, one load: the purchase of 10c, then My Vehicles, "Refresh parked list". Passed when the page says "Vehicle 1 of 1" with the car.
-   The two cars in storage are not in that list: it has only what is parked in a garage and was bought here.
-3. The mod has ended. Save in the game's own save screen, only into a slot shown as empty; anything else: cancel.
-4. Close, compare the nine old slots, start again, load exactly the new save.
-5. 11b, looking only: the car in the garage, $3,427 in the bank, both own cars in storage, My Vehicles as in 2, "the game counts 5 listings as owned".
+1. The purchase was refused, "No free garage spot": the car of run 10 was in the loaded game already, the bank at $3,427. Nothing was charged. So car and payment
+   had been saved, by the game's own autosave, and came back after closing and starting. "Nothing was saved" under run 10 was wrong.
+2. My Vehicles, "Refresh parked list": "Vehicle 1 of 1, asterope2", garage of house_20_6b73f22b, bay 1. The game counts 5 listings as owned.
+3. The nine normal slots are equal by content. The game writes its autosave while it starts, and touches the times of all files.
+Not tried: a save the player makes in the menu (with the next run that buys something, into an empty slot); walking to the car. Another purchase needs a free garage spot: the user's garage has one place.
+
+## Run 12a, 2026-12-27 11:19, build c3b0a8e: the controller, only looking
+
+1. The third hook went in and out; the game reacted to every button as usual. Named in the log: r3, down, left, circle, cross, touchpad, options, each pressed once
+   or more. L3 did not arrive (the virtual pad had just connected again). Not pressed: the rest.
+2. 30 readings a second, one pad, none failed, never two at once, but on many threads: 1,304 of 1,652 not on the first one. So readings have numbers since then
+   (`turn` in pad.rs), and one after which a newer one has begun counts for nothing.
+3. On foot the game has "detonate explosives" on the cross's right and the small map on down. So the menu opens with R3 + down, not right.
+
+## Run 12b, 2026-12-27 11:52, build 85aba4b: the menu by controller, in the game
+
+1. With the virtual pad: R3+down opens, the cross, L1, R1, Cross and circle do what they should, each press once; the page of a car with photo and price; circle on
+   the first page closes. Lucia stays where she is meanwhile. The stick worked when tried 8 s after closing.
+2. Second load: the payload stopped with its stop file while the menu was open. Gone within 3 s, camera and crouch worked right after.
+3. 3,453 readings, none late, none two at once. Slowest tick 68 ms. No error line. The nine save slots as before.
+Not tried: the real controller, the menu closing by itself (death, car, cutscene), Buy by controller, the system's panel while the menu is open.
+
+## Run 12c, next: the user with the real controller
+
+`runs/12c.ini`, 600 s, build 0d9770f, the parts of run 12b: buying is not loaded. Nobody presses but the user. To tell the user before: the mod ends by itself after
+10 minutes and has to be loaded again.
 
 ## The newer version, 01.003.001 (the other console, system 14.42)
 
@@ -96,7 +116,17 @@ list asks for (`flags 00000060` in 10c). On the memory copy the game counts the 
 - Not covered by it: offsets inside the game's structures, scripts, item keys, prices.
 
 Later: with `LARP_SHOP_BUY=top` (a test switch) and a lasting read failure the log fills with the same warning.
-Later: a second press on "Buy" while a purchase is under way is kept and buys another one afterwards, as on the PC. Decide before the alpha.
+
 Later, from the review of 6cb377d (each of them refuses, none takes wrong money): one failed read while the prices are listed leaves that vehicle
-refused until the next load; a test purchase needs the parts `shopphone` and `buy`; before the controller comes, Select should wait until the helper
-has drawn the page; rows on a page of its own (parking lot, furniture) do not look locked there.
+refused until the next load; a test purchase needs the parts `shopphone` and `buy`; rows on a page of its own (parking lot, furniture) do not look
+locked there.
+
+The point left open at 85aba4b (two readings overlap exactly when the menu comes up, that press reaches the game too) is solved: such a reading now sees for itself
+that the menu is up. Left open after two review rounds, both only when readings overlap (never seen in runs 12a and 12b), none of
+them about buying: 1. a second late reading in the very moment between setting BEAT and GUARD still reaches the game; 2. when the payload has died, the pad can be
+taken once more for up to 0.5 s. Way to solve both at once: beat and its time in one 64-bit word, asked by both kinds of readings, instead of BEAT and `k.beat`.
+
+What the menu does when something comes between, played on the laptop with the memory copy (`PS5_GONE=car@5-7`, `PS5_PAUSE=5-7`; not yet seen on the PS5):
+in a car, dead, arrested, in a cutscene or while the player is switched it closes within 0.2 s, what is held then stays hidden from the game until it is let go,
+the next press is the game's, and it does not open before that is over. While the game runs no script the pad is the game's after 0.5 s, and the menu goes on
+afterwards. While the PS5's own panel is open nothing counts; a Cross held at its end is no press.

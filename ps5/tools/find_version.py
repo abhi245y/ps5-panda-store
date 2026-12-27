@@ -37,7 +37,8 @@ def rows(name):
 
 def load(folder):
     first = min(json.loads((folder / "index.json").read_text()), key=lambda p: p["start"])
-    assert first["start"] == BASE and first["prot"] & 4 and not first["unreadable"], "the first piece is not the whole code"
+    # Not always at BASE: 01.003.001 lies elsewhere at every start. Everything here counts from the program's beginning.
+    assert first["prot"] & 4 and not first["unreadable"], "the first piece is not the whole code"
     return (folder / first["file"]).read_bytes()
 
 def signature(code, at, most, stop):

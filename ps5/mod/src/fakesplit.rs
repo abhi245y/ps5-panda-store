@@ -462,13 +462,51 @@ fn prices_never_come_from_an_earlier_run() {
     println!("prices never come from an earlier run: ok");
 }
 
+/// A controller for the stand-in game: PS5_PAD="24@1|0@1.2", buttons (hexadecimal) from that second on. Read as the
+/// helper's hook does; says each time what the game gets and what the menu keeps.
+struct FakePad {
+    script: Vec<(f32, u32)>,
+    began: Instant,
+    got: (u32, u32),
+}
+impl FakePad {
+    fn new() -> FakePad {
+        let script = std::env::var("PS5_PAD").unwrap_or_default();
+        let script = script.split('|').filter_map(|s| s.split_once('@')).map(|(b, at)| (at.parse().unwrap(), u32::from_str_radix(b, 16).unwrap())).collect();
+        FakePad { script, began: Instant::now(), got: (0, 0) }
+    }
+
+    fn read(&mut self, c: *mut Channel) {
+        let t = self.began.elapsed().as_secs_f32();
+        let Some(&(_, raw)) = self.script.iter().rev().find(|s| s.0 <= t) else { return };
+        let mut d = [0u8; super::pad::BYTES];
+        d[..4].copy_from_slice(&raw.to_le_bytes());
+        d[4..8].fill(128);
+        d[0x4c] = 1;
+        // SAFETY: the shared memory is mapped; atomics.
+        let (p, look) = unsafe {
+            let s: *const super::drawlist::Screen = c.cast::<u8>().add(super::channel::SCREEN_AT).cast();
+            (&*c.cast::<u8>().add(super::channel::PAD_AT).cast::<super::pad::Pad>(), move || {
+                let shown = if (*s).painted.load(Acquire) != 0 { (*s).shown.load(Acquire).max(1) } else { 0 };
+                (shown, (*s).beat.load(Acquire), helper::now())
+            })
+        };
+        super::pad::reading(p, super::pad::turn(1), 1, 0, &mut d, look, 1);
+        let game = u32::from_le_bytes([d[0], d[1], d[2], d[3]]);
+        if (raw, game) != self.got {
+            self.got = (raw, game);
+            println!("pad {t:.2}: down {raw:#x}, the game gets {game:#x}, the menu wants it {}", p.want.load(Relaxed));
+        }
+    }
+}
+
 /// As fakegame's: PS5_PARTS and PS5_SECONDS.
 fn the_mod_runs_beside_the_game() {
     let parts = std::env::var("PS5_PARTS").unwrap_or_default();
     let seconds: f32 = std::env::var("PS5_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(5.0);
     let folder = std::env::temp_dir().join(format!("pandamart-split-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("phonemod.ini"), format!("LARP_PARTS={parts}\nLARP_TEST_MOVE=Peewees@1\nLARP_TEST_KEYS={}\n", std::env::var("PS5_KEYS").unwrap_or_else(|_| "open@0.5|ok@0.8|down@1.1|ok@1.4|ok@1.7|back@2|back@2.3|r1@2.6|ok@2.9".into()))).unwrap();
+    std::fs::write(folder.join("phonemod.ini"), format!("LARP_PARTS={parts}\nLARP_TEST_MOVE=Peewees@1\nLARP_TEST_KEYS={}\nLARP_PAD=on\n", std::env::var("PS5_KEYS").unwrap_or_else(|_| "open@0.5|ok@0.8|down@1.1|ok@1.4|ok@1.7|back@2|back@2.3|r1@2.6|ok@2.9".into()))).unwrap();
     if let Some(p) = std::env::var_os("PS5_PHOTOS") {
         std::os::unix::fs::symlink(p, folder.join("photos.bin")).unwrap();
     }
@@ -492,9 +530,16 @@ fn the_mod_runs_beside_the_game() {
             let menu = std::env::var("PS5_PARTS").unwrap_or_default().split(',').any(|p| p == "menu");
             let screen = super::fakemovie::begin();
             let (end, mut calls) = (Instant::now() + Duration::from_secs_f32(seconds), Vec::new());
+            let mut pad = FakePad::new();
+            // PS5_PAUSE="8-11": the game runs no script then, as in its own pause menu, but still reads the pad.
+            let pause = std::env::var("PS5_PAUSE").ok().map(|p| p.split_once('-').map(|(a, b)| a.parse().unwrap()..b.parse().unwrap()).unwrap());
+            let began = Instant::now();
             while Instant::now() < end {
                 let one = Instant::now();
-                hook(c);
+                if !pause.as_ref().is_some_and(|p: &std::ops::Range<f32>| p.contains(&began.elapsed().as_secs_f32())) {
+                    hook(c);
+                }
+                pad.read(c);
                 if copy.is_some() && calls.len() % 100 == 0 {
                     copygame::clock_on();
                 }
