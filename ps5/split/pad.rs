@@ -211,14 +211,14 @@ static GUARD: AtomicU64 = AtomicU64::new(0);
 /// its order or late, can take an old beat for a new one.
 static LIFE: AtomicU64 = AtomicU64::new(0);
 /// When the payload gave its last sign of life, in ns. `beat` goes up with every tick of it.
-// ponytail: ms in 32 bits; a payload dead for 49.7 days would seem alive for a second or two.
+// ponytail: ms in 32 bits; a payload dead for 24.8 days would seem alive again; the menu has long left the screen by then.
 fn life(beat: u32, now: u64) -> u64 {
     let ms = (now / 1_000_000) as u32;
     let newer = |v: u64| (beat.wrapping_sub((v >> 32) as u32) as i32 > 0).then_some(u64::from(beat) << 32 | u64::from(ms));
     let at = LIFE.try_update(AcqRel, Acquire, newer).map_or_else(|v| v as u32, |_| ms);
     let ago = ms.wrapping_sub(at);
-    // Seen by another thread a moment after `now`: that is no time long ago.
-    if ago > u32::MAX - 1_000 { now } else { now - u64::from(ago) * 1_000_000 }
+    // Seen by another thread after `now`, however long this one was held up in between: that is no time long ago.
+    if (ago as i32) < 0 { now } else { now - u64::from(ago) * 1_000_000 }
 }
 
 /// What the hook does with a reading. `look` gives `shown`, `beat` and `now` as in `after`; `thread`: a number for the thread
@@ -540,6 +540,7 @@ mod tests {
         let now = closed + 12_000 * MS;
         life(30_005, now);
         assert!(!late(30_005, now), "between beat and guard");
+        assert_eq!(life(30_005, now - 5_000 * MS), now - 5_000 * MS, "held up for 5 s after it looked at the clock");
         // A reading begins before the menu comes up and ends after a late one has seen it.
         let now = closed + 20_000 * MS;
         let first = core::cell::Cell::new(true);
