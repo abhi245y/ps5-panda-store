@@ -510,6 +510,11 @@ fn the_mod_runs_beside_the_game() {
     if let Some(p) = std::env::var_os("PS5_PHOTOS") {
         std::os::unix::fs::symlink(p, folder.join("photos.bin")).unwrap();
     }
+    // PS5_JOURNAL: the mod's own state of an earlier run; at the end it holds this run's too.
+    let journal = std::env::var_os("PS5_JOURNAL");
+    if let Some(p) = journal.as_ref().filter(|p| std::path::Path::new(p).exists()) {
+        std::fs::copy(p, folder.join("journal.txt")).unwrap();
+    }
     let at = shared(0);
     // SAFETY: one thread so far.
     let game = unsafe { fork() };
@@ -610,6 +615,9 @@ fn the_mod_runs_beside_the_game() {
         println!("UNMARKED ADDRESS: {name} argument {arg}, {n} times");
     }
     println!("ticks: {}, slowest tick: {} us", outside::TICKS.load(Relaxed), CONTROL.slowest.load(Relaxed));
+    if let Some(p) = &journal {
+        std::fs::copy(folder.join("journal.txt"), p).unwrap();
+    }
     let _ = std::fs::remove_dir_all(&folder);
     let _ = std::panic::take_hook(); // the mod's own writes to the log printed above
     assert_eq!(status, 0, "the game's side ended badly");

@@ -321,7 +321,7 @@ pub mod fakesplit;
 
 /// The settings' folder, once known.
 #[cfg(feature = "split")]
-static FOLDER_HERE: OnceLock<&'static str> = OnceLock::new();
+pub(crate) static FOLDER_HERE: OnceLock<&'static str> = OnceLock::new();
 
 /// Whether a purchase was under way when the last tick ended, and whether a tick has begun with the shop closed and none
 /// under way: nothing can be charged after that. Both are said by the work thread itself, between two ticks.
