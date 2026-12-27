@@ -1065,6 +1065,11 @@ fn finish_purchase(s: &mut State, i: usize, price: u32, o: &crate::shopmoney::Ou
         return transfer(s, i, clock, Some(-o.delta()));
     }
     tracing::warn!("business: {name} not bought: request state {:?} code {:#x}, cash {before} -> {after}", o.state, o.code);
+    match o.code {
+        crate::shopmoney::CHANGED => return crate::shop::cancelled_name(name, price),
+        crate::shopmoney::NOT_SEEN => return format!("{name} was not bought. We asked the game to return your money but could not see if it did. Please check your balance."),
+        _ => {}
+    }
     larp_i18n::tr_args("{0} not bought: {1}. Nothing was taken.", &[name, &o.why()])
 }
 

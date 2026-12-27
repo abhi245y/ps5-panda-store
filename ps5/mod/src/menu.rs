@@ -82,7 +82,7 @@ fn wrap(text: &str, size: u32, room: f32) -> Vec<String> {
 /// The page's words name an Xbox controller's buttons and signs the game's font may lack.
 fn words(text: &str) -> String {
     let mut s = text.to_owned();
-    for (from, to) in [("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press X "), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "...")] {
+    for (from, to) in [("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press X "), (" on your phone", ""), ("phonemod.log", "/data/pandamart/ps5-panda-store.log"), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "...")] {
         s = s.replace(from, to);
     }
     s
@@ -596,7 +596,7 @@ fn locked(page: &mut Page, level: &str, buttons: &[Option<u32>], buying: bool) {
         let button = if r.kind == RowKind::Button { buttons.next().copied().flatten() } else { None };
         if r.kind == RowKind::Button && !allowed(key::CONFIRM, level, false, button) || settings && r.kind == RowKind::Item {
             r.disabled = true;
-            r.detail = Some("Not available yet".to_owned());
+            r.detail = Some("Not in this test version yet".to_owned());
         } else if !buying && button.is_some_and(crate::shop::sells) {
             r.disabled = true;
             r.detail = Some("Buying is off in this test".to_owned());
@@ -647,6 +647,24 @@ fn keys(text: &str) -> Vec<(u64, u32)> {
     v
 }
 
+/// What a player reads once, before the shop opens for the first time. A file says that it was read.
+const FIRST: [&str; 5] = [
+    "This is an early test version, so errors can happen.",
+    "What you buy goes into your save when the game next saves, and the money really leaves your story balance.",
+    "Before PandaMart starts, it copies your saves to the folder /data/pandamart/saves on the console.",
+    "To go back, close the game and put that copy back. The README shows you how.",
+    "PandaMart is for story mode only. Never use it online.",
+];
+fn first_file() -> Option<std::path::PathBuf> {
+    Some(std::path::Path::new(super::FOLDER_HERE.get()?).join("first-page-read"))
+}
+static FIRST_READ: std::sync::LazyLock<AtomicBool> = std::sync::LazyLock::new(|| AtomicBool::new(first_file().is_none_or(|f| f.exists())));
+fn first_page() -> Page {
+    let mut rows: Vec<Row> = FIRST.iter().map(|t| Row { detail: Some((*t).to_owned()), ..Row::of(RowKind::Note, None, "") }).collect();
+    rows.push(Row::of(RowKind::Button, None, "Go to the shop"));
+    Page { kicker: Some("PandaMart".into()), title: "Before you start".into(), chosen: Some(rows.len() - 1), rows, ..Page::default() }
+}
+
 struct State {
     began: Option<u64>,
     keys: Vec<(u64, u32)>,
@@ -679,6 +697,13 @@ fn left_out(image: usize, st: &mut State, act: u32, now: u64) -> bool {
     if act & key::CONFIRM == 0 {
         return false;
     }
+    if !FIRST_READ.swap(true, Relaxed) {
+        if let Some(Err(why)) = first_file().map(|f| std::fs::write(f, "")) {
+            tracing::warn!("menu: the first page will come again: {why}");
+        }
+        st.number = u64::MAX; // the shop is drawn next
+        return true;
+    }
     let (level, _, on) = page_now();
     let on = on.filter(|_| on == st.drawn);
     if !allowed(act, &level, app::on_a_group(), on) {
@@ -706,6 +731,9 @@ fn left_out(image: usize, st: &mut State, act: u32, now: u64) -> bool {
 
 /// Gives the pages these keys. What they ask for with it is the wish of the player whose page it is.
 fn input(st: &State, keys: u32) {
+    if !FIRST_READ.load(Relaxed) && keys & key::BACK == 0 {
+        return;
+    }
     let before = shop::asked();
     app::input(keys);
     if !before && shop::asked() {
@@ -851,6 +879,7 @@ pub(crate) fn tick(image: usize) {
         let (number, page) = pages::page();
         st.number = number;
         let mut page = page.filter(|p| !p.home_icon);
+        let first = page.is_some() && !FIRST_READ.load(Relaxed);
         if let Some(p) = &mut page {
             let (level, buttons, on) = page_now();
             locked(p, &level, &buttons, *BUYING);
@@ -861,8 +890,11 @@ pub(crate) fn tick(image: usize) {
                 st.drawn_for = unsafe { crate::shop::who(image) };
             }
         }
+        if first {
+            (page, st.drawn) = (Some(first_page()), None);
+        }
         // SAFETY: on the work thread within a tick.
-        let beside = page.as_ref().and_then(|_| app::at_cursor()).map(|c| unsafe { (super::specs::of(image, c.key), c) }).and_then(|(v, c)| {
+        let beside = page.as_ref().filter(|_| !first).and_then(|_| app::at_cursor()).map(|c| unsafe { (super::specs::of(image, c.key), c) }).and_then(|(v, c)| {
             let picture = super::photos::show(image, c.key);
             side(c, v, picture)
         });

@@ -65,7 +65,7 @@ impl Line {
         match self {
             Line::Sale(i) => BUSINESSES[*i].for_sale(),
             // "Hold Y   Enter Watson Bay House": the PC's button.
-            Line::Here(s) => s.strip_prefix("Hold Y").map_or_else(|| s.clone(), |what| format!("Hold Triangle: {}", what.trim_start())),
+            Line::Here(s) => s.strip_prefix("Hold Y").map_or_else(|| s.replace(" on your phone", ""), |what| format!("Hold Triangle: {}", what.trim_start())),
         }
     }
 }

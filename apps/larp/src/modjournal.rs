@@ -94,7 +94,9 @@ pub(crate) struct Journal {
 
 impl Journal {
     pub(crate) fn new(folder: &Path) -> Journal {
-        Journal { path: folder.join("journal.txt"), last: None, broken: false }
+        // The payload names the profile that plays (main.c, saves_kept). The stand has none.
+        let name = std::env::var("PANDA_PROFILE").map_or_else(|_| "journal.txt".to_owned(), |p| format!("journal-{p}.txt"));
+        Journal { path: folder.join(name), last: None, broken: false }
     }
 
     /// The world with this clock and cash was loaded: its state (empty: none yet) and whether that is sure. An error: the
