@@ -291,3 +291,12 @@ of the profile's `savedata.db` (or put the copy from step 1 back, if the list wa
 - Load list: "The End of the Road (100%)". Account $998,826,122, wallet $0; a job in the game added $20,000. So the $85,000 limit belongs to the earlier chapter, not to the mod.
 - The penthouse has a car lift: Penthouse (Mid, Lower), Sky Garage (Upper, Lower), Street. A car the game stored itself STANDS in Sky Garage (Upper); the map shows about ten in the building.
 - Next (run 18, looking only): slot 11 with the audit, and the records of these cars beside those of slot 10. Then 14f is needed only if they show no difference.
+
+## Run 18, next: the game's parked cars beside ours, value by value (looking only, needs GRANTED, about 10 minutes)
+Build a3c5c5f, settings `runs/18a.ini`: only modsave and shopprobe; no menu, no purchase, no payment, no controller hook. Nothing is saved by hand.
+Seen offline: in the memory copy the Vigero that is parked has 0 in word 10 of its item row (SunshineGarage: 1 = outside the garage) and 0 in the yes/no value of its record;
+the two vehicles that were out in the world have 1 in both. Ours were written with 1 in the record. Guess to be tested: 1 = out in the world, so the game does not put ours into the room.
+1. Start the game; it loads the finished save by itself (100% in the Load list, else stop). Mod for 60 s; log to the laptop.
+2. Load slot 10 from the list. Mod for 60 s again: Primo and Asterope GZ.
+3. Close. Copies compared.
+Holds if every car in the Sky Garage has 0 in both and ours have 1. Then the purchase writes 0, first on the memory copy, then in a new empty slot. Does not hold: compare the other values.
