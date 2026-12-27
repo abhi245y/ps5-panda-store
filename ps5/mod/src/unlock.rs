@@ -20,6 +20,8 @@ struct Ours {
     key: u32,
     since: Instant,
     who: [u64; 3],
+    /// Its request has ended.
+    over: bool,
 }
 
 static OURS: Mutex<Vec<Ours>> = Mutex::new(Vec::new());
@@ -83,16 +85,23 @@ pub fn pass(image: usize, key: u32) {
         if now & FLAG == 0 {
             // Noted first: a write that failed half way is taken back too.
             match known {
-                Some(o) => o.since = since,
-                None => ours.push(Ours { key, since, who }),
+                Some(o) => (o.since, o.over) = (since, false),
+                None => ours.push(Ours { key, since, who, over: false }),
             }
             // SAFETY: the byte was found and read just now.
             let done = unsafe { crate::shop::put(at, now | FLAG) };
             tracing::info!("shop gate: item {key:08x} counts as unlocked for {} s (flags {now:#x}): {done}", TIME.as_secs());
         } else if let Some(o) = known {
-            o.since = since;
+            (o.since, o.over) = (since, false);
         }
     });
+}
+
+/// The request for `key` has ended: its flag, if it is ours, goes back at the next tick and not only after [`TIME`].
+pub fn over(key: u32) {
+    if let Some(o) = OURS.lock().unwrap_or_else(|e| e.into_inner()).iter_mut().find(|o| o.key == key) {
+        o.over = true;
+    }
 }
 
 /// From any thread: the mod ends. True once every flag is as it was and the game has its own price table back;
@@ -122,8 +131,8 @@ fn next(same: Option<bool>, over: bool) -> Next {
 
 /// Takes back what is over, however its request ended, and tries again on the next tick if that fails. At the beginning
 /// of every tick; false when the mod ends: then nothing else may be done in this one.
-// ponytail: an item the game itself unlocks within the 3 s is locked again (one bit, nobody's name on it). Nothing for the
-// cash; for homes the flag should go back as soon as the request has ended.
+// ponytail: an item the game itself unlocks while its flag is ours is locked again (one bit, nobody's name on it). For homes
+// that is only as long as the request takes ([`over`]).
 pub fn tick(image: usize) -> bool {
     let end = END.load(Acquire);
     if end {
@@ -136,7 +145,7 @@ pub fn tick(image: usize) -> bool {
     in_one_go(|| {
         // SAFETY: on the game's script thread.
         let now = unsafe { who(image) };
-        OURS.lock().unwrap_or_else(|e| e.into_inner()).retain(|o| match next(same_player(now, o.who), end || o.since.elapsed() >= TIME) {
+        OURS.lock().unwrap_or_else(|e| e.into_inner()).retain(|o| match next(same_player(now, o.who), end || o.over || o.since.elapsed() >= TIME) {
             Next::Keep => true,
             Next::Forget => {
                 tracing::info!("shop gate: item {:08x}: another save, left as it is there", o.key);
