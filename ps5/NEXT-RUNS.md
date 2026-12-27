@@ -261,3 +261,27 @@ Start: slot 10, one load, 13h settings. Stop at the first thing not as planned; 
 
 For later (Codex, rare): after a charge the game has not ended in 30 seconds, a refund that came in short is not tried again before the save is
 loaded anew (the player is told). Letting refunds pass that lock could give one twice, so it was taken out again.
+
+### Run 14e, 2026-12-28 00:31-00:46, PS5 A (13.00, 01.002.001), build of 52a8c59: PASSED, nothing bought
+- The game's phone (Scooter Bros, My Vehicles) lists the two cars the mod put into garages: Asterope GZ and Primo. They were still there after a restart.
+- "Request" for the Primo cost $221 ($100 and $121), balance 78,337 to 78,116; delivered to the player, label "LUCIA'S PRIMO", driven a few metres.
+- At the same moment the game stored the player's Carbon RS in McClane Garage.
+- Slots 1-10 the same afterwards; only the autosave and sce_sdmemory changed.
+- Still open: inside McClane Garage no car stands in the bay.
+- The owned-vehicle record (class 0xdd245b9c) has a yes/no value that is 1 in ours and in the original's own code, 0 in the game's stored car. No engine code was found that
+  tests it; only the script natives copy it out, so a game script must read it. What it means is NOT known. Nothing is changed on it before run 14f.
+
+## Run 14f, next: does a car the game stored itself stand in the garage? (looking only, needs GRANTED)
+Settings `runs/14f.ini` (14c and the audit). Slot 10. Request the Primo (about $221) so that the game stores the Carbon RS in McClane Garage; read all records; go in and look.
+- It stands there: compare its record with ours and find the difference. It does not: our record is not the cause, and the garage has to be shown another way.
+- With a finished save loaded (below) the same look costs nothing: that save has garages and vehicles the game stored itself. Then that look comes first.
+
+## Run 17: a finished save as a new slot 11 (needs the user's yes to the trophies, and GRANTED)
+Reason: larger sums for expensive purchases, and a look at garages the game filled itself. Whether the account limit is higher there is NOT known: read it first.
+The save (930.048, the version of 01.002.001) and Garlic SaveMgr 2.0.8 stay on the laptop, git-ignored; `tools/add-save.py` adds, `tools/test-add-save.py` proves its stops.
+1. Copy and read twice: all save files, the profile's `savedata.db`, the picture for slot 11. Game closed. Port 8082 free.
+2. Load Garlic, `add-save.py HOST DIR check`, then `install`, then Garlic's own `/api/shutdown`; it must be gone from the list and 8082 closed. Copy again: slots 1-10 the same byte for byte.
+3. Only with the user's own yes: start the game, load slot 11 once. It does not load: stop, no second try.
+4. No save by hand into a used slot; purchases later go into an empty one.
+Undo, only with the user's yes and with the game closed: delete `sdimg_SAVEDATASARC0010`, and take out the one line `title_id='PPSA38500' and dir_name='SAVEDATASARC0010'`
+of the profile's `savedata.db` (or put the copy from step 1 back, if the list was not changed since).
