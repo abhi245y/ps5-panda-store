@@ -37,7 +37,7 @@ enum Stage {
 struct Due {
     key: u32,
     price: u32,
-    /// How many of it there were before.
+    /// How many of it there were before, as `coded`.
     had: i64,
     /// The money and the game's clock when this stage began (`Taken`, `Came`: still those from before the payment).
     cash: i64,
@@ -74,6 +74,11 @@ impl Due {
         })
     }
 
+    /// How many there were, and whether every place could be looked at then.
+    fn before(&self) -> (i64, bool) {
+        if self.had < 0 { (-1 - self.had, false) } else { (self.had, true) }
+    }
+
     fn soon(&self, clock: i64) -> bool {
         (self.clock - LEAD..=self.clock + WINDOW).contains(&clock)
     }
@@ -81,12 +86,10 @@ impl Due {
     /// `clock`, `cash`: of the loaded save. `has`: how many of the item that save has.
     fn found(&self, clock: i64, cash: i64, has: i64) -> Then {
         let price = i64::from(self.price);
-        // Of a refund that came in part, the rest: never more than is owed.
-        let missing = self.cash + price - cash;
         match self.stage {
-            _ if has > self.had => Then::Over,
-            Stage::Back if missing == 0 => Then::Over,
-            Stage::Back if self.soon(clock) && (1..=price).contains(&missing) => Then::Back(missing as u32),
+            _ if has > self.before().0 => Then::Over,
+            Stage::Back if cash == self.cash + price => Then::Over,
+            Stage::Back if self.soon(clock) && cash == self.cash => Then::Back(self.price),
             Stage::Back => Then::Tell,
             _ if cash == self.cash => Then::Over,
             _ if self.soon(clock) && cash == self.cash - price => Then::Back(self.price),
@@ -107,6 +110,7 @@ struct Found {
 }
 
 /// The purchase under way, a line a load found, or one that is only kept.
+#[derive(Clone, Copy)]
 struct Open {
     due: Due,
     found: Option<Found>,
@@ -134,7 +138,13 @@ pub(super) fn loaded(lines: &[String], clock: i64, cash: i64, who: [u64; 3]) {
     *open() = all;
 }
 
-/// Before the first dollar of `price` for `key`, of which there are `had`. An error: nothing may be charged.
+/// A count, and whether it is of every place: in a young save one of the collections is not there yet. Only like is compared
+/// with like.
+pub(crate) fn coded(c: &crate::shop::Count) -> i64 {
+    if c.whole { c.count } else { -1 - c.count }
+}
+
+/// Before the first dollar of `price` for `key`, of which there are `had` (`coded`). An error: nothing may be charged.
 ///
 /// # Safety
 /// As `modsave::tick`.
@@ -145,10 +155,15 @@ pub(crate) unsafe fn begin(image: usize, inventory: u32, key: u32, price: u32, h
 }
 
 fn begin_at(clock: i64, cash: i64, key: u32, price: u32, had: i64) -> Result<(), &'static str> {
+    let was = open().clone();
     {
         let mut all = open();
         if all.iter().any(|o| !o.kept) {
             return Err("Another purchase is not finished yet. Try again in a moment. Nothing was charged.");
+        }
+        // Where the game does not give money back nothing more is bought, and two debts are never mixed up.
+        if all.iter().any(|o| o.due.stage != Stage::Came) {
+            return Err("Money of an earlier purchase could not be returned yet. Save, load that save and try again. Nothing was charged.");
         }
         all.retain(|o| o.due.soon(clock));
         let more = (all.len() + 1).saturating_sub(MOST);
@@ -158,7 +173,7 @@ fn begin_at(clock: i64, cash: i64, key: u32, price: u32, had: i64) -> Result<(),
     if super::note(clock, cash, &save_lines()) {
         return Ok(());
     }
-    open().pop();
+    *open() = was;
     Err("PandaMart could not write to its save file. Nothing was charged.")
 }
 
@@ -233,15 +248,15 @@ pub(super) unsafe fn tick(image: usize, inventory: u32) {
         return;
     }
     over();
-    let Some((key, found)) = open().iter().find_map(|o| Some((o.due.key, o.found?))) else { return };
+    let Some((due, found)) = open().iter().find_map(|o| Some((o.due, o.found?))) else { return };
     let waited = found.since.elapsed().as_millis();
     if waited < LOOK_MS {
         return;
     }
     // SAFETY: by contract.
-    let (has, who) = unsafe { (crate::shop::how_many(image, inventory, key), crate::shop::who(image)) };
+    let (has, who) = unsafe { (crate::shop::how_many(image, inventory, due.key), crate::shop::who(image)) };
     // Not to be read whole yet, or nobody there to be paid, as in a change of scene.
-    let has = has.filter(|h| h.whole).map(|h| h.count);
+    let has = has.filter(|h| h.whole == due.before().1).map(|h| h.count);
     if has.is_none() && waited < GIVE_UP_MS || crate::shop::same_player(who, who).is_none() {
         return;
     }
@@ -262,8 +277,9 @@ fn decide(has: Option<i64>, who: [u64; 3]) -> Option<(u32, Then)> {
     let at = all.iter().position(|o| o.found.is_some())?;
     let o = &mut all[at];
     let f = o.found.take()?;
-    // Another character than the one of that save: its money is not theirs. The line waits for the next load.
-    if crate::shop::same_player(f.who, f.who).is_some() && f.who != who {
+    // Another character than the one of that save: its money is not theirs. The line waits for the next load. Only the
+    // inventory is compared: the game may make the player's body anew in the first seconds.
+    if crate::shop::same_player(f.who, f.who).is_some() && f.who[2] != who[2] {
         tracing::warn!("shop due: {}: another player since the load, nothing is decided", o.due.line());
         o.kept = true;
         return None;
@@ -274,7 +290,7 @@ fn decide(has: Option<i64>, who: [u64; 3]) -> Option<(u32, Then)> {
     match then {
         // The one money can only be missing once.
         Then::Back(_) => all.iter_mut().enumerate().filter(|(i, _)| *i != at).for_each(|(_, o)| (o.found, o.kept) = (None, true)),
-        Then::Over if o.due.stage == Stage::Came || has > Some(o.due.had) => (o.due.stage, o.kept) = (Stage::Came, true),
+        Then::Over if o.due.stage == Stage::Came || has > Some(o.due.before().0) => (o.due.stage, o.kept) = (Stage::Came, true),
         _ => drop(all.remove(at)),
     }
     Some((key, then))
@@ -327,7 +343,9 @@ mod tests {
             ("spent in between", TAKEN, 5_010, 7_700, 1, Tell),
             ("a part of the price", BEGUN, 5_004, 9_000, 1, Tell),
             ("the refund not there yet", BACK, 5_021, 7_750, 1, Back(2_250)),
-            ("a part of the refund there", BACK, 5_021, 8_750, 1, Back(1_250)),
+            ("a part of the refund there, or something else", BACK, 5_021, 8_750, 1, Tell),
+            ("in a young save, where one place was missing", Due { had: -2, ..TAKEN }, 5_010, 7_750, 1, Back(2_250)),
+            ("the same, and it had arrived", Due { had: -2, ..TAKEN }, 5_010, 7_750, 2, Over),
             ("the refund there", BACK, 5_022, 10_000, 1, Over),
             ("more than that there", BACK, 5_022, 10_500, 1, Tell),
             ("less than before the refund", BACK, 5_022, 7_000, 1, Tell),
@@ -357,6 +375,8 @@ mod tests {
         Item(u32),
         Over,
         Back(u32),
+        /// A part of the refund came, the rest is asked for.
+        Part(i64, u32),
         NotBack,
     }
 
@@ -413,9 +433,8 @@ mod tests {
             ("came, then the next one", [&came[..], &[Begin(OTHER.0, OTHER.1), Cash(-1_000), Taken, Item(OTHER.0), Over]].concat()),
             ("came, then the next one refused", [&came[..], &[Begin(OTHER.0, OTHER.1), Cash(-1_000), Taken, Back(1_000), Cash(1_000), Over]].concat()),
             ("refused, then bought", [&refused[..], &came[..]].concat()),
-            ("refunded in two parts", [&paid[..], &[Back(2_250), Cash(1_000), Back(1_250), Cash(1_250), Over]].concat()),
+            ("refunded in two parts", [&paid[..], &[Back(2_250), Part(1_000, 1_250), Cash(1_250), Over]].concat()),
             ("no refund", [&paid[..], &[Back(2_250), NotBack]].concat()),
-            ("no refund, then the next one", [&paid[..], &[Back(2_250), NotBack, Begin(OTHER.0, OTHER.1)]].concat()),
             ("no refund, but it came after all", [&paid[..], &[Back(2_250), NotBack, Item(CAR)]].concat()),
         ];
         let f = folder("steps");
@@ -439,7 +458,14 @@ mod tests {
                     Item(key) => *(if key == OTHER.0 { &mut w.others } else { &mut w.cars }) += 1,
                     Over => over(),
                     Back(left) => drop(stage_at(w.clock, w.cash, |d| (d.stage, d.price, d.cash, d.clock) = (Stage::Back, left, w.cash, w.clock))),
-                    NotBack => not_back(),
+                    Part(came, left) => {
+                        w.cash += came;
+                        stage_at(w.clock, w.cash, |d| (d.stage, d.price, d.cash, d.clock) = (Stage::Back, left, w.cash, w.clock));
+                    }
+                    NotBack => {
+                        not_back();
+                        assert!(begin_at(w.clock, w.cash, 1, 1, 0).is_err(), "a debt is open");
+                    }
                 }
                 // The money moves between two ticks, the item too: only the later ones note it.
                 if !matches!(step, Cash(_) | Item(_)) {
@@ -485,14 +511,19 @@ mod tests {
         let mut j = Journal::new(&f);
         j.loaded(1_000, 10_000, |_| Ok(())).unwrap();
         j.now(5_010, 7_750, &[TAKEN.line()]).unwrap();
-        for _ in 0..3 {
-            let mut other = World { clock: 5_500, cash: 8_100, cars: 1, others: 0 };
-            assert_eq!(other.load(&f, 0), 0);
+        for line in [TAKEN, BACK, BEGUN, CAME] {
+            j.now(5_020, 7_750, &[line.line()]).unwrap();
+            for _ in 0..3 {
+                let mut other = World { clock: 5_500, cash: 8_100, cars: 1, others: 0 };
+                assert_eq!(other.load(&f, 0), 0, "{line:?}");
+            }
         }
         // Another character since the load: nothing is decided, the line stays.
         loaded(&[TAKEN.line()], 5_010, 7_750, ME);
         assert_eq!(decide(Some(1), [9, 9, 9]), None);
         assert_eq!(save_lines(), [TAKEN.line()]);
+        loaded(&[TAKEN.line()], 5_010, 7_750, ME);
+        assert_eq!(decide(Some(1), [9, 9, ME[2]]), Some((TAKEN.key, Then::Back(2_250))), "only the body is new");
         // Not to be counted: no money.
         loaded(&[TAKEN.line()], 5_010, 7_750, ME);
         assert_eq!(decide(None, ME), Some((TAKEN.key, Then::Tell)));
@@ -509,6 +540,10 @@ mod tests {
         loaded(&[], 1, 1, ME);
         assert!(begin_at(5_000, 10_000, 0x318d_0040, 2_250, 1).is_err(), "no journal: nothing is charged");
         assert!(save_lines().is_empty());
+        loaded(&[], 1, 1, ME);
+        open().push(Open { due: CAME, found: None, kept: true });
+        assert!(begin_at(5_000, 10_000, 1, 1, 0).is_err() && save_lines() == [CAME.line()], "what was kept stays");
+        loaded(&[], 1, 1, ME);
         let mut j = Journal::new(&f);
         j.loaded(1_000, 10_000, |_| Ok(())).unwrap();
         j.now(4_000, 10_000, &["h 1".into()]).unwrap();

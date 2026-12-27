@@ -1817,6 +1817,7 @@ pub(crate) fn owe(key: u32, left: u32, who: [u64; 3]) {
 #[cfg(all(feature = "ps5", feature = "split"))]
 pub(crate) fn other_world() {
     PAID.lock().unwrap_or_else(|e| e.into_inner()).take();
+    crate::shopmoney::other_world();
     if let Some(o) = OWED.lock().unwrap_or_else(|e| e.into_inner()).take() {
         tracing::warn!("shop pay: {:#x}: another save is in play, its {} is not given back here", o.key, o.left);
     }
@@ -1952,6 +1953,12 @@ unsafe fn owed_tick(image: usize) -> bool {
         return true;
     }
     let (left, again) = still_owed(o.left, o.came.take().unwrap_or(0), o.tries);
+    // A part came: at once, so that a save from now on is told what is still missing.
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    if left > 0 && left < o.left {
+        // SAFETY: by contract.
+        unsafe { crate::modsave::due::back(image, o.who[2] as u32, left) };
+    }
     o.left = left;
     if !again {
         let text = if left == 0 && o.unseen {
@@ -3044,7 +3051,7 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
         // On the disk before the first dollar: the game can save between the money and the item (shopdue.rs).
         #[cfg(all(feature = "ps5", feature = "split"))]
         if let Err(why) = how_many(image, inventory, key).ok_or("Your things could not be read. Try again in a moment. Nothing was charged.")
-            .and_then(|had| crate::modsave::due::begin(image, inventory, key, price, had.count))
+            .and_then(|had| crate::modsave::due::begin(image, inventory, key, price, crate::modsave::due::coded(&had)))
         {
             tracing::warn!("shop pay: {name}: not bought: {why}");
             menu::status_args("{0} not bought. {1}", &[&name, &why]);

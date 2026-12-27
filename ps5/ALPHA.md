@@ -95,6 +95,6 @@ Publishing; the licence of the photographs (PandaMart's release names none for t
 - Daily income can be paid twice when the game crashes in the very moment it is paid, or when the journal cannot be written just then. Accepted for the alpha.
 - A purchase takes a few seconds: first the money, then the item. If the game saves in between and is closed or crashes before the item is there, that save has neither. Closed in the code, not
   seen on the console: before the first dollar the journal gets a line with the item, the price and the money there was (`apps/larp/src/shopdue.rs`). A load that finds it decides by what that save shows:
-  the price comes back, once in that load, or nothing moves and the player is told. Codex' first round (64) found ten points, eight changed; run 21 waits for its second look.
+  the price comes back, once in that load, or nothing moves and the player is told. Codex' first round (64) found ten points, the second (65) nine; closed but for what stands below. Run 21 waits for the third.
 - Stays after that, always with a sentence to the player and never with money on a guess: a price taken from several accounts, saved between two of the parts; money earned or spent in those very
   seconds; a refund that the game refused, once other money has moved. The player is told to look at the balance or to load an older save.

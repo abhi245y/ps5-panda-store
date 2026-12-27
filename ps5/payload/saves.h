@@ -59,6 +59,7 @@ static long long copy_sure(const char *from, const char *to, const char *folder,
     return -1;
 }
 /* The files of FROM into the new folder TO, which has its name only when it is whole. How many files, 0: `why` says it. */
+static bool holds_saves(const char *at);
 static int copy_saves(const char *from, const char *to, long long *bytes, const char **why) {
     char part[512], a[1024], b[1024];
     struct stat s;
@@ -81,7 +82,7 @@ static int copy_saves(const char *from, const char *to, long long *bytes, const 
         *bytes += n;
         ++files;
     }
-    if (!*why && !files) *why = "no saves of this game were found";
+    if (!*why && (!files || !holds_saves(part))) *why = "no saves of this game were found";
     if (!*why && rename(part, to)) *why = "the copy could not be given its name";
     if (*why && made) { /* half a copy helps nobody: away with what was just written here */
         DIR *p = opendir(part);
