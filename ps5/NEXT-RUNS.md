@@ -285,3 +285,9 @@ The save (930.048, the version of 01.002.001) and Garlic SaveMgr 2.0.8 stay on t
 4. No save by hand into a used slot; purchases later go into an empty one.
 Undo, only with the user's yes and with the game closed: delete `sdimg_SAVEDATASARC0010`, and take out the one line `title_id='PPSA38500' and dir_name='SAVEDATASARC0010'`
 of the profile's `savedata.db` (or put the copy from step 1 back, if the list was not changed since).
+
+### Run 17, 2026-12-28 01:43-02:03, PS5 A (13.00, 01.002.001): PASSED, nothing bought, no mod loaded
+- Added as slot 11 without a warning; slots 1-10 the same byte for byte. The game loads the newest save by itself at its start, so it was slot 11 that came up.
+- Load list: "The End of the Road (100%)". Account $998,826,122, wallet $0; a job in the game added $20,000. So the $85,000 limit belongs to the earlier chapter, not to the mod.
+- The penthouse has a car lift: Penthouse (Mid, Lower), Sky Garage (Upper, Lower), Street. A car the game stored itself STANDS in Sky Garage (Upper); the map shows about ten in the building.
+- Next (run 18, looking only): slot 11 with the audit, and the records of these cars beside those of slot 10. Then 14f is needed only if they show no difference.
