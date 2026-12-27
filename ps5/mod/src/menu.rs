@@ -569,7 +569,7 @@ unsafe fn display_use(hud: usize) -> (u64, u64, u64) {
 /// What an entry's button may ask the shop for: road vehicles, and the list of parked ones. The parts behind the
 /// others are not proven on the PS5, and a test must not reach them by mistake. One after the other they come in here.
 fn works(asked: Option<u32>) -> bool {
-    asked.is_some_and(|k| crate::shop::road_vehicle(k) || crate::shop::garage_ui::only_looks(k))
+    asked.is_some_and(|k| crate::shop::sells(k) || crate::shop::garage_ui::only_looks(k))
 }
 
 /// Whether this press may go to the pages. `group`: the home page's cursor is on one; its other rows switch the prices
@@ -671,7 +671,7 @@ fn left_out(st: &mut State, act: u32, now: u64) -> bool {
         tracing::info!("menu: a press on \"{}\" ({level}) is left out: not on the PS5 yet", shop::phone_app().2);
         return true;
     }
-    if on.is_some_and(crate::shop::road_vehicle) && level == "Item" {
+    if on.is_some_and(crate::shop::sells) && level == "Item" {
         if shop::asked() || !crate::shop::settled() || st.asked != 0 && now < st.asked + 1_000 {
             tracing::info!("menu: a press on \"{}\" is left out: the last purchase is not over", shop::phone_app().2);
             return true;
@@ -1014,6 +1014,12 @@ mod tests {
     fn only_what_is_proven_can_be_asked_for() {
         use crate::shop::garage_ui;
         assert!(works(Some(ASTEROPE)));
+        // The game's garages, but no home and no garage with a door of the mod's.
+        let sold: Vec<_> = crate::shop::HOUSES.iter().filter(|k| works(Some(**k))).collect();
+        assert!(sold.len() == 18 && sold.contains(&&0x54b8_0379), "{sold:x?}");
+        for k in [0x398a_64a7, 0x3bbf_01dd, 0x1d28_5cdb, 0x3bb3_ec12, crate::shoprooms::hangar::AIRFIELD, crate::shop::HOMES[0]] {
+            assert!(!works(Some(k)), "{k:#x}");
+        }
         // An aircraft, a boat, a home, cover, the call for an owned car, and nothing at all.
         let boat = crate::shoprooms::yacht::water::boat_spec;
         let boat = include_str!("../../../apps/larp/src/vehicles.tsv").lines().filter_map(|l| u32::from_str_radix(l.split('\t').next()?.trim_start_matches("0x"), 16).ok()).find(|k| boat(*k)).unwrap();

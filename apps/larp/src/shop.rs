@@ -1483,7 +1483,9 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
         crate::shopempire::install();
         // The properties the mod makes into homes (shopentry.rs WAYS) show
         // the home's name; the game gives them none (run 89).
-        let homes: Vec<(u32, String)> = crate::shopentry::WAYS.iter().filter(|w| crate::shopentry::is_home(w)).map(|w| (w.key, w.name.to_owned())).collect();
+        let homes: Vec<(u32, String)> = crate::shopentry::WAYS.iter()
+            // On the PS5 the garages too: the part that asks the game for their names is not there.
+            .filter(|w| crate::shopentry::is_home(w) || cfg!(feature = "ps5")).map(|w| (w.key, w.name.to_owned())).collect();
         tracing::info!("shop: {} rows named as the mod's homes", homes.len());
         larp_hle::settings::shop::rename(homes);
         // The yachts' rows say what they are (the game names them by model).
@@ -1964,6 +1966,19 @@ fn uses_hangar(key: u32) -> bool {
 #[cfg(feature = "ps5")]
 pub(crate) fn road_vehicle(key: u32) -> bool {
     crate::shopvalet::vehicle_model(key).is_some() && garage_eligible(key).is_ok() && !crate::shoprooms::yacht::water::boat_spec(key)
+}
+
+/// Whether `key` is one of the game's own garages, with a door the game itself opens. The homes need the mod's doors
+/// (shopentry.rs), which are not tried on the PS5 yet.
+#[cfg(feature = "ps5")]
+pub(crate) fn own_garage(key: u32) -> bool {
+    HOUSES.contains(&key) && crate::shopentry::WAYS.iter().any(|w| w.key == key && w.made.is_none())
+}
+
+/// What the PS5's menu sells so far.
+#[cfg(feature = "ps5")]
+pub(crate) fn sells(key: u32) -> bool {
+    road_vehicle(key) || own_garage(key)
 }
 
 fn garage_eligible(key: u32) -> Result<(), String> {
