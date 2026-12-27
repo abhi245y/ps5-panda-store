@@ -2784,7 +2784,7 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
         };
         // The player agreed to the price on the page. It is read in another place than this one.
         #[cfg(feature = "ps5")]
-        if bid.is_none() && road_vehicle(key) && menu::price(key) != Some(u64::from(price)) {
+        if bid.is_none() && (road_vehicle(key) || HOUSES.contains(&key)) && menu::price(key) != Some(u64::from(price)) {
             tracing::warn!("shop pay: {name}: not bought: the page says {:?}, the shop would take {price}", menu::price(key));
             menu::status_args("{0} not bought. {1}", &[&name, &"The price is unavailable. Nothing was charged."]);
             return true;
@@ -3605,7 +3605,11 @@ struct House {
     request: u64,
     payers: Vec<[u32; 4]>,
     cash_before: i64,
+    /// Since the request was sent or, once `ended`, since its end was seen.
     since: Instant,
+    ended: bool,
+    /// The player who asked and, on the PS5, paid.
+    who: [u64; 3],
 }
 
 /// `LARP_SHOP_BUY=houses`: the houses still to ask for, one after another.
@@ -3682,6 +3686,12 @@ unsafe fn house_start(image: usize, key: u32) -> Result<House, String> {
         let mut payers = vec![payer.guid];
         payers.extend(more.iter().copied());
         *MORE_PAYERS.lock().unwrap_or_else(|e| e.into_inner()) = more;
+        let me = [me[0], me[1], u64::from(inventory)];
+        // The last moment before it, as in buy_start: only who paid gets it.
+        if cfg!(feature = "ps5") && (!free || same_player(who(image), me) != Some(true) || *PAYER.lock().unwrap_or_else(|e| e.into_inner()) != me) {
+            MORE_PAYERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            return Err("The game changed the player.".into());
+        }
         COST_OVERRIDE.store(u64::from(cost), Ordering::Relaxed);
         let request = call(image + ADD_REQUEST, &[u64::from(inventory), add_struct_to(key, 1, parent, SLOT_PROPERTY, (!free).then_some(payer.guid)) as u64])[0] & 0xffff_ffff;
         COST_OVERRIDE.store(0, Ordering::Relaxed);
@@ -3690,20 +3700,40 @@ unsafe fn house_start(image: usize, key: u32) -> Result<House, String> {
         if request == 0 {
             return Err("The game refused the purchase.".into());
         }
-        Ok(House { inventory, key, parent, request, payers, cash_before: total, since: Instant::now() })
+        Ok(House { inventory, key, parent, request, payers, cash_before: total, since: Instant::now(), ended: false, who: me })
     }
 }
 
 /// Watches the house request to its end and says how it went.
 fn house_tick() {
     let Ok(mut guard) = HOUSE.try_lock() else { return };
-    let Some(h) = guard.as_ref() else { return };
+    let Some(h) = guard.as_mut() else { return };
     let image = IMAGE.load(Ordering::Relaxed);
     let name = menu::catalog().iter().find(|e| e.key == h.key).map_or_else(|| format!("{:#x}", h.key), menu::shown);
     // SAFETY: inside a script's call of a native, on its thread; reads.
     unsafe {
         let state = request_state(image, h.inventory, h.request);
-        if !matches!(state, Some(5) | Some(6) | None) && h.since.elapsed().as_secs() < 30 {
+        let over = matches!(state, Some(5) | Some(6) | None);
+        if cfg!(feature = "ps5") {
+            // The rules of a paid vehicle: asked for once, and its price goes back only when it did not come.
+            let same = same_player(who(image), h.who);
+            if same == Some(true) && over && !h.ended {
+                (h.ended, h.since) = (true, Instant::now());
+                #[cfg(feature = "ps5")]
+                crate::ps5::unlock::over(h.key);
+            }
+            let there = same == Some(true) && children(image, h.inventory, h.parent).iter().any(|c| c.id == h.key);
+            match paid_next(same, true, there, state, h.since.elapsed().as_secs()) {
+                Paid::Wait => return,
+                Paid::Drop => {
+                    tracing::warn!("shop house: {name}: the player is another one since the request, nothing more is done");
+                    PAID.lock().unwrap_or_else(|e| e.into_inner()).take();
+                    *guard = None;
+                    return;
+                }
+                Paid::Go | Paid::Kept | Paid::Back(_) => {}
+            }
+        } else if !over && h.since.elapsed().as_secs() < 30 {
             return;
         }
         let new = children(image, h.inventory, h.parent).into_iter().find(|c| c.id == h.key);
