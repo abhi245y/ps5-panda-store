@@ -742,6 +742,19 @@ pub(crate) fn tick(image: usize, handler: usize) {
     // Each house's own cash price, or none (then the donor's: free).
     let houses: Vec<String> = crate::shop::HOUSES.iter().map(|k| format!("{k:08x}={}", price_in(&rows, *k).map_or("none".to_owned(), |p| p.to_string()))).collect();
     tracing::info!("shop phone: house prices (own cash cost): {}; donor house {:?}", houses.join(" "), house);
+    // PS5: every vehicle's price as the menu shows it, for the buying lists. Few to a line: the log cuts long ones.
+    #[cfg(feature = "ps5")]
+    {
+        let cars: Vec<String> = include_str!("vehicles.tsv").lines().filter_map(|l| {
+            let (key, name) = l.split_once('\t')?;
+            let key = u32::from_str_radix(key.trim_start_matches("0x"), 16).ok()?;
+            let price = prices.iter().find(|p| p.0 == key)?.1;
+            Some(format!("{}/{}={price}", class_of(name.trim()), name.trim()))
+        }).collect();
+        for part in cars.chunks(12) {
+            tracing::info!("shop phone: vehicle prices: {}", part.join(" "));
+        }
+    }
     if !prices.is_empty() {
         PRICED.store(true, Ordering::Relaxed);
     }

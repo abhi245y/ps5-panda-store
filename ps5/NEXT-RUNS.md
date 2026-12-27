@@ -225,3 +225,14 @@ The PS5 build with the journal is a new one: not to be mixed with cc9c31e, the b
 - Open: the car seen in the garage and driven. The journal row of the garage went from mask 401 to f8000401 right after the load ("NOT the same as the lines taken"): find out why before homes are sold.
 - For the driver of the menu: the sort order and the tab stay as left; from a list one Circle leads home, a second closes the menu and the presses then reach the game. Look before each Cross.
 - The USB3 capture card is black in short openings: one reader stays open for the whole run (tools/s.sh takes its newest frame, which can lag one press).
+
+## Run 16, next: several garages and vehicles, then a drive (needs GRANTED)
+Limits: the account holds at most $85,000 (not touched), bank now $78,337; a garage has 1 to 3 spots, shown only once it is owned. 97 cars and
+bikes cannot all be parked, and all garages together cost over $400,000. So: a sample of every kind now, the full set later with a finished save (ask the user first).
+Start: slot 10, one load, 13h settings. Stop at the first thing not as planned; no second try; nothing with less than 2 minutes left; no money added.
+1. Look: the new log lines "vehicle prices" (class 0 car, 1 bike, 2 service): choose the vehicles from them, all of different kinds. Open the game's map: which garage is nearest to the player?
+2. Garages: Mitchel Auto Center $5,000, Paradise $5,300, Domestic Timbers $5,700, Southside Storage $8,000 (together $24,000, leaves $54,337). If the nearest one is another of at most $15,000, it replaces Southside.
+3. Vehicles, one each, to the number of free spots: a bicycle or motorbike, a van or truck, a sports car, an SUV; together at most $50,000. After each: money and "Vehicles parked".
+4. No free spot left: one more try to buy must be refused BEFORE paying ("No free garage spot").
+5. Save into the next empty slot (11), restart, load it, look again.
+6. Drive: to the nearest garage with a bought car, in, out, a few hundred metres, back. Only that car, no crime, nobody touched. No save after it.
