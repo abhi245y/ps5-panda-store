@@ -72,8 +72,8 @@ Run 10: a fresh game and one load only, step 9c.
 2. 10e, second load, look only: the car is in the garage, storage as before, the price table found was the game's own (25,064 entries).
 3. Slowest tick 78 ms and 47 ms, no error line, nine save slots as before.
 
-Open: the car was not seen in the game, only in its inventory; My Vehicles shows only its own first row; nothing was saved, so whether the car
-survives saving and loading is not known.
+Open: the car was not seen in the game, only in its inventory; My Vehicles shows only its own first row; nothing was saved by us (the
+game's autosave had it, see run 11).
 
 **My Vehicles** was no fault: the page lists cars only after "Refresh parked list", and that button was locked. The purchase carries the mark the
 list asks for (`flags 00000060` in 10c). On the memory copy the game counts the player's own two cars, so their pages say "Owned".
@@ -84,14 +84,14 @@ list asks for (`flags 00000060` in 10c). On the memory copy the game counts the 
    had been saved, by the game's own autosave, and came back after closing and starting. "Nothing was saved" under run 10 was wrong.
 2. My Vehicles, "Refresh parked list": "Vehicle 1 of 1, asterope2", garage of house_20_6b73f22b, bay 1. The game counts 5 listings as owned.
 3. The nine normal slots are equal by content. The game writes its autosave while it starts, and touches the times of all files.
-Not tried: a save the player makes in the menu; walking to the car. Another purchase needs a free garage spot: the user's garage has one place.
+Not tried: a save the player makes in the menu (with the next run that buys something, into an empty slot); walking to the car. Another purchase needs a free garage spot: the user's garage has one place.
 
 ## Run 12a, 2026-12-27 11:19, build c3b0a8e: the controller, only looking
 
 1. The third hook went in and out; the game reacted to every button as usual. Named in the log: r3, down, left, circle, cross, touchpad, options, each pressed once
    or more. L3 did not arrive (the virtual pad had just connected again). Not pressed: the rest.
 2. 30 readings a second, one pad, none failed, never two at once, but on many threads: 1,304 of 1,652 not on the first one. So readings have numbers since then
-   (`turn` in pad.rs), and one that comes in too late counts for nothing.
+   (`turn` in pad.rs), and one after which a newer one has begun counts for nothing.
 3. On foot the game has "detonate explosives" on the cross's right and the small map on down. So the menu opens with R3 + down, not right.
 
 ## Run 12b and 12c

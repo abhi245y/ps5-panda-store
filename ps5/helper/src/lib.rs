@@ -152,7 +152,7 @@ pub extern "C" fn pad_hook(handle: c_int, data: *mut pad::Data) -> c_int {
     CONTROL.inside.fetch_add(1, AcqRel);
     // SAFETY: the function that was in this place, written there before the hook went in.
     let original: extern "C" fn(c_int, *mut pad::Data) -> c_int = unsafe { core::mem::transmute(CONTROL.original_pad.load(Relaxed) as usize) };
-    let turn = pad::turn();
+    let turn = pad::turn(handle);
     let result = original(handle, data);
     if CONTROL.state.load(Acquire) == READY && CONTROL.stop.load(Acquire) == 0 && !data.is_null() {
         let at = CONTROL.shared.load(Relaxed) as usize;

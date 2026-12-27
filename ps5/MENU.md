@@ -158,8 +158,8 @@ the menu would also act in the game.
 **Opening.** On the PC the page opens with the phone. Here two buttons together open it and close it, `LARP_PAD_OPEN=r3+down` until the user chooses (right is "detonate explosives" on foot) (KEYS has
 L3+R3). The game sees those two as well, once, when it opens. It opens only on foot, alive, free, in no cutscene; when that ends the menu closes.
 
-**Not known yet:** which thread reads the pad and how often; whether anything else in the game reads it by another way (0x6f52802); what bit 31 of the buttons
-("taken by the system") does to the readers of 0xe065fc8. All three can be counted by a hook that only looks: that is the first run.
+**Seen in run 12a:** 30 readings a second of one pad, never two at once, from many threads. A reading counts only when no newer one of that pad has begun
+(`turn` in pad.rs). Not seen: the system's bit 31, and whether 0x6f52802 reads as well.
 
 ## Old drawings
 
