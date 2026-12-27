@@ -1,4 +1,5 @@
-//! PS5 only: the line at a business for sale, in the game's own help box. No button, no buying.
+//! PS5 only: a line in the game's own help box: the one shopprompt.rs shows where the player stands (a door of a home of his),
+//! else the one at a business for sale. The button of the first is taken by ps5/split/pad.rs.
 //!
 //! The game keeps the text, not we. Each one is given a life of [`LIFE`] seconds, so it goes by
 //! itself when the mod is gone, however the mod ended. While the player stays, the next one is
@@ -41,8 +42,8 @@ const GET_ENTITY_COORDS: Addr = vise::ENTITY::GET_ENTITY_COORDS;
 const IN_ANY_VEHICLE: Addr = vise::PED::IS_PED_IN_ANY_VEHICLE;
 
 struct State {
-    /// The business whose text was posted last, and the text's id.
-    posted: Option<(usize, u64)>,
+    /// The line that was posted last, and its id.
+    posted: Option<(Line, u64)>,
     status: u64,
     next_look: u64,
     next_post: u64,
@@ -52,16 +53,33 @@ struct State {
 static OFF: AtomicBool = AtomicBool::new(false);
 static STATE: Mutex<State> = Mutex::new(State { posted: None, status: 0, next_look: 0, next_post: 0 });
 
+#[derive(Clone, Debug, PartialEq)]
+enum Line {
+    /// The business for sale with this number.
+    Sale(usize),
+    /// What shopprompt.rs shows.
+    Here(String),
+}
+impl Line {
+    fn text(&self) -> String {
+        match self {
+            Line::Sale(i) => BUSINESSES[*i].for_sale(),
+            // "Hold Y   Enter Watson Bay House": the PC's button.
+            Line::Here(s) => s.strip_prefix("Hold Y").map_or_else(|| s.clone(), |what| format!("Hold Triangle: {}", what.trim_start())),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 enum Do {
     Nothing,
-    Post(usize),
+    Post(Line),
     Clear,
     Forget,
 }
 
 /// What to do for the player at `at` (None: at no place), when the text of `posted` is `over` or not.
-fn decide(posted: Option<usize>, over: bool, at: Option<usize>) -> Do {
+fn decide(posted: Option<Line>, over: bool, at: Option<Line>) -> Do {
     match (posted, at) {
         (None, Some(i)) => Do::Post(i),
         (Some(p), Some(i)) if p == i => if over { Do::Post(i) } else { Do::Nothing },
@@ -168,9 +186,15 @@ pub(crate) fn tick(image: usize, handler: usize) {
         let r = call(image + GET_ENTITY_COORDS, &[me[0], me[1], 1]);
         let pos = [f32::from_bits(r[0] as u32), f32::from_bits((r[0] >> 32) as u32), f32::from_bits(r[1] as u32)];
         let riding = call(image + IN_ANY_VEHICLE, &[me[0], me[1], 0, 0, 0])[0] & 0xff != 0;
-        let last = s.posted.map(|p| p.0);
-        let at = place(pos, last).filter(|p| !riding && !crate::business::owns(BUSINESSES[p.0].key));
-        if let Some((_, id)) = s.posted {
+        let last = s.posted.as_ref().map(|p| p.0.clone());
+        let sale = match last { Some(Line::Sale(i)) => Some(i), _ => None };
+        // As menu.rs asks for the button: not while the menu is over it.
+        let here = larp_hle::settings::shop::door().filter(|_| !larp_hle::settings::ps5::is_open());
+        let at = here.map(|l| (Line::Here(l), 0.0)).or_else(|| {
+            place(pos, sale).filter(|p| !riding && !crate::business::owns(BUSINESSES[p.0].key)).map(|p| (Line::Sale(p.0), p.1))
+        });
+        let far = at.as_ref().map_or(0.0, |p| p.1);
+        if let Some(id) = s.posted.as_ref().map(|p| p.1) {
             let status = call(image + STATUS, &[HELP, id])[0] & 0xffff_ffff;
             if status != s.status {
                 tracing::info!("help: text {id}: {} (was {})", status, s.status);
@@ -178,22 +202,22 @@ pub(crate) fn tick(image: usize, handler: usize) {
             }
         }
         match decide(last, s.status == OVER, at.map(|p| p.0)) {
-            Do::Post(i) if now >= s.next_post => {
-                let b = &BUSINESSES[i];
-                let line = b.for_sale();
+            Do::Post(l) if now >= s.next_post => {
+                let line = l.text();
                 s.next_post = now + AGAIN_MS;
                 s.status = 0;
-                s.posted = in_one_go(|| if same_script() { post(image, &line) } else { None }).map(|id| (i, id));
-                match s.posted {
-                    Some((_, id)) => tracing::info!("help: text {id} posted {:.1} m from {}: {line}", at.map_or(0.0, |p| p.1), b.name),
+                s.posted = in_one_go(|| if same_script() { post(image, &line) } else { None }).map(|id| (l, id));
+                match &s.posted {
+                    Some((_, id)) => tracing::info!("help: text {id} posted {far:.1} m from its place: {line}"),
                     None => tracing::warn!("help: not posted: {line}"),
                 }
             }
             Do::Clear => {
                 let id = s.posted.take().map_or(0, |p| p.1);
                 call(image + CLEAR, &[HELP, id]);
-                s.next_post = now + 2_000;
-                tracing::info!("help: text {id} taken away, the player left");
+                // A line at a door changes with what he does there.
+                s.next_post = now + if larp_hle::settings::shop::door().is_some() { 300 } else { 2_000 };
+                tracing::info!("help: text {id} taken away");
             }
             Do::Forget => s.posted = None,
             Do::Nothing | Do::Post(_) => {}
@@ -227,13 +251,28 @@ mod tests {
 
     #[test]
     fn a_text_comes_stays_and_goes() {
+        let (three, door) = (|| Some(Line::Sale(3)), || Some(Line::Here("Hold Y   Enter A".into())));
         assert_eq!(decide(None, false, None), Do::Nothing);
-        assert_eq!(decide(None, false, Some(3)), Do::Post(3));
-        assert_eq!(decide(Some(3), false, Some(3)), Do::Nothing);
-        assert_eq!(decide(Some(3), true, Some(3)), Do::Post(3));
-        assert_eq!(decide(Some(3), false, None), Do::Clear);
-        assert_eq!(decide(Some(3), false, Some(4)), Do::Clear);
-        assert_eq!(decide(Some(3), true, None), Do::Forget);
+        assert_eq!(decide(None, false, three()), Do::Post(Line::Sale(3)));
+        assert_eq!(decide(three(), false, three()), Do::Nothing);
+        assert_eq!(decide(three(), true, three()), Do::Post(Line::Sale(3)));
+        assert_eq!(decide(three(), false, None), Do::Clear);
+        assert_eq!(decide(three(), false, door()), Do::Clear);
+        assert_eq!(decide(door(), false, door()), Do::Nothing);
+        assert_eq!(decide(door(), false, Some(Line::Here("Entering A.".into()))), Do::Clear);
+        assert_eq!(decide(three(), true, None), Do::Forget);
+    }
+
+    #[test]
+    fn every_line_at_a_door_names_the_ps5s_button_and_fits() {
+        for w in crate::shopentry::WAYS.iter() {
+            for what in ["Enter", "Leave"] {
+                let text = Line::Here(format!("Hold Y   {what} {}", w.name)).text();
+                assert_eq!(text, format!("Hold Triangle: {what} {}", w.name));
+                assert!(text.is_ascii() && bytes(&text).is_some(), "{text}");
+            }
+        }
+        assert_eq!(Line::Here("Entering A.".into()).text(), "Entering A.");
     }
 
     #[test]
