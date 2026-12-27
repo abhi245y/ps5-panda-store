@@ -307,7 +307,7 @@ unsafe fn log_tree(image: usize, inventory: u32, what: &str, guid: [u32; 4], dep
 }
 
 /// Logs what the player owns (both collections and the storage) and the whole record of each vehicle in it. Read only: to
-/// compare a car the game stored itself with a bought one. Of a car's parts only their number is logged, and at most
+/// compare a car the game stored itself with a bought one. Things that hold nothing and a car's parts are only counted, and at most
 /// 600 rows and a tenth of a second in all: a finished save owns thousands of things.
 ///
 /// # Safety
@@ -323,14 +323,21 @@ pub(crate) unsafe fn audit(image: usize, inventory: u32) {
         unsafe {
             // At most 6 levels below the top, as deep as a part of a part of a car lies.
             let mut left: Vec<_> = children(image, inventory, top).into_iter().map(|c| (c, 0)).collect();
+            let mut single = 0;
             while let Some((i, level)) = left.pop() {
-                rows += 1;
+                let vehicle = crate::shopvalet::vehicle_model(i.id);
+                let below = if level < 5 && vehicle.is_none() { children(image, inventory, i.guid) } else { Vec::new() };
+                // Only vehicles and what holds something: else the many small things use up the rows before the cars are reached.
+                let shown = vehicle.is_some() || !below.is_empty();
+                if shown { rows += 1 } else { single += 1 }
                 // The game's script waits meanwhile.
                 if rows > 600 || began.elapsed().as_millis() > 100 {
                     tracing::info!("shop audit {name}: cut after {} rows, {} ms; {} here, what is below them and the next collections not read", rows - 1, began.elapsed().as_millis(), left.len() + 1);
                     return;
                 }
-                let vehicle = crate::shopvalet::vehicle_model(i.id);
+                if !shown {
+                    continue;
+                }
                 let more = vehicle.map_or(String::new(), |model| {
                     // The words of the row that `item_of` leaves out: by SunshineGarage's findings 10 is 1 while the vehicle is out in the world.
                     let (mut key, mut out) = ([0u32; 16], [0u32; 64]);
@@ -341,10 +348,9 @@ pub(crate) unsafe fn audit(image: usize, inventory: u32) {
                     format!("vehicle {model:08x} row {ok} {:x?} parts {} {record}", &out[10..16], children(image, inventory, i.guid).len())
                 });
                 tracing::info!("shop audit {name}: {}{:08x}:{:08x} item {:08x} slot {:08x} count {} {more}", "  ".repeat(level), i.guid[2], i.guid[3], i.id, i.slot, i.count);
-                if level < 5 && vehicle.is_none() {
-                    left.extend(children(image, inventory, i.guid).into_iter().map(|c| (c, level + 1)));
-                }
+                left.extend(below.into_iter().map(|c| (c, level + 1)));
             }
+            tracing::info!("shop audit {name}: done, {rows} rows so far, {single} single things not shown, {} ms", began.elapsed().as_millis());
         }
     }
 }
