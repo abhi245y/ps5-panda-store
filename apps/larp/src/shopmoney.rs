@@ -1065,14 +1065,15 @@ const CHECK_CASH: &str = "Check your cash before continuing. Reload your save.";
 
 // The title refused an oversized 33894998 payer (0x59cd03f1, run
 // 110519) and the normal split then spent the owner's other accounts.
-// Admit one complete debit before starting any native request.
+// Admit one complete debit before starting any native request. Exactly at
+// its most it cannot take the $1 change either (PS5, 2026-12-27: refused).
 fn primary_candidate(p: &Purse, ask: Ask, who: &str) -> Option<(Item, u32)> {
     let Ask::Charge(price) = ask else { return None };
     if price == 0 || who == "a save after sleeping" || !p.confirmed
         || buckme::account(p).and_then(|c| buckme::change(c.count, ask)) == Some(-i64::from(price)) {
         return None;
     }
-    let c = p.mine.iter().copied().find(|c| c.count > PRIMARY_CAP && c.count > i64::from(price)
+    let c = p.mine.iter().copied().find(|c| c.count >= PRIMARY_CAP && c.count > i64::from(price)
         && p.ids.contains(&(c.parent, PRIMARY)))?;
     Some((c, price))
 }
@@ -2527,8 +2528,14 @@ mod payment_tests {
         p.mine[1].count = 2_000_000;
         assert!(primary_candidate(&p, Ask::Charge(1_650_000), shop).is_none());
         p.mine[1].count = 5401;
+        // At its most: the whole price from here. A dollar less has room for the change, and the ordinary way.
         p.mine[0].count = PRIMARY_CAP;
-        assert!(primary_candidate(&p, Ask::Charge(1), shop).is_none());
+        assert_eq!(primary_candidate(&p, Ask::Charge(4_400), shop).map(|c| (c.0.count, c.1)), Some((PRIMARY_CAP, 4_400)));
+        assert!(!p.can_receive(&p.mine[0]));
+        for less in [1, 4_400] {
+            p.mine[0].count = PRIMARY_CAP - less;
+            assert!(primary_candidate(&p, Ask::Charge(4_400), shop).is_none() && p.can_receive(&p.mine[0]), "{less}");
+        }
     }
 
     #[test]

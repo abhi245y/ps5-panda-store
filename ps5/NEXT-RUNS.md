@@ -201,3 +201,13 @@ Settings `runs/15.ini`: LARP_PARTS=modsave. The file is `/data/pandamart/journal
 
 Stop: a world taken for another in 15d, or none seen in 15c. Then no home or business of the mod's own is sold until it is understood.
 The PS5 build with the journal is a new one: not to be mixed with cc9c31e, the build of run 13.
+
+## Run 13 on 2026-12-27, 18:22 to 18:48: garage not bought, nothing lost
+
+- The account holds $85,000 at most: of $100,000 only $81,573 came in. The autosave keeps the balance over a start (85,000, then 84,987 after a $13 meal).
+- At exactly $85,000 the mod refuses every purchase: no room for the $1 change.
+- At $84,987: $4,400 taken in one charge, then `house_start`'s own check stopped it and the $4,400 came back exactly. Cause: the check asked for the free record
+  82f1e033; a house has only the donor's 3b79583b, put in by `house_price`. No add request was sent. Slot 10 is empty, slots 1 to 9 unchanged.
+- Written, NOT built or tested or reviewed: the check reads the cost itself (`takes_no_cash`), three reasons with their own log line (`house_stop`); a full account
+  pays by the way for over-full ones (`primary_candidate`, `>=`).
+- Next: build, unit tests, faults put back, Codex, PS5 build, then READY: garage alone, the car into it, slot 10, restart, look. Settings `runs/13h.ini`, no money step.
