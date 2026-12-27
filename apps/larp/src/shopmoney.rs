@@ -1269,11 +1269,10 @@ pub(crate) unsafe fn deposit_business(image: usize, inventory: u32, all: &[Item]
 /// never fall through to another charge or a second payment route.
 unsafe fn wallet_payment(image: usize, inventory: u32, p: &Purse, all: &[Item], ask: Ask, who: &str) -> Result<Option<i64>, String> {
     let save = crate::modsave::generation();
-    let (who, _, wallet) = receipts(who);
-    // PS5: what is owed back was seen to be gone, and an income does not touch the charge's price: it is still given.
-    if !(cfg!(feature = "ps5") && who == "a refund") && *UNCERTAIN.lock().unwrap_or_else(|e| e.into_inner()) == Some(save) {
+    if *UNCERTAIN.lock().unwrap_or_else(|e| e.into_inner()) == Some(save) {
         return Err(CHECK_CASH.into());
     }
+    let (who, _, wallet) = receipts(who);
     let mut receipt = wallet.lock().unwrap_or_else(|e| e.into_inner());
     let change = if who == "a refund" {
         let Some(previous) = receipt.take() else { return Ok(None) };
@@ -2060,8 +2059,8 @@ unsafe fn charge_next(image: usize, job: &mut Job, this: i64, state: Option<i32>
         tracing::error!("money: #{id}: the game has not ended this charge, no more payments");
         *UNCERTAIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(crate::modsave::generation());
     }
-    // PS5: refused, yet exactly this much is gone: not a payment. It is given back below, and nothing is delivered.
-    let failed: Option<u32> = if this == -amount && !(cfg!(feature = "ps5") && state == Some(6)) {
+    // PS5: refused or not ended, yet exactly this much is gone: not a payment. It is given back below, and nothing is delivered.
+    let failed: Option<u32> = if this == -amount && !(cfg!(feature = "ps5") && (state == Some(6) || still_out(state))) {
         plan.paid += amount;
         plan.taken.push((payer, amount));
         // Remembered: a stack the title takes (what matters for the owner's
