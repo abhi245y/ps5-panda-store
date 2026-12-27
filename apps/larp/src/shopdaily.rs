@@ -112,7 +112,7 @@ impl Receipt {
             }
         }
         // PS5: its record is gone and exactly this much came to this account. Else no takings would come until the next load.
-        if cfg!(feature = "ps5") && expired && state.is_none() && got == i64::from(self.amount) {
+        if cfg!(feature = "ps5") && !self.held && expired && state.is_none() && got == i64::from(self.amount) {
             return Result::Credited(self.amount);
         }
         if got == 0 && (self.live.is_none() || state == Some(6)) { return Result::Refused; }
@@ -184,6 +184,8 @@ mod tests {
         assert_eq!(r.observed(Some(after), None, false), Result::Waiting);
         assert_eq!(r.observed(Some(after), None, true), if cfg!(feature = "ps5") { Result::Credited(500) } else { Result::Uncertain });
         assert_eq!(r.observed(Some(Item { count: 1499, ..after }), None, true), Result::Uncertain);
+        // Later the same amount can be other money.
+        assert_eq!(Receipt { held: true, ..r }.observed(Some(after), None, true), Result::Uncertain);
         assert_eq!(r.observed(Some(r.target), Some(5), false), Result::Waiting);
         assert_eq!(r.observed(Some(after), Some(5), true), Result::Credited(500));
         assert_eq!(r.observed(Some(Item { count: 1200, ..after }), Some(5), false), Result::Credited(200));
