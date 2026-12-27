@@ -1,5 +1,6 @@
 //! The player's controller, on the payload's side: what the helper's hook noted (../../split/pad.rs) becomes the menu's keys.
-use super::pad::{DOWN, LEFT, Pad, RIGHT, UP};
+pub use super::pad::CROSS;
+use super::pad::{DOWN, LEFT, Pad, RIGHT, STICK, UNKNOWN, UP};
 use crate::modaddr::{Addr, vise};
 use crate::shop::call;
 use larp_hle::settings::menu as key;
@@ -9,7 +10,6 @@ use std::sync::atomic::Ordering::*;
 const L1: u32 = 0x400;
 const R1: u32 = 0x800;
 const CIRCLE: u32 = 0x2000;
-pub const CROSS: u32 = 0x4000;
 const KEYS: [(u32, u32); 8] =
     [(UP, key::UP), (DOWN, key::DOWN), (LEFT, key::LEFT), (RIGHT, key::RIGHT), (CROSS, key::CONFIRM), (CIRCLE, key::BACK), (L1, key::PREV_PAGE), (R1, key::NEXT_PAGE)];
 const NAMES: [(&str, u32); 16] = [
@@ -58,6 +58,9 @@ impl Hands {
     }
 
     fn came_together(&mut self, held: u32, all: u32) -> bool {
+        if held & UNKNOWN != 0 {
+            return false;
+        }
         let are = held & all == all;
         let were = std::mem::replace(&mut self.were, are);
         are && !were
@@ -96,8 +99,9 @@ impl Hands {
     }
 }
 
-/// The menu's keys for these buttons.
+/// The menu's keys for these buttons and the stick's directions.
 pub fn keys(buttons: u32) -> u32 {
+    let buttons = buttons | buttons >> STICK & (UP | DOWN | LEFT | RIGHT);
     KEYS.iter().filter(|k| buttons & k.0 != 0).fold(0, |all, k| all | k.1)
 }
 
@@ -152,7 +156,10 @@ mod tests {
         let all = 0x24;
         assert!(!h.came_together(all, all), "down since before the mod began");
         assert!(!h.came_together(0x4, all) && h.came_together(all | 1, all) && !h.came_together(all, all));
+        assert!(!h.came_together(UNKNOWN, all) && !h.came_together(all, all), "a bad reading is not letting go");
         assert!(!h.came_together(RIGHT, all) && h.came_together(all, all));
         assert_eq!(keys(CROSS | UP | 0x4), key::CONFIRM | key::UP);
+        assert!(!h.came_together(0, all) && !h.came_together(0x4 | RIGHT << STICK, all), "walking to the right with R3");
+        assert_eq!(keys(RIGHT << STICK), key::RIGHT);
     }
 }

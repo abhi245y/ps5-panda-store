@@ -378,5 +378,15 @@ What is tied to a version today:
 4. Item keys, prices, scripts: read from the game at run time; a changed one is refused by the shop's own checks, not guessed.
 
 The system: our virtual pad program for tests exits at once on 14.42 (another build of it works). So the payload's self-test runs there first, without the game.
+**What the first look at 14.42 showed (2026-12-27).** The program of 01.003.001 does not begin at 0x400000 but was at 0x18880000 in the one start seen; it has to be
+looked up (mappings named "executable"). Its data reads well. Its code reads as zeros through ps5debug-ng, with "ok" as the answer; on 13.00 the same read gives
+the code. So the copy of that day has no code, and no address can be found in it. Open, each to be answered before anything is built on it:
+1. The code for the search: the console's FTP server gives program files decrypted (`SELF ON`, used by the Dcord work for system files). To be tried with the game's
+   own eboot.bin; the switch is for the whole server, so it is off again right after.
+2. The checks in `loader/common.h` and `screen_known` read code. There they need other proof: the sum over the read-only block, which can be read, is enough for the version.
+3. The script hook changes five bytes of code. If 14.42 does not take that write, the hook must go into a pointer in the data, as the screen and the pad do.
+   Not tried, and not to be tried on the running game before a harmless test in a program of our own.
+4. Whether the helper gets memory that may run code there.
+
 Order: copy the new version's program, `tools/find_version.py`, the rest by hand, both reviews, self-test on 14.42, a look-only run, then a purchase.
 Until all of that has passed on 14.42, no text says that 01.003.001 is supported.

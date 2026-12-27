@@ -82,6 +82,10 @@ if __name__ == "__main__":
         name, a, b, _, prot = struct.unpack("<32sQQQH", rx(58))
         maps.append((name.split(b"\0")[0].decode(errors="replace"), a, b, prot))
     parts = program(maps) if MODE is None else writable(program(maps)) + (heaps(maps) if MODE == "--all" else [])
+    if OTHER:  # 01.003.001 lies elsewhere at every start (0x18880000 on 2026-12-27); its pieces have this name
+        parts = sorted((m for m in maps if m[0] == "executable"), key=lambda m: m[1])
+        if not parts or parts[0][3] != 5 or any(a[2] != b[1] for a, b in zip(parts, parts[1:])): sys.exit("the program is not one block that begins with its code")
+        if parts[-1][2] - parts[0][1] > 400 << 20: sys.exit("more than 400 MB: ask the user")
     if MORE and not (OUT / "maps.json").exists(): sys.exit(f"there is no copy {LABEL}")
     if MODE == "--aux": parts = joined(m for m in writable(maps) if m[0].startswith("(aux"))
     if MODE == "--add":
@@ -102,6 +106,8 @@ if __name__ == "__main__":
             for at in range(a, b, STEP):
                 if stopped: sys.exit(f"stopped at {at:#x}, {part.name} is not whole")
                 n = min(STEP, b - at); got = read(at, n)
+                if prot & 4 and at == a and got is not None and not any(got):  # 14.42 with ps5debug-ng, 2026-12-27: "ok", and zeros
+                    sys.exit("the code reads as zeros: this console does not give it")
                 if got is None: bad.append(hex(at)); got = bytes(n)
                 digest.update(got)
                 if OTHER: time.sleep(0.25)  # the game goes on in between

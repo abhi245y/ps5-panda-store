@@ -148,8 +148,8 @@ the menu would also act in the game.
 
 | Case | What happens |
 |---|---|
-| Death, arrest, a cutscene, a mission starts, getting into a car | the payload sees it at its next tick (on foot, alive and in control: the shop's own rule), closes the menu, gives back |
-| Phone call | the same, by the phone's state; if it is not seen, the player closes with circle and the phone still rings |
+| Death, arrest, a cutscene, a change of player, getting into a car | the payload sees it within 0.2 s, closes the menu, gives back |
+| A mission starts, a phone call | not seen (none of the known natives tells it): the player closes with circle; a cutscene closes it |
 | Pause menu | cannot open while the pad is taken. If the system opens it: no beat, given back after 500 ms, the menu hides |
 | PS button | the system takes that itself, the hook does not touch it. What is still down when its panel closes is no press for the menu |
 | Payload stopped in order | flag off, buttons let go or 2 s, pointer put back, only then the helper goes: the same order as the screen's hook |
