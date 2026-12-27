@@ -1,15 +1,21 @@
 /* A copy of the playing profile's saves of this game, made before anything is put into the game. No copy, no start.
- * Each file is read again and compared: the game may be writing one just then. Copies are never overwritten or removed. */
+ * Each file is read again and compared: the game may be writing one just then. Copies are never overwritten. Of each
+ * profile and game the first copy stays, from before the mod, and the newest three; older ones in between are removed. */
 #pragma once
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
+
+#define NO_SPACE "there is not enough free space"
+#define COPIES 64
+typedef char Name[64];
 
 static bool all_of(int fd, char *at, size_t size, bool out) {
     while (size) {
@@ -44,7 +50,7 @@ static long long copy_sure(const char *from, const char *to, const char *folder,
     for (int i = 0; i < 3; ++i) {
         if (i) { unlink(to); sleep(1); }
         if (stat(from, &s)) { *why = "a save could not be read"; return -1; }
-        if (statvfs(folder, &disk) || (unsigned long long)disk.f_bavail * disk.f_frsize < (unsigned long long)s.st_size + (256u << 20)) { *why = "there is not enough free space"; return -1; }
+        if (statvfs(folder, &disk) || (unsigned long long)disk.f_bavail * disk.f_frsize < (unsigned long long)s.st_size + (256u << 20)) { *why = NO_SPACE; return -1; }
         long long n = copy_file(from, to, false);
         if (n >= 0 && copy_file(from, to, true) == n) return n;
     }
@@ -84,4 +90,55 @@ static int copy_saves(const char *from, const char *to, long long *bytes, const 
     }
     closedir(d);
     return *why ? 0 : files;
+}
+static int by_name(const void *a, const void *b) { return strcmp(a, b); }
+/* The copies in FOLDER whose name is BEGIN and a time as 20261228-041250, the oldest first. Nothing else there counts. */
+static int copies(const char *folder, const char *begin, Name names[COPIES]) {
+    DIR *d = opendir(folder);
+    int n = 0;
+    for (struct dirent *e; d && n < COPIES && (e = readdir(d));) {
+        const char *t = e->d_name + strlen(begin);
+        if (strncmp(e->d_name, begin, strlen(begin)) || strlen(t) != 15 || strspn(t, "0123456789") != 8 || t[8] != '-' || strspn(t + 9, "0123456789") != 6 || strlen(e->d_name) >= sizeof(Name)) continue;
+        strcpy(names[n++], e->d_name);
+    }
+    if (d) closedir(d);
+    qsort(names, (size_t)n, sizeof(Name), by_name);
+    return n;
+}
+/* Whether the copy TO still holds just what is in FROM. */
+static bool same_saves(const char *from, const char *to) {
+    char a[1024], b[1024];
+    struct stat s;
+    int files = 0;
+    bool same = true;
+    DIR *d = opendir(from);
+    for (struct dirent *e; d && same && (e = readdir(d));) {
+        if (snprintf(a, sizeof(a), "%s/%s", from, e->d_name) >= (int)sizeof(a) || snprintf(b, sizeof(b), "%s/%s", to, e->d_name) >= (int)sizeof(b) || stat(a, &s)) same = false;
+        else if (S_ISREG(s.st_mode)) { same = copy_file(a, b, true) >= 0; ++files; }
+    }
+    if (d) closedir(d);
+    /* A save deleted since then is a change too. The console's list of the saves lies in the copy only. */
+    d = opendir(to);
+    for (struct dirent *e; d && (e = readdir(d));) files -= e->d_name[0] != '.' && strcmp(e->d_name, "savedata.db");
+    if (d) closedir(d);
+    return d && same && !files;
+}
+/* Takes away what is between the first copy and the newest three: files only, then the empty folder. How many went. */
+static int thin_out(const char *folder, const char *begin) {
+    static Name names[COPIES];
+    char at[512], file[1024];
+    struct stat s;
+    int n = copies(folder, begin, names), gone = 0;
+    for (int i = 1; i < n - 3; ++i) {
+        if (snprintf(at, sizeof(at), "%s/%s", folder, names[i]) >= (int)sizeof(at) || lstat(at, &s) || !S_ISDIR(s.st_mode)) continue;
+        DIR *d = opendir(at);
+        for (struct dirent *e; d && (e = readdir(d));) {
+            /* Only what the mod itself puts there. */
+            if (strncmp(e->d_name, "sdimg_", 6) && strcmp(e->d_name, "savedata.db")) continue;
+            if (snprintf(file, sizeof(file), "%s/%s", at, e->d_name) < (int)sizeof(file)) unlink(file);
+        }
+        if (d) closedir(d);
+        gone += !rmdir(at);
+    }
+    return gone;
 }
