@@ -661,7 +661,7 @@ pub static LISTS: AtomicU64 = AtomicU64::new(0);
 
 /// Whether this press may not go to the pages: nothing proven is under the cursor, or a purchase is still under way.
 /// Kept until that one is over it would buy a second time.
-fn left_out(st: &mut State, act: u32, now: u64) -> bool {
+fn left_out(image: usize, st: &mut State, act: u32, now: u64) -> bool {
     if act & key::CONFIRM == 0 {
         return false;
     }
@@ -677,6 +677,8 @@ fn left_out(st: &mut State, act: u32, now: u64) -> bool {
             return true;
         }
         st.asked = now;
+        // SAFETY: on the work thread within a tick.
+        unsafe { crate::shop::pressed(image) };
     }
     false
 }
@@ -725,7 +727,7 @@ fn by_hand(image: usize, st: &mut State, p: &super::pad::Pad, now: u64) {
     app::freshen(); // a new price, before anybody says yes to the old one
     // Also the page may have come between the press and this tick, or just before the press (pad.rs, `cross`).
     let seen = p.cross.load(Relaxed) == seq && pages::number() == st.number;
-    if pressed & hands::CROSS != 0 && (!seen || left_out(st, key::CONFIRM, now)) {
+    if pressed & hands::CROSS != 0 && (!seen || left_out(image, st, key::CONFIRM, now)) {
         pressed &= !hands::CROSS;
         st.hands.forget(hands::CROSS);
     }
@@ -786,7 +788,7 @@ pub(crate) fn tick(image: usize) {
         OPEN => app::open(),
         CLOSE => app::close(),
         _ if act != 0 && app::is_open() => {
-            if left_out(&mut st, act, now) {
+            if left_out(image, &mut st, act, now) {
                 act = 0;
             }
             app::input(act);

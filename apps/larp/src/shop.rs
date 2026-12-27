@@ -1720,6 +1720,24 @@ struct Owed {
     since: Instant,
 }
 static OWED: std::sync::Mutex<Option<Owed>> = std::sync::Mutex::new(None);
+/// PS5: who pressed Buy in the menu, until the shop takes the press up.
+static ASKER: std::sync::Mutex<Option<[u64; 3]>> = std::sync::Mutex::new(None);
+
+/// The player presses Buy now.
+///
+/// # Safety
+/// As [`who`].
+#[cfg(feature = "split")]
+pub(crate) unsafe fn pressed(image: usize) {
+    // SAFETY: by contract.
+    *ASKER.lock().unwrap_or_else(|e| e.into_inner()) = Some(unsafe { who(image) });
+}
+
+/// Whether a press by `asker` may be paid by `payer`. No asker: a test's own way in.
+fn may_pay(asker: Option<[u64; 3]>, payer: [u64; 3]) -> bool {
+    asker.is_none_or(|a| a == payer)
+}
+
 /// PS5: who paid for the purchase under way (`PAID`); only that player gets money back.
 static PAYER: std::sync::Mutex<[u64; 3]> = std::sync::Mutex::new([0; 3]);
 
@@ -2782,6 +2800,11 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
             return false;
         }
         let inventory = call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32;
+        if cfg!(feature = "ps5") && !may_pay(ASKER.lock().unwrap_or_else(|e| e.into_inner()).take(), [me[0], me[1], u64::from(inventory)]) {
+            tracing::warn!("shop pay: {name}: not bought: another player pressed Buy");
+            menu::status_args("{0} not bought. {1}", &[&name, &"The game changed the player."]);
+            return true;
+        }
         let deed = crate::shopentry::is_deed(key) || uses_hangar(key) || key == med::KEY;
         if !deed && (HOUSES.contains(&key) || HOMES.contains(&key))
             && call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(key), 0])[0] as i64 > 0
@@ -3621,11 +3644,41 @@ struct House {
     request: u64,
     payers: Vec<[u32; 4]>,
     cash_before: i64,
-    /// Since the request was sent or, once `ended`, since its end was seen.
     since: Instant,
-    ended: bool,
     /// The player who asked and, on the PS5, paid.
     who: [u64; 3],
+    watch: Watch,
+}
+
+/// PS5: a paid home on its way, under the rules of a paid vehicle.
+struct Watch {
+    /// Since the request was sent or, once `ended`, since its end was seen. Stands still without a player ([`pause`]).
+    since: Instant,
+    away: Option<Instant>,
+    ended: bool,
+    /// Seen once is there for good: a later look may fail to read it.
+    came: Option<[u32; 4]>,
+}
+impl Watch {
+    fn new() -> Watch {
+        Watch { since: Instant::now(), away: None, ended: false, came: None }
+    }
+
+    /// As in [`paid_next`]. `seen`: the home as it is in the inventory now; only asked while the player is the one who paid.
+    fn next(&mut self, same: Option<bool>, state: Option<i32>, seen: impl FnOnce() -> Option<[u32; 4]>) -> Paid {
+        if !pause(&mut self.since, &mut self.away, same.is_some()) {
+            return Paid::Wait;
+        }
+        if same == Some(true) {
+            if !self.ended && matches!(state, Some(5) | Some(6) | None) {
+                (self.ended, self.since) = (true, Instant::now());
+            }
+            if self.came.is_none() {
+                self.came = seen();
+            }
+        }
+        paid_next(same, true, self.came.is_some(), state, self.since.elapsed().as_secs())
+    }
 }
 
 /// `LARP_SHOP_BUY=houses`: the houses still to ask for, one after another.
@@ -3714,9 +3767,11 @@ unsafe fn house_start(image: usize, key: u32) -> Result<House, String> {
         MORE_PAYERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
         tracing::info!("shop house: {key:#010x}: free {free}, keys {keys:x?}: add request {request:#x}, cost key {cost:#x}, paying from {:x?} ({})", payer.guid, payer.count);
         if request == 0 {
+            #[cfg(feature = "ps5")]
+            crate::ps5::unlock::over(key);
             return Err("The game refused the purchase.".into());
         }
-        Ok(House { inventory, key, parent, request, payers, cash_before: total, since: Instant::now(), ended: false, who: me })
+        Ok(House { inventory, key, parent, request, payers, cash_before: total, since: Instant::now(), who: me, watch: Watch::new() })
     }
 }
 
@@ -3729,17 +3784,15 @@ fn house_tick() {
     // SAFETY: inside a script's call of a native, on its thread; reads.
     unsafe {
         let state = request_state(image, h.inventory, h.request);
-        let over = matches!(state, Some(5) | Some(6) | None);
+        let find = |h: &House| children(image, h.inventory, h.parent).into_iter().find(|c| c.id == h.key).map(|c| c.guid);
         if cfg!(feature = "ps5") {
-            // The rules of a paid vehicle: asked for once, and its price goes back only when it did not come.
-            let same = same_player(who(image), h.who);
-            if same == Some(true) && over && !h.ended {
-                (h.ended, h.since) = (true, Instant::now());
-                #[cfg(feature = "ps5")]
-                crate::ps5::unlock::over(h.key);
+            let (inventory, parent, key) = (h.inventory, h.parent, h.key);
+            let next = h.watch.next(same_player(who(image), h.who), state, || children(image, inventory, parent).iter().find(|c| c.id == key).map(|c| c.guid));
+            #[cfg(feature = "ps5")]
+            if h.watch.ended {
+                crate::ps5::unlock::over(key);
             }
-            let there = same == Some(true) && children(image, h.inventory, h.parent).iter().any(|c| c.id == h.key);
-            match paid_next(same, true, there, state, h.since.elapsed().as_secs()) {
+            match next {
                 Paid::Wait => return,
                 Paid::Drop => {
                     tracing::warn!("shop house: {name}: the player is another one since the request, nothing more is done");
@@ -3747,19 +3800,20 @@ fn house_tick() {
                     *guard = None;
                     return;
                 }
+                // Money goes back only for a home that was never seen.
                 Paid::Go | Paid::Kept | Paid::Back(_) => {}
             }
-        } else if !over && h.since.elapsed().as_secs() < 30 {
+        } else if !matches!(state, Some(5) | Some(6) | None) && h.since.elapsed().as_secs() < 30 {
             return;
         }
-        let new = children(image, h.inventory, h.parent).into_iter().find(|c| c.id == h.key);
+        let new = if cfg!(feature = "ps5") { h.watch.came } else { find(h) };
         let left: i64 = h.payers.iter().filter_map(|g| get_item(image, h.inventory, *g)).map(|c| c.count).sum();
         let paid = h.cash_before - left;
         match new {
             Some(p) => {
                 let mut garages = 0;
                 let mut bays = 0;
-                for holder in children(image, h.inventory, p.guid) {
+                for holder in children(image, h.inventory, p) {
                     for g in children(image, h.inventory, holder.guid) {
                         if let Some(n) = player_bays(holder.slot, &g) {
                             garages += 1;
@@ -3768,7 +3822,7 @@ fn house_tick() {
                     }
                 }
                 let paid = PAID.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|x| x.0 == h.key).map_or(paid, |x| i64::from(x.1));
-                tracing::info!("shop house: done: {name}: bought for {}, {garages} garages (item {:08x}:{:08x})", crate::shopmoney::money(paid), p.guid[2], p.guid[3]);
+                tracing::info!("shop house: done: {name}: bought for {}, {garages} garages (item {:08x}:{:08x})", crate::shopmoney::money(paid), p[2], p[3]);
                 // A home of the mod's: its bed only until its packs are bought.
                 crate::shoprooms::home_bought(h.key);
                 // "Garage spots", as the app's page names them.
@@ -4516,6 +4570,40 @@ mod purchase_tests {
             assert!(r.faults.is_empty(), "{:?}", r.faults);
             assert_eq!(r.values[setting as usize], 23_456.0, "{name}");
         }
+    }
+
+    #[test]
+    fn a_paid_garage_is_never_paid_back_once_it_was_seen() {
+        let garage = Some([0x8000_0000, 0, 1, 2]);
+        let late = |w: &mut Watch, secs| w.since -= std::time::Duration::from_secs(secs);
+        // Seen while the request is still open, then a look that cannot read it.
+        let mut w = Watch::new();
+        assert_eq!(w.next(Some(true), Some(1), || garage), Paid::Wait);
+        assert_eq!(w.next(Some(true), Some(5), || None), Paid::Go);
+        assert_eq!(w.came, garage);
+        // Never seen: the money, but not before it had its time after the end of the request.
+        let mut w = Watch::new();
+        late(&mut w, 29);
+        assert_eq!(w.next(Some(true), Some(5), || None), Paid::Wait);
+        late(&mut w, 29);
+        assert_eq!(w.next(Some(true), Some(5), || None), Paid::Wait);
+        late(&mut w, 2);
+        assert!(matches!(w.next(Some(true), Some(5), || None), Paid::Back(_)));
+        assert!(matches!(Watch::new().next(Some(true), Some(6), || None), Paid::Back(_)));
+        // A minute without a player does not count.
+        let mut w = Watch::new();
+        assert_eq!(w.next(None, Some(1), || panic!("nobody to ask about")), Paid::Wait);
+        w.away = w.away.map(|a| a - std::time::Duration::from_secs(60));
+        late(&mut w, 60);
+        assert_eq!(w.next(Some(true), Some(1), || None), Paid::Wait);
+        // Another player.
+        assert_eq!(Watch::new().next(Some(false), Some(5), || panic!("another inventory")), Paid::Drop);
+    }
+
+    #[test]
+    fn only_who_pressed_buy_pays() {
+        let (lucia, jason) = ([1, 2, 3], [4, 5, 6]);
+        assert!(may_pay(Some(lucia), lucia) && may_pay(None, jason) && !may_pay(Some(lucia), jason));
     }
 
     #[test]
