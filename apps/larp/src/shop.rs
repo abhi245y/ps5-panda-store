@@ -324,7 +324,7 @@ pub(crate) unsafe fn audit(image: usize, inventory: u32) {
             while let Some((i, level)) = left.pop() {
                 let record = crate::shopvalet::vehicle_model(i.id).and_then(|_| vehicle_data(image, inventory, i.guid));
                 tracing::info!("shop audit {name}: {}{:08x}:{:08x} item {:08x} slot {:08x} count {} {}", "  ".repeat(level), i.guid[2], i.guid[3], i.id, i.slot, i.count, record.map_or(String::new(), |r| format!("record {r:x?}")));
-                if level < 6 {
+                if level < 5 {
                     left.extend(children(image, inventory, i.guid).into_iter().map(|c| (c, level + 1)));
                 }
             }
@@ -2629,6 +2629,9 @@ fn buy_now(now: u64) {
                 // never had it delivered: the line sent him to the garages.)
                 let text = if crate::shoprooms::yacht::yacht_of(b.key).is_some() {
                     format!("{} is now yours, {price}. To have it brought to you, open My Vehicles on the phone and choose Request.", name(b.key))
+                } else if parked && cfg!(feature = "ps5") {
+                    // Not "it is in your garage": there the bought car was not to be seen (run 14c), by phone it came (run 14e).
+                    format!("{} is now yours, {price}. Open Scooter Bros on the phone, pick it and choose Request to have it delivered. The delivery fee is shown before you confirm.", name(b.key))
                 } else if parked {
                     format!("{} is now yours, {price}. Find it in My Vehicles, under Garage.", name(b.key))
                 } else {

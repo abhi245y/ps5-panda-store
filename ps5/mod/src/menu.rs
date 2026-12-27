@@ -381,6 +381,10 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
     if let Some(k) = &page.kicker {
         s.text([x, TOP, w - money_w - 20.0, 30.0], 23, GREEN, LEFT, false, k);
     }
+    // On every page while a test's prices are read (shopconfig.rs), so that no picture of them passes for the real ones.
+    if crate::shopconfig::test_prices() {
+        s.text([x, TOP + 44.0, w, 34.0], 26, WARN, RIGHT, true, "TEST PRICES");
+    }
     let mark = if page.title_mark { 62.0 } else { 0.0 };
     if page.title_mark {
         s.panda(x + 24.0, TOP + 60.0, 24.0);

@@ -492,10 +492,12 @@ pub(crate) fn install() {
                     "This aircraft is too large for the hangar.".to_owned()
                 }
             } else {
-                format!(
-                    "{}. It parks in a free spot in one of your garages and shows in My Vehicles at once.",
-                    ["A car", "A motorcycle or bicycle", "A truck, van or service vehicle", "A boat"][class]
-                )
+                let what = ["A car", "A motorcycle or bicycle", "A truck, van or service vehicle", "A boat"][class];
+                if cfg!(feature = "ps5") {
+                    format!("{what}. It takes a free spot in one of your garages. To get it, open Scooter Bros on the phone, pick it and choose Request. A delivery fee applies.")
+                } else {
+                    format!("{what}. It parks in a free spot in one of your garages and shows in My Vehicles at once.")
+                }
             };
             (class, about, "vehicles")
         };
