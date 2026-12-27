@@ -87,6 +87,14 @@ list asks for (`flags 00000060` in 10c). On the memory copy the game counts the 
 4. Close, compare the nine old slots, start again, load exactly the new save.
 5. 11b, looking only: the car in the garage, $3,427 in the bank, both own cars in storage, My Vehicles as in 2, "the game counts 5 listings as owned".
 
+## Run 12, the controller (after both reviews)
+
+1. 12a, `LARP_PAD=look`, no purchase, no key: the hook only counts. Buttons pressed one by one on the virtual pad. Passed when the log names each of them, the
+   game still reacts to them, and it says how many threads and pads there are. This answers the three open questions in MENU.md.
+2. 12b, `LARP_PAD=on`, `LARP_PAD_OPEN=r3+right`: open, down, down, L1, R1, select a car (its page only), circle back to the start, close. A picture after each. Lucia must not
+   move or do anything while it is open, and must walk again right after. Then once: open, and stop the payload with the stop file while it is open.
+3. 12c: the user, with the real controller. No purchase unless the user presses Buy.
+
 ## The newer version, 01.003.001 (the other console, system 14.42)
 
 - Nothing was read there yet: ps5debug-ng was not running on 2026-12-27 at 04:23, and only the user loads it.
@@ -96,7 +104,7 @@ list asks for (`flags 00000060` in 10c). On the memory copy the game counts the 
 - Not covered by it: offsets inside the game's structures, scripts, item keys, prices.
 
 Later: with `LARP_SHOP_BUY=top` (a test switch) and a lasting read failure the log fills with the same warning.
-Later: a second press on "Buy" while a purchase is under way is kept and buys another one afterwards, as on the PC. Decide before the alpha.
+
 Later, from the review of 6cb377d (each of them refuses, none takes wrong money): one failed read while the prices are listed leaves that vehicle
-refused until the next load; a test purchase needs the parts `shopphone` and `buy`; before the controller comes, Select should wait until the helper
-has drawn the page; rows on a page of its own (parking lot, furniture) do not look locked there.
+refused until the next load; a test purchase needs the parts `shopphone` and `buy`; rows on a page of its own (parking lot, furniture) do not look
+locked there.

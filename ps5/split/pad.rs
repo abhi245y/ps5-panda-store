@@ -1,23 +1,49 @@
-//! Who gets the controller while the menu is open (../MENU.md, "The controller"). Not in the helper yet: for now only the
-//! tests on a computer use it. Meant to run in the helper, right after the game's own reading of a pad, on that thread:
-//! only `core`, no waiting, no calls. The payload cannot be asked there, it is outside and may be late or gone.
+//! Who gets the controller while the menu is open (../MENU.md, "The controller"). Runs in the helper, right after the game's
+//! own reading of a pad, on that thread: only `core`, no waiting, no calls. The payload cannot be asked there, it is outside
+//! and may be late or gone.
 //! The pad's fields: buttons at 0, sticks at 4 (left x, y, right x, y; 128 is the middle), triggers at 8 and 9, connected at 0x4c.
-use core::sync::atomic::{AtomicU32, Ordering::*};
+use core::cell::UnsafeCell;
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 
-/// In the shared memory.
+/// As much of the game's block as is looked at. Both places in the game that read a pad have room for 0x78 bytes.
+pub const BYTES: usize = 0x50;
+pub type Data = [u8; BYTES];
+
+/// In the shared memory, all 0 at first.
 #[repr(C)]
 #[derive(Default)]
 pub struct Pad {
     /// Written by the payload: 1, the menu takes the pad.
     pub want: AtomicU32,
-    /// Buttons that went down while it was taken. The hook only adds; the payload swaps it for 0.
+    /// What went down while it was taken, the left stick as directions too. The hook only adds; the payload swaps it for 0,
+    /// and empties it before each opening.
     pub pressed: AtomicU32,
-    /// What is down now, and the left stick (x, then y in the next byte), for as long as it is taken.
+    /// What is down now on the player's pad, the stick as directions too, taken or not. 0 while that is not known.
     pub held: AtomicU32,
-    pub stick: AtomicU32,
+    /// Only for the log: readings, failed or unplugged ones, those with the system's bit, those that found the hook at work.
+    pub reads: AtomicU32,
+    pub failed: AtomicU32,
+    pub system: AtomicU32,
+    pub met: AtomicU32,
+    /// Every button seen down so far, and which pads were read (a bit for each of the first 32 numbers, the rest in the last).
+    pub seen: AtomicU32,
+    pub handles: AtomicU32,
+    /// The thread that read first, and how many readings came from others.
+    pub others: AtomicU32,
+    pub thread: AtomicU64,
 }
 
-/// The hook's own, for the one pad the player uses.
+/// What stays hidden from the game on one pad, although the menu is closed: each button, stick and trigger until it was let
+/// go once, at the longest until `until`.
+#[derive(Clone, Copy)]
+struct Hide {
+    handle: i32,
+    buttons: u32,
+    away: u8,
+    until: u64,
+}
+
+/// The hook's own.
 pub struct Keep {
     /// The pad last used, -1 for none yet.
     handle: i32,
@@ -27,28 +53,36 @@ pub struct Keep {
     taken: bool,
     beat: u32,
     beat_at: u64,
-    /// Hidden from the game until let go once, or until `until`: buttons, and of `away` the sticks and triggers.
-    wait: u32,
-    wait_away: u8,
-    until: u64,
+    hide: [Hide; 4],
 }
 impl Keep {
-    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, beat: 0, beat_at: 0, wait: 0, wait_away: 0, until: 0 };
+    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, beat: 0, beat_at: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4] };
 }
 
 /// "The system has taken the buttons": the game knows it and has its own way for it.
 const SYSTEM: u32 = 1 << 31;
 const SILENT_NS: u64 = 500_000_000;
 const DRAIN_NS: u64 = 2_000_000_000;
+pub const UP: u32 = 0x10;
+pub const RIGHT: u32 = 0x20;
+pub const DOWN: u32 = 0x40;
+pub const LEFT: u32 = 0x80;
 
 /// What is not at rest: 1 the left stick, 2 the right one, 4 and 8 the triggers.
-fn away(data: &[u8; 0x50]) -> u8 {
+fn away(data: &Data) -> u8 {
     let stick = |at: usize| data[at].abs_diff(128) > 24 || data[at + 1].abs_diff(128) > 24;
     u8::from(stick(4)) | u8::from(stick(6)) << 1 | u8::from(data[8] > 8) << 2 | u8::from(data[9] > 8) << 3
 }
 
+/// The left stick as one direction of the cross, the one it is pushed to most. `was`: once down it lets go later than it came.
+fn cross(data: &Data, was: u32) -> u32 {
+    let (x, y) = (i32::from(data[4]) - 128, i32::from(data[5]) - 128);
+    let (way, far) = if x.abs() > y.abs() { (if x < 0 { LEFT } else { RIGHT }, x.abs()) } else { (if y < 0 { UP } else { DOWN }, y.abs()) };
+    if far > if was & way != 0 { 50 } else { 80 } { way } else { 0 }
+}
+
 /// Puts what `which` names (as in `away`) to rest.
-fn rest(data: &mut [u8; 0x50], which: u8) {
+fn rest(data: &mut Data, which: u8) {
     for (bit, at, to) in [(1, 4..6, 128), (2, 6..8, 128), (4, 8..9, 0), (8, 9..10, 0)] {
         if which & bit != 0 {
             data[at].fill(to);
@@ -58,73 +92,105 @@ fn rest(data: &mut [u8; 0x50], which: u8) {
 
 /// `result` is what the game's reading of `handle` answered (0: well), `data` what it wrote. `shows`: the menu is on the
 /// screen. `beat` goes up with every tick of the payload; `now` in ns.
-pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut [u8; 0x50], shows: bool, beat: u32, now: u64) {
+pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut Data, shows: bool, beat: u32, now: u64) {
     if beat != k.beat {
         (k.beat, k.beat_at) = (beat, now);
     }
-    let nothing_held = || {
-        p.held.store(0, Relaxed);
-        p.stick.store(0x8080, Relaxed);
-    };
+    // First of all, whatever pad this is and however its reading went: the time of giving back counts from the closing.
+    let taken = p.want.load(Acquire) != 0 && shows && now.saturating_sub(k.beat_at) < SILENT_NS;
+    if k.taken && !taken && k.handle >= 0 {
+        // All that is down at that pad's next good reading was meant for the menu, also the press that closed it.
+        let place = k.hide.iter().position(|h| h.handle == k.handle).or_else(|| k.hide.iter().position(|h| now >= h.until)).unwrap_or(0);
+        if let Some(h) = k.hide.get_mut(place) {
+            *h = Hide { handle: k.handle, buttons: u32::MAX, away: 15, until: now + DRAIN_NS };
+        }
+    }
+    k.taken = taken;
     if result != 0 || data[0x4c] == 0 {
         // The game sees that as it is. What was down or hidden is kept: it may be one bad reading.
+        p.failed.fetch_add(1, Relaxed);
         if k.handle == handle {
             k.gone = true;
-            nothing_held();
+            p.held.store(0, Relaxed);
         }
         return;
     }
     let raw = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
     let off = away(data);
-    let taken = p.want.load(Acquire) != 0 && shows && now.saturating_sub(k.beat_at) < SILENT_NS;
-    if k.handle != handle {
-        // Whoever presses something is the player, but not in the middle of the menu or of giving back.
-        let free = k.gone || !k.taken && k.wait == 0 && k.wait_away == 0;
-        if !free || raw & !SYSTEM == 0 && off == 0 {
+    if k.handle != handle && (k.gone || !k.taken) && (raw & !SYSTEM != 0 || off != 0) {
+        // Whoever presses something is the player, but not in the middle of the menu.
+        (k.handle, k.down) = (handle, if taken { 0 } else { u32::MAX });
+    }
+    let mine = k.handle == handle;
+    if mine {
+        k.gone = false;
+    }
+    if raw & SYSTEM != 0 {
+        p.system.fetch_add(1, Relaxed);
+        if mine {
+            // Its panel is open. Whatever is down afterwards was pressed for that, not for the menu.
+            k.down = u32::MAX;
+            p.held.store(0, Relaxed);
+        }
+        return;
+    }
+    if mine {
+        p.seen.fetch_or(raw, Relaxed);
+        let menu = raw | cross(data, k.down);
+        let new = menu & !k.down;
+        k.down = menu;
+        p.held.store(menu, Release);
+        if taken {
+            p.pressed.fetch_or(new, Release);
+            data[..4].fill(0);
+            rest(data, 15);
+            // Hidden already: what is still to be given back from the last time counts from the next closing.
             return;
         }
-        (k.handle, k.down, k.wait, k.wait_away) = (handle, if taken { 0 } else { raw }, 0, 0);
     }
-    k.gone = false;
-    if raw & SYSTEM != 0 {
-        // Its panel is open. Whatever is down afterwards was pressed for that, not for the menu.
-        k.down = u32::MAX;
-        nothing_held();
+    if let Some(h) = k.hide.iter_mut().find(|h| h.handle == handle) {
+        if now >= h.until {
+            (h.buttons, h.away) = (0, 0);
+        }
+        h.buttons &= raw;
+        h.away &= off;
+        data[..4].copy_from_slice(&(raw & !h.buttons).to_le_bytes());
+        rest(data, h.away);
+    }
+}
+
+struct Own(UnsafeCell<Keep>);
+// SAFETY: only used with BUSY held.
+unsafe impl Sync for Own {}
+static OWN: Own = Own(UnsafeCell::new(Keep::NEW));
+static BUSY: AtomicBool = AtomicBool::new(false);
+
+/// What the hook does with a reading. `thread`: a number for the thread it is on.
+pub fn reading(p: &Pad, handle: i32, result: i32, data: &mut Data, shows: bool, beat: u32, now: u64, thread: u64) {
+    p.reads.fetch_add(1, Relaxed);
+    p.handles.fetch_or(1 << handle.clamp(0, 31), Relaxed);
+    if p.thread.compare_exchange(0, thread, Relaxed, Relaxed).is_err_and(|first| first != thread) {
+        p.others.fetch_add(1, Relaxed);
+    }
+    // Another thread is at it: a few hundred steps, no more.
+    if !(0..2000).any(|_| !BUSY.swap(true, Acquire) || { core::hint::spin_loop(); false }) {
+        p.met.fetch_add(1, Relaxed);
+        // Not known whose pad this is. Rather nothing for the game than a press that was meant for the menu.
+        if result == 0 && p.want.load(Acquire) != 0 && shows {
+            data[..4].fill(0);
+            rest(data, 15);
+        }
         return;
     }
-    if taken && !k.taken {
-        p.pressed.store(0, Relaxed); // nothing from the last time
-    }
-    if !taken && k.taken {
-        // What is down now was meant for the menu, also the press that closed it.
-        (k.wait, k.wait_away, k.until) = (raw, off, now + DRAIN_NS);
-        nothing_held();
-    }
-    k.taken = taken;
-    let new = raw & !k.down;
-    k.down = raw;
-    if taken {
-        p.pressed.fetch_or(new, Release);
-        p.held.store(raw, Relaxed);
-        p.stick.store(u32::from(data[4]) | u32::from(data[5]) << 8, Relaxed);
-        data[..4].fill(0);
-        rest(data, 15);
-        return;
-    }
-    if now >= k.until {
-        (k.wait, k.wait_away) = (0, 0);
-    }
-    k.wait &= raw;
-    k.wait_away &= off;
-    data[..4].copy_from_slice(&(raw & !k.wait).to_le_bytes());
-    rest(data, k.wait_away);
+    // SAFETY: BUSY is ours.
+    after(p, unsafe { &mut *OWN.0.get() }, handle, result, data, shows, beat, now);
+    BUSY.store(false, Release);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     const CIRCLE: u32 = 0x2000;
-    const DOWN: u32 = 0x40;
     const L2: u32 = 1 << 8;
     const MS: u64 = 1_000_000;
 
@@ -151,7 +217,7 @@ mod tests {
             (u32::from_le_bytes(d[..4].try_into().unwrap()), d[4])
         }
     }
-    fn pad(buttons: u32, x: u8) -> [u8; 0x50] {
+    fn pad(buttons: u32, x: u8) -> Data {
         let mut d = [0; 0x50];
         d[..4].copy_from_slice(&buttons.to_le_bytes());
         d[4..8].copy_from_slice(&[x, 128, 128, 128]);
@@ -165,7 +231,7 @@ mod tests {
         let mut s = Stand::new();
         assert_eq!(s.read(DOWN, 200), (DOWN, 200));
         s.p.want.store(1, Relaxed);
-        // Held since before: no new press.
+        // Held since before: no new press, the stick neither.
         assert_eq!(s.read(DOWN, 200), (0, 128));
         assert_eq!(s.p.pressed.load(Relaxed), 0);
         s.read(0, 128);
@@ -173,6 +239,12 @@ mod tests {
         assert_eq!(s.read(DOWN, 128), (0, 128));
         s.read(0, 128);
         assert_eq!(s.p.pressed.swap(0, Relaxed), DOWN);
+        // The stick is a direction too, once for each push, and lets go later than it came.
+        for (x, held) in [(220, RIGHT), (190, RIGHT), (170, 0), (200, 0), (20, LEFT)] {
+            s.read(0, x);
+            assert_eq!(s.p.held.load(Relaxed), held, "{x}");
+        }
+        assert_eq!(s.p.pressed.load(Relaxed), RIGHT | LEFT);
     }
 
     #[test]
@@ -230,7 +302,7 @@ mod tests {
         after(&s.p, &mut s.k, 9, 0, &mut pad(0, 128), true, s.beat, s.now);
         let mut d = pad(DOWN, 9);
         after(&s.p, &mut s.k, 8, 0, &mut d, true, s.beat, s.now);
-        assert_eq!((d[0], d[4], s.p.pressed.load(Relaxed)), (0, 128, DOWN));
+        assert_eq!((d[0], d[4], s.p.pressed.load(Relaxed)), (0, 128, DOWN | LEFT));
     }
 
     #[test]
@@ -260,7 +332,7 @@ mod tests {
         s.read(DOWN, 0);
         s.p.pressed.store(0, Relaxed);
         assert_eq!(s.read(SYSTEM, 128), (SYSTEM, 128));
-        assert_eq!((s.p.held.load(Relaxed), s.p.stick.load(Relaxed)), (0, 0x8080));
+        assert_eq!(s.p.held.load(Relaxed), 0);
         s.read(CIRCLE, 128);
         assert_eq!(s.p.pressed.load(Relaxed), 0);
         // The menu goes while the panel is open.
@@ -269,6 +341,84 @@ mod tests {
         assert_eq!(s.read(CIRCLE, 128), (0, 128));
         s.read(0, 128);
         assert_eq!(s.read(CIRCLE, 128), (CIRCLE, 128));
+    }
+
+    /// One reading of pad `handle`, 8 ms later: what the game gets.
+    fn one(s: &mut Stand, handle: i32, result: i32, buttons: u32, shows: bool) -> u32 {
+        (s.now, s.beat) = (s.now + 8 * MS, s.beat + 1);
+        let mut d = pad(buttons, 128);
+        after(&s.p, &mut s.k, handle, result, &mut d, shows, s.beat, s.now);
+        u32::from_le_bytes(d[..4].try_into().unwrap())
+    }
+
+    #[test]
+    fn what_is_hidden_belongs_to_its_own_pad() {
+        // The pad that closed the menu fails, another one takes its place, the first comes back with the button still down.
+        let mut s = Stand::new();
+        s.p.want.store(1, Relaxed);
+        one(&mut s, 7, 0, CIRCLE, true);
+        s.p.want.store(0, Relaxed);
+        one(&mut s, 7, -1, 0, true);
+        assert_eq!(one(&mut s, 8, 0, DOWN, true), DOWN, "the other one never had the menu");
+        assert_eq!(one(&mut s, 7, 0, CIRCLE, true), 0);
+        assert_eq!(one(&mut s, 7, 0, 0, true), 0);
+        assert_eq!(one(&mut s, 7, 0, CIRCLE, true), CIRCLE);
+    }
+
+    #[test]
+    fn the_two_seconds_count_from_the_closing() {
+        let mut s = Stand::new();
+        s.p.want.store(1, Relaxed);
+        one(&mut s, 7, 0, CIRCLE, true);
+        s.p.want.store(0, Relaxed);
+        // Closed while the readings fail or the system's panel is open, for 2.4 s.
+        for i in 0..300 {
+            one(&mut s, 7, if i < 150 { -1 } else { 0 }, SYSTEM, true);
+        }
+        assert_eq!(one(&mut s, 7, 0, CIRCLE, true), CIRCLE);
+    }
+
+    #[test]
+    fn a_press_is_not_lost_when_the_menu_blinks() {
+        let mut s = Stand::new();
+        s.p.want.store(1, Relaxed);
+        one(&mut s, 7, 0, 0, true);
+        one(&mut s, 7, 0, DOWN, true);
+        one(&mut s, 7, 0, 0, true);
+        assert_eq!(one(&mut s, 7, 0, 0, false), 0);
+        one(&mut s, 7, 0, 0, true);
+        assert_eq!(s.p.pressed.load(Relaxed), DOWN);
+    }
+
+    #[test]
+    fn another_pad_after_an_unplugged_one_has_its_first_press() {
+        let mut s = Stand::new();
+        s.p.want.store(1, Relaxed);
+        one(&mut s, 7, 0, CIRCLE, true);
+        one(&mut s, 7, -1, 0, true);
+        s.p.want.store(0, Relaxed);
+        assert_eq!(one(&mut s, 8, 0, DOWN, true), DOWN);
+    }
+
+    #[test]
+    fn two_threads_at_once_never_give_a_press_of_the_menu_to_the_game() {
+        let p = Pad::default();
+        p.want.store(1, Relaxed);
+        let passed = AtomicU32::new(0);
+        std::thread::scope(|t| {
+            for thread in 1..=4u64 {
+                let (p, passed) = (&p, &passed);
+                t.spawn(move || {
+                    for i in 0..20_000u64 {
+                        let mut d = pad(DOWN, 128);
+                        reading(p, 7, 0, &mut d, true, 1 + i as u32, 1_000 * MS, thread);
+                        passed.fetch_add(u32::from(d[0] != 0), Relaxed);
+                    }
+                });
+            }
+        });
+        assert_eq!((passed.load(Relaxed), p.reads.load(Relaxed)), (0, 80_000));
+        assert!(p.others.load(Relaxed) > 0 && p.handles.load(Relaxed) == 1 << 7);
     }
 
     #[test]

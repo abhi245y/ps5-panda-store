@@ -1,11 +1,11 @@
 //! The shop's pages on the PS5's screen. The pages are PandaMart's own (settings/phoneapp.rs):
 //! here one of them becomes a list of shapes and texts, which the helper draws in the game
-//! (../../split/drawlist.rs, paint.rs). The part `menu`; what it takes from the player's
-//! controller is not written yet, so for now a test's keys drive it:
+//! (../../split/drawlist.rs, paint.rs). The part `menu`. The player's controller drives it (hands.rs), and a test's keys:
 //! `LARP_TEST_KEYS=open@20|down@22|ok@23|back@26|close@30` (seconds after the save is known).
 //! Only what is proven on the PS5 can be bought or changed here: [`works`].
 use super::channel::SCREEN_AT;
 use super::drawlist::*;
+use super::hands::{self, Hands};
 use crate::shop::look;
 use larp_gpu::phonescreen::{self as pages, Page, Row, RowKind};
 use larp_hle::settings::{menu as key, ps5 as app, shop};
@@ -648,10 +648,87 @@ struct State {
     /// What the button under the cursor asked for when the page was last drawn: the player presses that one.
     drawn: Option<u32>,
     told: (u32, u32),
+    hands: Hands,
+    next_look: u64,
+    /// Since when the helper has not drawn the newest list, although the menu is open.
+    behind: Option<u64>,
+    /// When something to buy was last asked for.
+    asked: u64,
 }
-static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, next_free: 0, next_side: 0, side: None, last: None, drawn: None, told: (0, 0) });
+static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, next_free: 0, next_side: 0, side: None, last: None, drawn: None, told: (0, 0), hands: Hands::NEW, next_look: 0, behind: None, asked: 0 });
 /// How many lists were given to the helper.
 pub static LISTS: AtomicU64 = AtomicU64::new(0);
+
+/// Whether this press may not go to the pages: nothing proven is under the cursor, or a purchase is still under way.
+/// Kept until that one is over it would buy a second time.
+fn left_out(st: &mut State, act: u32, now: u64) -> bool {
+    if act & key::CONFIRM == 0 {
+        return false;
+    }
+    let (level, _, on) = page_now();
+    let on = on.filter(|_| on == st.drawn);
+    if !allowed(act, &level, app::on_a_group(), on) {
+        tracing::info!("menu: a press on \"{}\" ({level}) is left out: not on the PS5 yet", shop::phone_app().2);
+        return true;
+    }
+    if on.is_some_and(crate::shop::road_vehicle) && level == "Item" {
+        if shop::asked() || !crate::shop::settled() || st.asked != 0 && now < st.asked + 1_000 {
+            tracing::info!("menu: a press on \"{}\" is left out: the last purchase is not over", shop::phone_app().2);
+            return true;
+        }
+        st.asked = now;
+    }
+    false
+}
+
+/// The player's controller: opens and closes the menu, and drives it while it shows.
+fn by_hand(image: usize, st: &mut State, p: &super::pad::Pad, now: u64) {
+    let (Some(s), held) = (screen(), p.held.load(Acquire)) else { return };
+    let toggled = st.hands.opens(held);
+    // SAFETY: on the work thread within a tick.
+    let leisure = |st: &mut State| {
+        st.next_look = now + 200;
+        unsafe { hands::at_leisure(image) }
+    };
+    if !app::is_open() {
+        if toggled && leisure(st) {
+            tracing::info!("pad: the menu opens");
+            p.pressed.store(0, Relaxed); // nothing from the last time
+            st.hands.forget(u32::MAX);
+            st.behind = None;
+            app::open();
+        }
+    } else if toggled || now >= st.next_look && !leisure(st) {
+        tracing::info!("pad: the menu closes: {}", if toggled { "asked to" } else { "the player is needed" });
+        app::close();
+    }
+    p.want.store(u32::from(app::is_open()), Release);
+    if !app::is_open() {
+        return;
+    }
+    // A press is for the page the player sees: until the helper has drawn the newest one it waits in its word.
+    // SAFETY: atomics in the mapped memory.
+    let drawn = unsafe { (*s).on.load(Acquire) == 1 && (*s).shown.load(Acquire) == (*s).seq.load(Acquire) };
+    if !drawn {
+        if now > *st.behind.get_or_insert(now) + 2_000 {
+            tracing::warn!("pad: the menu closes: it does not show");
+            app::close();
+            p.want.store(0, Release);
+        }
+        return;
+    }
+    st.behind = None;
+    let mut pressed = p.pressed.swap(0, AcqRel);
+    if pressed & hands::CROSS != 0 && left_out(st, key::CONFIRM, now) {
+        pressed &= !hands::CROSS;
+        st.hands.forget(hands::CROSS);
+    }
+    for buttons in st.hands.down(pressed, held) {
+        app::input(hands::keys(buttons));
+    }
+    // The circle on the first page closes it.
+    p.want.store(u32::from(app::is_open()), Release);
+}
 
 /// On every tick of the part `menu`.
 pub(crate) fn tick(image: usize) {
@@ -659,6 +736,10 @@ pub(crate) fn tick(image: usize) {
     // SAFETY: atomics in the mapped memory, here and below.
     unsafe { (*s).beat.fetch_add(1, Release) };
     if image == 0 || !crate::shop::save_known() {
+        // The beat goes on, so the helper must be told.
+        if let Some(p) = hands::pad() {
+            p.want.store(0, Release);
+        }
         return;
     }
     let now = crate::shop::now_ms();
@@ -689,20 +770,21 @@ pub(crate) fn tick(image: usize) {
     match act {
         OPEN => app::open(),
         CLOSE => app::close(),
-        _ if app::is_open() => {
-            let at = shop::phone_app().2;
-            let (level, _, on) = page_now();
-            if !allowed(act, &level, app::on_a_group(), on.filter(|_| on == st.drawn)) {
-                tracing::info!("menu: a press on \"{at}\" ({level}) is left out: not on the PS5 yet");
+        _ if act != 0 && app::is_open() => {
+            if left_out(&mut st, act, now) {
                 act = 0;
             }
             app::input(act);
-            if act != 0 {
-                // Let go again at once: a key held would repeat.
-                app::input(0);
-            }
+            // Let go again at once: a key held would repeat.
+            app::input(0);
         }
         _ => {}
+    }
+    if let Some(p) = hands::pad() {
+        st.hands.tell(p, now);
+        if *hands::ON {
+            by_hand(image, &mut st, p, now);
+        }
     }
     super::specs::tick(image, now);
     if app::is_open() {
