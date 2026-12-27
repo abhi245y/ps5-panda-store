@@ -155,7 +155,7 @@ the menu would also act in the game.
 | Payload stopped in order | flag off, buttons let go or 2 s, pointer put back, only then the helper goes: the same order as the screen's hook |
 | Payload killed | the beat stops, given back after 500 ms; the hook stays and only passes on |
 
-**Opening.** On the PC the page opens with the phone. Here two buttons together open it and close it, `LARP_PAD_OPEN=r3+right` until the user chooses (KEYS has
+**Opening.** On the PC the page opens with the phone. Here two buttons together open it and close it, `LARP_PAD_OPEN=r3+down` until the user chooses (right is "detonate explosives" on foot) (KEYS has
 L3+R3). The game sees those two as well, once, when it opens. It opens only on foot, alive, free, in no cutscene; when that ends the menu closes.
 
 **Not known yet:** which thread reads the pad and how often; whether anything else in the game reads it by another way (0x6f52802); what bit 31 of the buttons

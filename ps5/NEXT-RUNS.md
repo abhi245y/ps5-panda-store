@@ -78,24 +78,27 @@ survives saving and loading is not known.
 **My Vehicles** was no fault: the page lists cars only after "Refresh parked list", and that button was locked. The purchase carries the mark the
 list asks for (`flags 00000060` in 10c). On the memory copy the game counts the player's own two cars, so their pages say "Owned".
 
-## Run 11, prepared: buy, look in My Vehicles, save, load
+## Run 11, 2026-12-27 11:14, build 6cb377d: the car outlives closing the game
 
-1. Before: a full copy of the profile's save folder, compared by checksum; date and name of the newest slot noted; look whether autosave is on.
-2. 11a, a fresh game, one load: the purchase of 10c, then My Vehicles, "Refresh parked list". Passed when the page says "Vehicle 1 of 1" with the car.
-   The two cars in storage are not in that list: it has only what is parked in a garage and was bought here.
-3. The mod has ended. Save in the game's own save screen, only into a slot shown as empty; anything else: cancel.
-4. Close, compare the nine old slots, start again, load exactly the new save.
-5. 11b, looking only: the car in the garage, $3,427 in the bank, both own cars in storage, My Vehicles as in 2, "the game counts 5 listings as owned".
+1. The purchase was refused, "No free garage spot": the car of run 10 was in the loaded game already, the bank at $3,427. Nothing was charged. So car and payment
+   had been saved, by the game's own autosave, and came back after closing and starting. "Nothing was saved" under run 10 was wrong.
+2. My Vehicles, "Refresh parked list": "Vehicle 1 of 1, asterope2", garage of house_20_6b73f22b, bay 1. The game counts 5 listings as owned.
+3. The nine normal slots are equal by content. The game writes its autosave while it starts, and touches the times of all files.
+Not tried: a save the player makes in the menu; walking to the car. Another purchase needs a free garage spot: the user's garage has one place.
 
-## Run 12, the controller (after both reviews)
+## Run 12a, 2026-12-27 11:19, build c3b0a8e: the controller, only looking
 
-1. 12a, `LARP_PAD=look`, no purchase, no key: the hook only counts. Buttons pressed one by one on the virtual pad. Passed when the log names each of them, the
-   game still reacts to them, and it says how many threads and pads there are. This answers the three open questions in MENU.md.
-   If the game reads pads on more than one thread ("on another thread than the first" above 0), stop there: two readings could then arrive in the wrong
-   order and make a held Cross a second press. That must be solved before 12b.
-2. 12b, `LARP_PAD=on`, `LARP_PAD_OPEN=r3+right`: open, down, down, L1, R1, select a car (its page only), circle back to the start, close. A picture after each. Lucia must not
-   move or do anything while it is open, and must walk again right after. Then once: open, and stop the payload with the stop file while it is open.
-3. 12c: the user, with the real controller. No purchase unless the user presses Buy.
+1. The third hook went in and out; the game reacted to every button as usual. Named in the log: r3, down, left, circle, cross, touchpad, options, each pressed once
+   or more. L3 did not arrive (the virtual pad had just connected again). Not pressed: the rest.
+2. 30 readings a second, one pad, none failed, never two at once, but on many threads: 1,304 of 1,652 not on the first one. So readings have numbers since then
+   (`turn` in pad.rs), and one that comes in too late counts for nothing.
+3. On foot the game has "detonate explosives" on the cross's right and the small map on down. So the menu opens with R3 + down, not right.
+
+## Run 12b and 12c
+
+12b, `LARP_PAD=on`: R3+down opens, down, down, L1, R1, select a car (its page only; the part `buy` is not loaded), circle back to the start, close. A picture after each.
+Lucia must not move or do anything while it is open, and must walk again right after. Then once: open, and stop the payload with the stop file while it is open.
+12c: the user, with the real controller. No purchase unless the user presses Buy.
 
 ## The newer version, 01.003.001 (the other console, system 14.42)
 
