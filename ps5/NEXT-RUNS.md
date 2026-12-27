@@ -94,11 +94,18 @@ Not tried: a save the player makes in the menu (with the next run that buys some
    (`turn` in pad.rs), and one after which a newer one has begun counts for nothing.
 3. On foot the game has "detonate explosives" on the cross's right and the small map on down. So the menu opens with R3 + down, not right.
 
-## Run 12b and 12c
+## Run 12b, 2026-12-27 11:52, build 85aba4b: the menu by controller, in the game
 
-12b, `LARP_PAD=on`: R3+down opens, down, down, L1, R1, select a car (its page only; the part `buy` is not loaded), circle back to the start, close. A picture after each.
-Lucia must not move or do anything while it is open, and must walk again right after. Then once: open, and stop the payload with the stop file while it is open.
-12c: the user, with the real controller. No purchase unless the user presses Buy.
+1. With the virtual pad: R3+down opens, the cross, L1, R1, Cross and circle do what they should, each press once; the page of a car with photo and price; circle on
+   the first page closes. Lucia stays where she is meanwhile. The stick worked when tried 8 s after closing.
+2. Second load: the payload stopped with its stop file while the menu was open. Gone within 3 s, camera and crouch worked right after.
+3. 3,453 readings, none late, none two at once. Slowest tick 68 ms. No error line. The nine save slots as before.
+Not tried: the real controller, the menu closing by itself (death, car, cutscene), Buy by controller, the system's panel while the menu is open.
+
+## Run 12c, next: the user with the real controller
+
+`runs/12c.ini`, 600 s, the part `buy` loaded. The garage is full, so a car would be refused ("No free garage spot"). Nobody presses but the user. To tell the user
+before: at the moment of opening one press may reach the game; the mod ends by itself after 10 minutes and has to be loaded again.
 
 ## The newer version, 01.003.001 (the other console, system 14.42)
 

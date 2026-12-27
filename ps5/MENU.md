@@ -111,7 +111,7 @@ only classes that were in use when the copy was made can be created there. So th
 
 ## The controller: design
 
-In the code since 2026-12-27 (`split/pad.rs` in the game, `mod/src/hands.rs` in the payload), tested on the laptop only. The user has seen pictures of the menu
+In the code since 2026-12-27 (`split/pad.rs` in the game, `mod/src/hands.rs` in the payload), tried in the game with a virtual pad in run 12b. The user has seen pictures of the menu
 and wants this before homes and businesses. `LARP_PAD=look`: the hook only counts. `LARP_PAD=on`: the menu takes the pad while it shows. Neither: no hook.
 
 **Where.** The game reads each pad at 0x84123b0 through the import slot 0xa3ea780 (one other caller, 0x6f52802). Its caller takes the answer 0
@@ -178,7 +178,7 @@ without the mod ("went on without the mod" in the log). Nothing to change.
 
 ## Not there yet
 
-- **The controller** is built and not yet tried on the PS5: "The controller: design" below.
+- **The controller** works in the game with a virtual pad (run 12b); the real one is not tried yet: "The controller: design" below.
 - **Buying and settings, all but two.** Select works for road vehicles ("Buy", "Buy another") and for the list in My Vehicles (refresh, next,
   previous); not yet pressed in the game. Every other row that would buy, call, open a link or change a setting is grey, says "Not available yet"
   and its press is left out (`menu.rs`, `works`). One part after another is let in there once it is proven.
