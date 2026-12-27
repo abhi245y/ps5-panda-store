@@ -573,6 +573,11 @@ unsafe fn find_door(image: usize, w: &Way) -> Option<[f32; 4]> {
 
 /// How near (metres, flat) the door or the place inside must be.
 const NEAR: f32 = 2.5;
+
+/// Inside, near the way out, while the game offers an action of its own there.
+pub(crate) fn stand_closer(name: &str) -> String {
+    format!("To leave {name}, stand right where you came in.")
+}
 /// How long the interior may take to be ready before the move anyway (run
 /// 97: 3 s was too short for the Keys house; the player stood on its patio).
 const READY_WAIT_MS: u64 = 8000;
@@ -1237,7 +1242,10 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                         s.at = Where::Leaving { i, interior, since: now, from, scene };
                     }
                 } else {
-                    crate::shopprompt::offer(Source::Door, None);
+                    // PS5: the line said "Leave" a step ago; it says where to stand instead of going without a word.
+                    // It has no "Hold Y", so the button stays the game's.
+                    let near = cfg!(feature = "ps5") && flat(pos, w.inside()) < NEAR && (pos[2] - w.inside()[2]).abs() < vertical;
+                    crate::shopprompt::offer(Source::Door, near.then(|| (flat(pos, w.inside()), stand_closer(w.name))));
                     // Out another way: 60 m off, or outdoors at another owned
                     // home's door (run 177: the motel suite's door, 12 m from
                     // the motel room, offered nothing while he still counted

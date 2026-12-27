@@ -1125,6 +1125,8 @@ pub(crate) fn defaults() -> Vec<f64> {
 #[derive(Debug)]
 pub(crate) struct Read {
     pub(crate) values: Vec<f64>,
+    /// The file says `test_prices = 1`: its prices are for a test. The menu says so on every page (PS5).
+    test: bool,
     vehicle_prices: BTreeMap<u32, u32>,
     dealer_prices: BTreeMap<u32, u32>,
     pub(crate) faults: Vec<String>,
@@ -1172,10 +1174,17 @@ pub(crate) fn vehicle_price(key: u32) -> Option<u32> {
     VALUES.get_or_init(load).vehicle_prices.get(&key).copied()
 }
 
+/// Whether the prices are a test's ([`Read::test`]).
+#[cfg(feature = "ps5")]
+pub(crate) fn test_prices() -> bool {
+    VALUES.get_or_init(load).test
+}
+
 /// Reads the file's text. Never fails: what it cannot use is a fault and the
 /// built-in number stays.
 pub(crate) fn parse(text: &str) -> Read {
     let mut values = defaults();
+    let mut test = false;
     let mut vehicle_prices = BTreeMap::new();
     let mut vehicle_lines = BTreeMap::new();
     let mut dealer_prices = BTreeMap::new();
@@ -1201,6 +1210,11 @@ pub(crate) fn parse(text: &str) -> Read {
             continue;
         };
         let key = key.trim().to_ascii_lowercase();
+        // Not in the table: the file that players get must not name it.
+        if key == "test_prices" {
+            test = value.trim() == "1";
+            continue;
+        }
         let dealer = key.strip_prefix("dealer_").filter(|s| s.len() == 8)
             .and_then(|s| u32::from_str_radix(s, 16).ok())
             .filter(|id| crate::shoprooms::dealer::catalog().any(|item| item.id == *id));
@@ -1263,7 +1277,7 @@ pub(crate) fn parse(text: &str) -> Read {
         values[i] = v;
     }
     let set: usize = seen.iter().filter(|s| s.is_some()).count();
-    Read { values, faults, set: set + vehicle_lines.len() + dealer_lines.len(), vehicle_prices, dealer_prices }
+    Read { values, test, faults, set: set + vehicle_lines.len() + dealer_lines.len(), vehicle_prices, dealer_prices }
 }
 
 /// The default file: every number with its text, unit, default and range,
@@ -1478,6 +1492,20 @@ mod tests {
         // `larp pandamart-ini apps\larp\pandamart.ini` after a change here.
         let shipped = include_str!("../pandamart.ini");
         assert!(shipped.replace("\r\n", "\n") == default_file(), "apps/larp/pandamart.ini is not the default file: write it again");
+    }
+
+    /// What a player gets has the real prices: without a file, and with the file that is packed.
+    #[test]
+    fn only_a_test_file_has_test_prices() {
+        for text in ["", include_str!("../pandamart.ini"), &default_file()] {
+            let r = parse(text);
+            assert!(!r.test && r.vehicle_prices.is_empty() && r.dealer_prices.is_empty() && r.faults.is_empty(), "{:?}", r.faults);
+            assert_eq!(r.values, defaults());
+            assert!(!text.contains("test_prices"));
+        }
+        let r = parse("test_prices = 1\n[vehicles]\nprimo = 37\n");
+        assert!(r.test && r.faults.is_empty() && r.vehicle_prices.values().eq([&37]));
+        assert!(!parse("test_prices = 0").test);
     }
 
     #[test]

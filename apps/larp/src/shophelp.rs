@@ -294,6 +294,9 @@ mod tests {
                 assert_eq!(text, format!("Hold Triangle: {what} {}", w.name));
                 assert!(text.is_ascii() && bytes(&text).is_some(), "{text}");
             }
+            // Only tells: the button stays the game's.
+            let text = Line::Here(crate::shopentry::stand_closer(w.name)).text();
+            assert!(!text.contains("Hold") && text.is_ascii() && bytes(&text).is_some(), "{text}");
         }
         assert_eq!(Line::Here("Entering A.".into()).text(), "Entering A.");
     }
