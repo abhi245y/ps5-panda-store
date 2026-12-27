@@ -1138,6 +1138,14 @@ fn live_tick(image: usize, handler: usize, now: u64) {
         };
         live.push((e.key, l));
     }
+    // What the game counts as his: the pages' "Owned" and "Call valet" hang on it.
+    static OWNED_SEEN: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+    if let Ok(mut seen) = OWNED_SEEN.lock()
+        && *seen != owned
+    {
+        tracing::info!("shop phone: the game counts {} listings as owned: {:08x?}", owned.len(), &owned[..owned.len().min(20)]);
+        seen.clone_from(&owned);
+    }
     menu::set_hidden_part("valet", valet_hidden);
     live.extend(crate::shoprooms::rides::live());
     live.push((crate::shoprooms::dealer::KEY, crate::shoprooms::dealer_truck::live()));

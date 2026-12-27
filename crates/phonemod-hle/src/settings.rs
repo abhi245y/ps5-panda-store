@@ -24,6 +24,9 @@ pub mod ps5 {
     pub fn on_a_group() -> bool {
         phoneapp::on_a_group()
     }
+    pub fn buttons_here() -> (Vec<Option<u32>>, usize) {
+        phoneapp::buttons_here()
+    }
     /// The keys of [`super::menu`] that are down now.
     pub fn input(held: u32) {
         phoneapp::input(held);

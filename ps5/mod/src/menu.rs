@@ -3,7 +3,7 @@
 //! (../../split/drawlist.rs, paint.rs). The part `menu`; what it takes from the player's
 //! controller is not written yet, so for now a test's keys drive it:
 //! `LARP_TEST_KEYS=open@20|down@22|ok@23|back@26|close@30` (seconds after the save is known).
-//! Nothing can be bought or changed here: [`allowed`].
+//! Only what is proven on the PS5 can be bought or changed here: [`works`].
 use super::channel::SCREEN_AT;
 use super::drawlist::*;
 use crate::shop::look;
@@ -566,20 +566,26 @@ unsafe fn display_use(hud: usize) -> (u64, u64, u64) {
 
 // ---- What a test presses ----
 
-/// Whether this press may go to the pages. Nothing that buys, books or changes a setting: the parts
-/// behind those are not proven on the PS5, and a test must not reach them by mistake. `group`: the home page's
-/// cursor is on one; its other rows switch the prices off and open the PC's text list.
-fn allowed(act: u32, level: &str, group: bool) -> bool {
-    act & key::CONFIRM == 0 || level == "List" || level == "Home" && group
+/// What an entry's button may ask the shop for: road vehicles, and the list of parked ones. The parts behind the
+/// others are not proven on the PS5, and a test must not reach them by mistake. One after the other they come in here.
+fn works(asked: Option<u32>) -> bool {
+    asked.is_some_and(|k| crate::shop::road_vehicle(k) || crate::shop::garage_ui::only_looks(k))
+}
+
+/// Whether this press may go to the pages. `group`: the home page's cursor is on one; its other rows switch the prices
+/// off and open the PC's text list. `button`: what the one under the cursor asks for.
+fn allowed(act: u32, level: &str, group: bool, button: Option<u32>) -> bool {
+    act & key::CONFIRM == 0 || level == "List" || level == "Home" && group || level == "Item" && works(button)
 }
 
 /// The rows whose press [`allowed`] leaves out say so, and do not look as if they worked.
-fn locked(page: &mut Page, level: &str) {
+fn locked(page: &mut Page, level: &str, buttons: &[Option<u32>]) {
     // After the home page's groups come its settings: the first without an arrow, and all below it.
     let mut settings = false;
+    let mut buttons = buttons.iter();
     for r in &mut page.rows {
         settings |= level == "Home" && r.kind == RowKind::Item && !r.more;
-        if r.kind == RowKind::Button && !allowed(key::CONFIRM, level, false) || settings && r.kind == RowKind::Item {
+        if r.kind == RowKind::Button && !allowed(key::CONFIRM, level, false, buttons.next().copied().flatten()) || settings && r.kind == RowKind::Item {
             r.disabled = true;
             r.detail = Some("Not available yet".to_owned());
         }
@@ -675,7 +681,8 @@ pub(crate) fn tick(image: usize) {
         CLOSE => app::close(),
         _ if app::is_open() => {
             let (_, level, at) = shop::phone_app();
-            if !allowed(act, &level, app::on_a_group()) {
+            let (buttons, on) = app::buttons_here();
+            if !allowed(act, &level, app::on_a_group(), buttons.get(on).copied().flatten()) {
                 tracing::info!("menu: a press on \"{at}\" ({level}) is left out: not on the PS5 yet");
                 act = 0;
             }
@@ -703,7 +710,7 @@ pub(crate) fn tick(image: usize) {
         st.number = number;
         let mut page = page.filter(|p| !p.home_icon);
         if let Some(p) = &mut page {
-            locked(p, &shop::phone_app().1);
+            locked(p, &shop::phone_app().1, &app::buttons_here().0);
         }
         // SAFETY: on the work thread within a tick.
         let beside = page.as_ref().and_then(|_| app::at_cursor()).map(|c| unsafe { (super::specs::of(image, c.key), c) }).and_then(|(v, c)| {
@@ -852,12 +859,15 @@ mod tests {
         assert_eq!((d.facts.len(), d.text.as_str(), d.price.as_str()), (3, "", "$100"));
     }
 
+    const ASTEROPE: u32 = 0xcac3_4113;
+    const MED: u32 = crate::shop::med::KEY;
+
     #[test]
     fn what_cannot_be_pressed_does_not_look_as_if_it_could() {
         let page = |rows| Page { rows, chosen: Some(0), ..Page::default() };
         let all = |level, r: Row| {
             let mut p = page(vec![r]);
-            locked(&mut p, level);
+            locked(&mut p, level, &[Some(MED)]);
             (p.rows[0].disabled, p.rows[0].detail.is_some())
         };
         let (buy, group) = (Row::of(RowKind::Button, None, "Buy"), Row { more: true, ..Row::of(RowKind::Item, None, "Cars") });
@@ -868,7 +878,7 @@ mod tests {
         // "The full list" has an arrow like a group, but comes after the settings.
         let arrow = |name| Row { more: true, ..Row::of(RowKind::Item, None, name) };
         let mut p = page(vec![arrow("Cars"), Row::of(RowKind::Item, None, "Price"), arrow("The full list")]);
-        locked(&mut p, "Home");
+        locked(&mut p, "Home", &[]);
         assert_eq!(p.rows.iter().map(|r| r.disabled).collect::<Vec<_>>(), [false, true, true]);
     }
 
@@ -883,9 +893,26 @@ mod tests {
     #[test]
     fn a_test_cannot_buy() {
         assert_eq!(keys("ok@3|open@1.5|what@2|down@"), [(3000, key::CONFIRM), (1500, OPEN)]);
-        assert!(allowed(key::CONFIRM, "Home", true) && allowed(key::CONFIRM, "List", false) && allowed(key::DOWN, "Item", false));
+        assert!(allowed(key::CONFIRM, "Home", true, None) && allowed(key::CONFIRM, "List", false, None) && allowed(key::DOWN, "Item", false, None));
         for (level, group) in [("Item", true), ("Item", false), ("Home", false), ("", true)] {
-            assert!(!allowed(key::CONFIRM, level, group), "{level} {group}");
+            assert!(!allowed(key::CONFIRM, level, group, None) && !allowed(key::CONFIRM, level, group, Some(MED)), "{level} {group}");
         }
+        // Not elsewhere than on its page.
+        assert!(allowed(key::CONFIRM, "Item", false, Some(ASTEROPE)) && !allowed(key::CONFIRM, "Home", false, Some(ASTEROPE)));
+    }
+
+    #[test]
+    fn only_what_is_proven_can_be_asked_for() {
+        use crate::shop::garage_ui;
+        assert!(works(Some(ASTEROPE)));
+        // An aircraft, a boat, a home, cover, the call for an owned car, and nothing at all.
+        let boat = crate::shoprooms::yacht::water::boat_spec;
+        let boat = include_str!("../../../apps/larp/src/vehicles.tsv").lines().filter_map(|l| u32::from_str_radix(l.split('\t').next()?.trim_start_matches("0x"), 16).ok()).find(|k| boat(*k)).unwrap();
+        for k in [0xcb7d_618d, boat, crate::shop::HOUSE_DONOR, MED, crate::shopvalet::action_key(ASTEROPE).unwrap(), 0] {
+            assert!(!works(Some(k)), "{k:#x}");
+        }
+        // My Vehicles: refresh, next and previous, but neither of the two that remove.
+        let rows: Vec<u32> = garage_ui::rows().iter().map(|e| e.key).collect();
+        assert_eq!(rows.iter().map(|k| works(Some(*k))).collect::<Vec<_>>(), [true, true, true, false, false]);
     }
 }

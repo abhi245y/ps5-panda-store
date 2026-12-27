@@ -71,6 +71,19 @@ pub fn on_a_group() -> bool {
     with(|a| a.level == Level::Home && a.home_at < on_tab(&groups, a.tab).len())
 }
 
+/// The open entry's buttons as its page lists them, by what each asks the shop for (none: it leads to another page or
+/// opens an editor), and the one under the cursor: for a host that lets only some of them through (the PS5's).
+pub fn buttons_here() -> (Vec<Option<u32>>, usize) {
+    if with(|a| !a.open || a.level != Level::Item || a.pandakea.is_some() || a.plot.open || a.lot.open) {
+        return (Vec::new(), 0);
+    }
+    let (item, at) = with(|a| (a.item, a.item_at));
+    let keys: Vec<_> = actions(item).iter().filter(|x| x.enabled)
+        .map(|x| (x.target == Target::Item && (x.key == item || !opens(x.key))).then_some(x.key)).collect();
+    let last = keys.len().saturating_sub(1);
+    (keys, at.min(last))
+}
+
 /// The entry under a list's cursor, or the one whose page is open: for a host with room beside the page (the PS5's
 /// menu on the television).
 #[derive(Clone, PartialEq, Debug)]
