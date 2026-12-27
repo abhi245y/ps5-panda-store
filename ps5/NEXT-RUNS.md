@@ -336,6 +336,12 @@ Build 23baf0a (sha256 a2196fd1ed7d87d0…; not 8dd15e4: PS5 builds of that night
 4. Close, start, load, the same run again: the same state, sure.
 Stop: another profile's number in a path, a copy that is not whole, a fall, a crash.
 
+## Run 20: one hour with the player's own settings, no purchase (about 70 minutes)
+Build: the one after Codex's review. No settings file of ours: the mod writes its own (`PS5_SECONDS=0`). Besides walking, driving, a call by phone, the menu again and again:
+1. **The bed**: in the Leonida Keys Trailer, where does its line show, and what must a player do to see it? Not found within a minute: the help text has to say where.
+2. **Slow steps**: which step is it when a tick takes more than 50 ms (up to 105 ms in run 19b, mostly `shophome` on entering a home)?
+3. Save copies: a second start without playing makes none; with more than four copies the older ones between go, the first stays. Only looked at by the list of the folder.
+
 ### Run 19a, 2026-12-28 03:27-03:57, PS5 A (13.00, 01.002.001), build 35d0f55, slot 10, nothing bought
 - The player was put before McClane Garage by the test move (settings `19m.ini`, 6.4 km from Belville); the mod had ended before the car was requested.
 - Request for the Primo: $100 (base fee only: the game counts it as being here), 78,337 to 78,237 (the balance after the second $100 was not read). It came to the street behind the yard. The yard is closed: no way out on foot found, the fence

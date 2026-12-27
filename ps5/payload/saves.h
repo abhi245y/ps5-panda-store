@@ -1,6 +1,7 @@
 /* A copy of the playing profile's saves of this game, made before anything is put into the game. No copy, no start.
  * Each file is read again and compared: the game may be writing one just then. Copies are never overwritten. Of each
- * profile and game the first copy stays, from before the mod, and the newest three; older ones in between are removed. */
+ * profile and game the first copy has its own name and always stays, it is from before the mod; of the later ones the newest
+ * three stay. */
 #pragma once
 #include <dirent.h>
 #include <errno.h>
@@ -92,6 +93,17 @@ static int copy_saves(const char *from, const char *to, long long *bytes, const 
     return *why ? 0 : files;
 }
 static int by_name(const void *a, const void *b) { return strcmp(a, b); }
+/* Whether there are saves in the folder AT: the mod gives a copy its name only when it is whole. */
+static bool holds_saves(const char *at) {
+    char file[1024];
+    struct stat s;
+    bool any = false;
+    DIR *d = lstat(at, &s) || !S_ISDIR(s.st_mode) ? 0 : opendir(at);
+    for (struct dirent *e; d && !any && (e = readdir(d));)
+        any = !strncmp(e->d_name, "sdimg_", 6) && snprintf(file, sizeof(file), "%s/%s", at, e->d_name) < (int)sizeof(file) && !lstat(file, &s) && S_ISREG(s.st_mode) && s.st_size;
+    if (d) closedir(d);
+    return any;
+}
 /* The copies in FOLDER whose name is BEGIN and a time as 20261228-041250, the oldest first. Nothing else there counts. */
 static int copies(const char *folder, const char *begin, Name names[COPIES]) {
     DIR *d = opendir(folder);
@@ -99,6 +111,8 @@ static int copies(const char *folder, const char *begin, Name names[COPIES]) {
     for (struct dirent *e; d && n < COPIES && (e = readdir(d));) {
         const char *t = e->d_name + strlen(begin);
         if (strncmp(e->d_name, begin, strlen(begin)) || strlen(t) != 15 || strspn(t, "0123456789") != 8 || t[8] != '-' || strspn(t + 9, "0123456789") != 6 || strlen(e->d_name) >= sizeof(Name)) continue;
+        char at[512];
+        if (snprintf(at, sizeof(at), "%s/%s", folder, e->d_name) >= (int)sizeof(at) || !holds_saves(at)) continue;
         strcpy(names[n++], e->d_name);
     }
     if (d) closedir(d);
@@ -117,20 +131,22 @@ static bool same_saves(const char *from, const char *to) {
         else if (S_ISREG(s.st_mode)) { same = copy_file(a, b, true) >= 0; ++files; }
     }
     if (d) closedir(d);
+    if (!d || !files) return false;
     /* A save deleted since then is a change too. The console's list of the saves lies in the copy only. */
     d = opendir(to);
     for (struct dirent *e; d && (e = readdir(d));) files -= e->d_name[0] != '.' && strcmp(e->d_name, "savedata.db");
     if (d) closedir(d);
     return d && same && !files;
 }
-/* Takes away what is between the first copy and the newest three: files only, then the empty folder. How many went. */
-static int thin_out(const char *folder, const char *begin) {
+/* Takes away all but the newest three, and never the one called JUST, which was made now, whatever the console's clock says:
+ * files only, then the empty folder. How many went. */
+static int thin_out(const char *folder, const char *begin, const char *just) {
     static Name names[COPIES];
     char at[512], file[1024];
     struct stat s;
     int n = copies(folder, begin, names), gone = 0;
-    for (int i = 1; i < n - 3; ++i) {
-        if (snprintf(at, sizeof(at), "%s/%s", folder, names[i]) >= (int)sizeof(at) || lstat(at, &s) || !S_ISDIR(s.st_mode)) continue;
+    for (int i = 0; i < n - 3; ++i) {
+        if (!strcmp(names[i], just) || snprintf(at, sizeof(at), "%s/%s", folder, names[i]) >= (int)sizeof(at) || lstat(at, &s) || !S_ISDIR(s.st_mode)) continue;
         DIR *d = opendir(at);
         for (struct dirent *e; d && (e = readdir(d));) {
             /* Only what the mod itself puts there. */

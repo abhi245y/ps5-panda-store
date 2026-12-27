@@ -286,6 +286,25 @@ pub(crate) unsafe fn children(image: usize, inventory: u32, guid: [u32; 4]) -> V
     all
 }
 
+/// As `children`; None where one could not be read or there may be more.
+///
+/// # Safety
+/// As `call`.
+#[cfg(all(feature = "ps5", feature = "split"))]
+unsafe fn all_children(image: usize, inventory: u32, guid: [u32; 4]) -> Option<Vec<Item>> {
+    // SAFETY: by contract.
+    let all = unsafe { children(image, inventory, guid) };
+    if all.len() >= 1024 {
+        return None;
+    }
+    let (mut key, mut out) = ([0u32; 16], [0u32; 64]);
+    key[..4].copy_from_slice(&guid);
+    // The one it stopped at: the end, or something it could not read?
+    // SAFETY: as in `children`.
+    let more = unsafe { call(image + ITEM_CHILD, &[u64::from(inventory), key.as_mut_ptr() as u64, all.len() as u64, out.as_mut_ptr() as u64]) };
+    (more[0] & 0xff == 0).then_some(all)
+}
+
 /// Logs `guid`'s item and its rows below, `depth` levels down.
 ///
 /// # Safety
@@ -1809,13 +1828,21 @@ pub(crate) fn shown_name(key: u32) -> String {
     menu::catalog().iter().find(|e| e.key == key).map_or_else(|| format!("{key:#x}"), menu::shown)
 }
 
+/// `whole`: every place where one could be was read to its end.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) struct Count {
+    pub(crate) count: i64,
+    pub(crate) whole: bool,
+}
+
 /// How many of `key` this save has: what the mod keeps itself by its own state, a home of the game by its count, a vehicle by a walk through what
 /// the player owns, as `audit` does it (1 ms in a finished save). None: it could not be read whole.
 ///
 /// # Safety
 /// As `call`.
 #[cfg(all(feature = "ps5", feature = "split"))]
-pub(crate) unsafe fn how_many(image: usize, inventory: u32, key: u32) -> Option<i64> {
+pub(crate) unsafe fn how_many(image: usize, inventory: u32, key: u32) -> Option<Count> {
+    let whole = |count| Some(Count { count, whole: true });
     let own = if crate::business::is_business(key) {
         Some(crate::business::has(key)?)
     } else if crate::shopentry::is_deed(key) {
@@ -1828,19 +1855,20 @@ pub(crate) unsafe fn how_many(image: usize, inventory: u32, key: u32) -> Option<
         uses_hangar(key).then(|| hangar::contains(key))
     };
     if let Some(own) = own {
-        return Some(i64::from(own));
+        return whole(i64::from(own));
     }
     if HOUSES.contains(&key) || HOMES.contains(&key) {
         // SAFETY: by contract; as in `prepay_at`.
-        return Some(unsafe { call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(key), 0]) }[0] as i64);
+        return whole(unsafe { call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(key), 0]) }[0] as i64);
     }
     let (mut n, mut rows, began) = (0, 0, Instant::now());
     // SAFETY: by contract; reads.
     unsafe {
         get_item(image, inventory, personal_storage())?;
         get_item(image, inventory, properties())?;
-        for top in [Some(properties()), second_collection(image, inventory), Some(personal_storage())].into_iter().flatten() {
-            let mut left: Vec<_> = children(image, inventory, top).into_iter().map(|c| (c, 0)).collect();
+        let second = second_collection(image, inventory);
+        for top in [Some(properties()), second, Some(personal_storage())].into_iter().flatten() {
+            let mut left: Vec<_> = all_children(image, inventory, top)?.into_iter().map(|c| (c, 0)).collect();
             while let Some((i, level)) = left.pop() {
                 rows += 1;
                 if rows > 3_000 || began.elapsed().as_millis() > 100 {
@@ -1849,12 +1877,12 @@ pub(crate) unsafe fn how_many(image: usize, inventory: u32, key: u32) -> Option<
                 }
                 n += i64::from(i.id == key);
                 if level < 5 && crate::shopvalet::vehicle_model(i.id).is_none() {
-                    left.extend(children(image, inventory, i.guid).into_iter().map(|c| (c, level + 1)));
+                    left.extend(all_children(image, inventory, i.guid)?.into_iter().map(|c| (c, level + 1)));
                 }
             }
         }
+        Some(Count { count: n, whole: second.is_some() })
     }
-    Some(n)
 }
 
 /// PS5: whose press the wish in the menu's queue is, taken up together with it.
@@ -3016,7 +3044,7 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
         // On the disk before the first dollar: the game can save between the money and the item (shopdue.rs).
         #[cfg(all(feature = "ps5", feature = "split"))]
         if let Err(why) = how_many(image, inventory, key).ok_or("Your things could not be read. Try again in a moment. Nothing was charged.")
-            .and_then(|had| crate::modsave::due::begin(image, inventory, key, price, had))
+            .and_then(|had| crate::modsave::due::begin(image, inventory, key, price, had.count))
         {
             tracing::warn!("shop pay: {name}: not bought: {why}");
             menu::status_args("{0} not bought. {1}", &[&name, &why]);
@@ -3143,9 +3171,12 @@ unsafe fn prepay_tick(image: usize) -> bool {
     *PAID.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, price));
     // SAFETY: by contract.
     #[cfg(all(feature = "ps5", feature = "split"))]
-    unsafe {
-        crate::modsave::due::taken(image, payer[2] as u32)
-    };
+    if !unsafe { crate::modsave::due::taken(image, payer[2] as u32) } {
+        // SAFETY: by contract.
+        let back = unsafe { give_back(image, 0, key) };
+        menu::status(format!("{name} not bought. PandaMart could not write to its save file.{back}"));
+        return false;
+    }
     // SAFETY: by contract.
     unsafe {
         if HOUSES.contains(&key) || HOMES.contains(&key) {

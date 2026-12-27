@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// The state may be noted this much later than its money moved, in the game's seconds (10 s of ours).
-const LEAD: i64 = 120;
+pub(super) const LEAD: i64 = 120;
 /// So often the time is noted when nothing else changes, in the game's seconds (a minute of ours).
 const EVERY: i64 = 720;
 
@@ -132,12 +132,11 @@ impl Journal {
         Ok(true)
     }
 
-    /// At once: the state as it was last noted, with `line` in the place of the one with the same first word.
-    pub(crate) fn line(&mut self, clock: i64, cash: i64, line: &str) -> std::io::Result<bool> {
+    /// At once: the state as it was last noted, with `own` in the place of all lines that begin with `tag`.
+    pub(crate) fn only(&mut self, clock: i64, cash: i64, tag: &str, own: &[String]) -> std::io::Result<bool> {
         let Some(mut lines) = self.last.as_ref().and_then(|r| r.lines.clone()) else { return Ok(false) };
-        let tag = line.split(' ').next();
-        lines.retain(|l| l.split(' ').next() != tag);
-        lines.push(line.to_owned());
+        lines.retain(|l| !l.starts_with(tag));
+        lines.extend_from_slice(own);
         self.now(clock, cash, &lines)
     }
 

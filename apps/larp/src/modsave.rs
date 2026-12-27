@@ -117,7 +117,8 @@ unsafe fn from_journal(image: usize, cash: i64) -> Result<Slot, String> {
     tracing::info!("mod state: the world's clock is {clock}, its cash {cash}: {} lines of the journal{}", lines.len(), if sure { "" } else { ", NOT SURE: no state was noted with this cash at that time" });
     let hangar = crate::shoprooms::hangar::Hangar::parse(&lines).map_err(|why| format!("journal.txt: {why}"))?;
     crate::shop::other_world();
-    due::loaded(&lines, clock, cash, sure);
+    // SAFETY: by contract.
+    due::loaded(&lines, clock, cash, unsafe { crate::shop::who(image) });
     Ok(Slot { lines, hangar, sampled: sure, ..Slot::default() })
 }
 
@@ -219,7 +220,7 @@ fn owners_lines() -> Vec<String> {
     lines.extend(crate::shoprooms::hangar::save_lines());
     // Last, where `note` puts it too.
     #[cfg(all(feature = "ps5", feature = "split"))]
-    lines.extend(due::save_line());
+    lines.extend(due::save_lines());
     lines
 }
 
@@ -233,10 +234,11 @@ unsafe fn moment(image: usize, inventory: u32) -> (i64, i64) {
     crate::shop::in_one_go(|| unsafe { (crate::shopclock::epoch(image), crate::shopmoney::total(&crate::shopmoney::stacks(image, inventory))) })
 }
 
-/// Writes `line` into the journal at once, beside the state as it was last noted: no owner is asked, so its lock may be held.
+/// Writes the lines of the open purchases into the journal at once, beside the state as it was last noted: no owner is
+/// asked, so its lock may be held. False: it is not on the disk.
 #[cfg(all(feature = "ps5", feature = "split"))]
-fn note(clock: i64, cash: i64, line: &str) -> bool {
-    let done = JOURNAL.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|j| j.line(clock, cash, line));
+fn note(clock: i64, cash: i64, lines: &[String]) -> bool {
+    let done = JOURNAL.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|j| j.only(clock, cash, "due ", lines));
     if let Some(Err(e)) = &done {
         tracing::warn!("mod state: the journal was not written: {e}");
         WRITE_FAILED.store(true, Ordering::Release);

@@ -134,9 +134,13 @@ static bool saves_kept(void) {
     snprintf(list, sizeof(list), "/system_data/savedata_prospero/%x/db/user/savedata.db", (unsigned)user);
     snprintf(to, sizeof(to), "/data/pandamart/saves/%s-%x-%s", title, (unsigned)user, day);
     static Name old[COPIES];
-    char begin[40], last_copy[160];
+    char begin[40], first[48], last_copy[160];
     snprintf(begin, sizeof(begin), "%s-%x-", title, (unsigned)user);
+    snprintf(first, sizeof(first), "%sfirst-", begin);
     int n = copies("/data/pandamart/saves", begin, old);
+    if (!n) n = copies("/data/pandamart/saves", first, old);
+    /* The first one has its own name: nothing here ever takes it away. */
+    if (!n) snprintf(to, sizeof(to), "/data/pandamart/saves/%s%s", first, day);
     if (n) snprintf(last_copy, sizeof(last_copy), "/data/pandamart/saves/%s", old[n - 1]);
     if (n && same_saves(from, last_copy)) { say("your saves are as they were in the last copy: %s", last_copy); return true; }
     long long bytes = 0;
@@ -147,7 +151,7 @@ static bool saves_kept(void) {
     const char *no;
     snprintf(keep, sizeof(keep), "%s/savedata.db", to);
     say("your saves are copied: %d files, %lld MB, %s%s", files, bytes >> 20, to, copy_sure(list, keep, to, &no) > 0 ? "" : " (without the console's list of them)");
-    if ((n = thin_out("/data/pandamart/saves", begin))) say("%d older copies were removed: the first one and the newest three stay", n);
+    if ((n = thin_out("/data/pandamart/saves", begin, strrchr(to, '/') + 1))) say("%d older copies were removed: the first one and the newest three stay", n);
     return true;
 }
 /* What a player gets who has no settings yet: only what was tried on a PS5, until the game is closed. */
