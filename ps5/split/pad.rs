@@ -135,6 +135,7 @@ pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut Data, s
         p.failed.fetch_add(1, Relaxed);
         if k.handle == handle {
             k.gone = true;
+            k.down |= CROSS; // it may go down unseen, for the page of that moment: only one that was seen up counts again
             p.held.store(UNKNOWN, Relaxed);
         }
         return;
@@ -471,6 +472,17 @@ mod tests {
             (s.now, s.beat) = (s.now + later * MS, s.beat + 1);
             after(&s.p, &mut s.k, 7, 0, &mut pad(buttons, 128), shown, s.beat, s.now);
             assert_eq!(s.p.cross.load(Relaxed), belongs);
+        }
+    }
+
+    #[test]
+    fn a_cross_that_went_down_unseen_does_not_count() {
+        let mut s = Stand::new();
+        s.p.want.store(1, Relaxed);
+        one(&mut s, 7, 0, CIRCLE, false); // the player's pad, before the menu shows
+        for (result, buttons, counts) in [(0, 0, 0), (-1, 0, 0), (0, CROSS, 0), (0, 0, 0), (0, CROSS, CROSS)] {
+            one(&mut s, 7, result, buttons, true);
+            assert_eq!(s.p.pressed.load(Relaxed), counts);
         }
     }
 

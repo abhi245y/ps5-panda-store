@@ -23,15 +23,15 @@ pub static ON: LazyLock<bool> = LazyLock::new(|| larp_core::given::var("LARP_PAD
 static OPEN: LazyLock<u32> = LazyLock::new(|| {
     let asked = larp_core::given::var("LARP_PAD_OPEN");
     together(asked.as_deref().unwrap_or("r3+right")).unwrap_or_else(|| {
-        tracing::warn!("pad: LARP_PAD_OPEN={asked:?} is not two or more buttons joined by +: r3+right it is");
+        tracing::warn!("pad: LARP_PAD_OPEN={asked:?} is not two or more buttons joined by +, without cross: r3+right it is");
         0x4 | RIGHT
     })
 });
 
-/// Two buttons at least: one alone would open it in the middle of the game.
+/// Two buttons at least: one alone would open it in the middle of the game. Not Cross: closing the menu with it could buy.
 fn together(text: &str) -> Option<u32> {
     let all = text.split('+').map(|n| NAMES.iter().find(|b| b.0.eq_ignore_ascii_case(n.trim())).map(|b| b.1)).try_fold(0, |all, b| Some(all | b?))?;
-    (all.count_ones() >= 2).then_some(all)
+    (all.count_ones() >= 2 && all & CROSS == 0).then_some(all)
 }
 
 /// The controller's words in the shared memory.
@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn the_opening_buttons() {
         assert_eq!(together("R3 + right"), Some(0x24));
-        assert!(together("r3").is_none() && together("r3+r3").is_none() && together("r3+what").is_none() && together("").is_none());
+        assert!(together("r3+cross").is_none() && together("r3").is_none() && together("r3+r3").is_none() && together("r3+what").is_none() && together("").is_none());
         let mut h = Hands::NEW;
         let all = 0x24;
         assert!(!h.came_together(all, all), "down since before the mod began");
