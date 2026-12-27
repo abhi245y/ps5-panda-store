@@ -319,13 +319,13 @@ pub(crate) unsafe fn audit(image: usize, inventory: u32) {
     for (name, top) in from {
         // SAFETY: by contract.
         unsafe {
-            log_tree(image, inventory, name, top, 6, 0);
-            let mut left = children(image, inventory, top);
-            while let Some(i) = left.pop() {
-                if crate::shopvalet::vehicle_model(i.id).is_some() {
-                    tracing::info!("shop audit {name}: {:08x}:{:08x} item {:08x} slot {:08x} record {:x?}", i.guid[2], i.guid[3], i.id, i.slot, vehicle_data(image, inventory, i.guid));
-                } else {
-                    left.extend(children(image, inventory, i.guid));
+            // At most 6 levels below the top, as deep as a part of a part of a car lies.
+            let mut left: Vec<_> = children(image, inventory, top).into_iter().map(|c| (c, 0)).collect();
+            while let Some((i, level)) = left.pop() {
+                let record = crate::shopvalet::vehicle_model(i.id).and_then(|_| vehicle_data(image, inventory, i.guid));
+                tracing::info!("shop audit {name}: {}{:08x}:{:08x} item {:08x} slot {:08x} count {} {}", "  ".repeat(level), i.guid[2], i.guid[3], i.id, i.slot, i.count, record.map_or(String::new(), |r| format!("record {r:x?}")));
+                if level < 6 {
+                    left.extend(children(image, inventory, i.guid).into_iter().map(|c| (c, level + 1)));
                 }
             }
         }
