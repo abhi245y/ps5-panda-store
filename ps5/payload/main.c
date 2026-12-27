@@ -137,8 +137,9 @@ static bool saves_kept(void) {
     int files = copy_saves(from, to, &bytes, &why);
     if (!files) { say("refused: no copy of your saves: %s", why); return false; }
     char keep[200];
+    const char *no;
     snprintf(keep, sizeof(keep), "%s/savedata.db", to);
-    say("your saves are copied: %d files, %lld MB, %s%s", files, bytes >> 20, to, copy_sure(list, keep) > 0 ? "" : " (without the console's list of them)");
+    say("your saves are copied: %d files, %lld MB, %s%s", files, bytes >> 20, to, copy_sure(list, keep, to, &no) > 0 ? "" : " (without the console's list of them)");
     return true;
 }
 /* What a player gets who has no settings yet: only what was tried on a PS5, until the game is closed. */

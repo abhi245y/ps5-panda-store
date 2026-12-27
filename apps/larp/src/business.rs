@@ -743,7 +743,9 @@ pub(crate) unsafe fn buy(image: usize, handler: usize, key: u32) -> String {
         }
         let price = if i == COMPANY { company_price() } else { crate::shopconcierge::deal(BUSINESSES[i].price()) };
         let inventory = call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32;
-        match crate::shopmoney::start(image, inventory, Ask::Charge(price), "a business") {
+        // On the PS5 what cannot be charged in full goes back as for a vehicle (shop::owe): the same receipts.
+        let purpose = if cfg!(feature = "ps5") { "a shop purchase" } else { "a business" };
+        match crate::shopmoney::start(image, inventory, Ask::Charge(price), purpose) {
             Ok(ticket) => {
                 tracing::info!("business: buying {name} for {}", money(i64::from(price)));
                 s.job = Some(Job { what: What::Buy { i, price, who: crate::shop::who(image) }, ticket });
