@@ -155,7 +155,8 @@ Neither `shopmoney` nor `buy` is loaded. Each a fresh game, by the virtual contr
 |---|---|---|---|
 | 14a | test move to the door of Port Gellhorn Station Garage (the first far move, 82 m so far); the line "Hold Triangle: Enter ..."; a tap; a hold: in; look; a hold at the exit: out | the line shows; a tap is the game's; the hold goes in, once; **the Asterope of run 10 stands there**; out again to the same place; the text is gone after the end | a fall; no ground; the game does something of its own with the hold; a black or empty room for more than 10 s |
 | 14b | the same at the Leonida Keys Trailer, the first home | in and out, the room is whole | as above |
-| 14c | by the user, no mod needed: takes the Asterope out of the garage and drives it | it drives; after a restart it is still theirs | the car is missing |
+| 14c | as 14a, but at McClane Garage with the Primo of run 13 (settings `14c.ini`, 240 s) | the Primo stands there; out again to the same place | as above |
+| 14d | right after 14c, the mod ended, the player before that garage: the game's own way in (its prompt), take the Primo, a few hundred metres, back | it drives, it goes back in | no prompt of the game; anything but the Primo; a police star; a crash |
 
 Autosave: the console's logs show no line for one during play; the save memory (`sce_sdmemory`) goes to disk when the game closes ("Sync savedata memory ... at app
 suspend"). No switch found yet. So: at most 30 s inside, the game is closed only with the player outside, and a fresh start afterwards shows where they begin.
