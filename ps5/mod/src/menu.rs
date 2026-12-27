@@ -592,6 +592,14 @@ fn locked(page: &mut Page, level: &str, buttons: &[Option<u32>]) {
     }
 }
 
+/// The open page's level for [`allowed`] and [`locked`], none under a page of its own, and its buttons.
+fn page_now() -> (String, Vec<Option<u32>>, Option<u32>) {
+    let (buttons, on) = app::buttons_here();
+    let level = if app::special() { String::new() } else { shop::phone_app().1 };
+    let on = buttons.get(on).copied().flatten();
+    (level, buttons, on)
+}
+
 fn named(name: &str) -> Option<u32> {
     Some(match name {
         "up" => key::UP,
@@ -637,9 +645,11 @@ struct State {
     side: Option<Side>,
     /// What the helper has, or none: a page can change where nobody sees it, and each drawing costs.
     last: Option<Box<List>>,
+    /// What the button under the cursor asked for when the page was last drawn: the player presses that one.
+    drawn: Option<u32>,
     told: (u32, u32),
 }
-static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, next_free: 0, next_side: 0, side: None, last: None, told: (0, 0) });
+static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, next_free: 0, next_side: 0, side: None, last: None, drawn: None, told: (0, 0) });
 /// How many lists were given to the helper.
 pub static LISTS: AtomicU64 = AtomicU64::new(0);
 
@@ -680,9 +690,9 @@ pub(crate) fn tick(image: usize) {
         OPEN => app::open(),
         CLOSE => app::close(),
         _ if app::is_open() => {
-            let (_, level, at) = shop::phone_app();
-            let (buttons, on) = app::buttons_here();
-            if !allowed(act, &level, app::on_a_group(), buttons.get(on).copied().flatten()) {
+            let at = shop::phone_app().2;
+            let (level, _, on) = page_now();
+            if !allowed(act, &level, app::on_a_group(), on.filter(|_| on == st.drawn)) {
                 tracing::info!("menu: a press on \"{at}\" ({level}) is left out: not on the PS5 yet");
                 act = 0;
             }
@@ -710,7 +720,9 @@ pub(crate) fn tick(image: usize) {
         st.number = number;
         let mut page = page.filter(|p| !p.home_icon);
         if let Some(p) = &mut page {
-            locked(p, &shop::phone_app().1, &app::buttons_here().0);
+            let (level, buttons, on) = page_now();
+            locked(p, &level, &buttons);
+            st.drawn = on;
         }
         // SAFETY: on the work thread within a tick.
         let beside = page.as_ref().and_then(|_| app::at_cursor()).map(|c| unsafe { (super::specs::of(image, c.key), c) }).and_then(|(v, c)| {

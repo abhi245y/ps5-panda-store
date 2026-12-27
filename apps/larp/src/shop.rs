@@ -2782,6 +2782,13 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
             Some(_) => return false,
             None => list_price,
         };
+        // The player agreed to the price on the page. It is read in another place than this one.
+        #[cfg(feature = "ps5")]
+        if bid.is_none() && road_vehicle(key) && menu::price(key) != Some(u64::from(price)) {
+            tracing::warn!("shop pay: {name}: not bought: the page says {:?}, the shop would take {price}", menu::price(key));
+            menu::status_args("{0} not bought. {1}", &[&name, &"The price is unavailable. Nothing was charged."]);
+            return true;
+        }
         // What would refuse the item after the payment is looked at first
         // (a large price may not fit back into accounts with limits).
         if !deed && !(HOUSES.contains(&key) || HOMES.contains(&key)) {

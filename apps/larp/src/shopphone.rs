@@ -584,7 +584,7 @@ fn u64_at(b: &[u8], at: usize) -> u64 {
 /// 0x30 bytes: +0 cost key, +0x10 currency entries {currency, amount},
 /// +0x18 their count; phone-mod\FINDINGS.md 2026-12-11 07:10): the cash
 /// record the shop pays with (vehicles' COST_KEY) if there is one, else the
-/// largest cash amount of any record.
+/// first with cash, as `shop::price_of` takes it.
 fn price_in(rows: &[u8], key: u32) -> Option<u64> {
     let n = rows.len() / 0x28;
     let (mut lo, mut hi) = (0usize, n);
@@ -607,14 +607,14 @@ fn price_in(rows: &[u8], key: u32) -> Option<u64> {
     for r in records.chunks_exact(0x30) {
         let entries = (u32_at(r, 0x18) & 0xffff) as usize;
         let Some(list) = read(u64_at(r, 0x10) as usize, entries.min(8) * 8) else { continue };
-        let cash: u64 = list.chunks_exact(8).filter(|e| u32_at(e, 0) == CASH).map(|e| u64::from(u32_at(e, 4))).sum();
+        let cash = list.chunks_exact(8).find(|e| u32_at(e, 0) == CASH).map_or(0, |e| u64::from(u32_at(e, 4)));
         if cash == 0 {
             continue;
         }
         if u32_at(r, 0) == crate::shop::COST_KEY {
             return Some(cash);
         }
-        best = Some(best.map_or(cash, |b| b.max(cash)));
+        best = best.or(Some(cash));
     }
     best
 }

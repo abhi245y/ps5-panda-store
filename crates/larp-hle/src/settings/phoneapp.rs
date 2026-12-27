@@ -71,10 +71,15 @@ pub fn on_a_group() -> bool {
     with(|a| a.level == Level::Home && a.home_at < on_tab(&groups, a.tab).len())
 }
 
+/// A page of its own lies over the shop's: its presses mean something else.
+pub fn special() -> bool {
+    with(|a| a.pandakea.is_some() || a.plot.open || a.lot.open)
+}
+
 /// The open entry's buttons as its page lists them, by what each asks the shop for (none: it leads to another page or
 /// opens an editor), and the one under the cursor: for a host that lets only some of them through (the PS5's).
 pub fn buttons_here() -> (Vec<Option<u32>>, usize) {
-    if with(|a| !a.open || a.level != Level::Item || a.pandakea.is_some() || a.plot.open || a.lot.open) {
+    if special() || with(|a| !a.open || a.level != Level::Item) {
         return (Vec::new(), 0);
     }
     let (item, at) = with(|a| (a.item, a.item_at));
