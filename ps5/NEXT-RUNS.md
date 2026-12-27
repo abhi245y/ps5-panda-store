@@ -125,6 +125,11 @@ Buy looks active on cars and garages also when the part `buy` is not loaded; a p
 
 ## Run 13, the first garage: 13a passed (above), the rest not run
 
+**Changed 2026-12-27, about 17:20, by the user: "You can add 100k to game save and then purchase all cars and bikes ... Then see if you can buy all homes and business".**
+13b adds $100,000 instead of $2,000 ($3,427, then $103,427). 13c buys McClane Garage ($99,027 left) and, in the same load, one car of at most $5,000 into it. 13d as
+below; if the game's list has no empty slot, no save by hand: the autosave kept the Asterope in run 11. 13e: bank, garage and both cars after a fresh start. Many
+purchases only after that chain is clean, with a list first; the first purchase that does not end as planned stops the row.
+
 Why: the user's one garage (Port Gellhorn Station Garage, one place) is full, so no second car can be bought. Item: **McClane Garage**, 54b80379, **$4,400** of
 story mode money in the game's own price list, the cheapest of the 17. The bank has $3,427, so $2,000 is added first. Nothing of this is bought before the user
 has tried the menu (12c) and says yes to exactly this purchase; the Coordinator gets item, price and place before.
