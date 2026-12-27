@@ -102,6 +102,13 @@ Not tried: a save the player makes in the menu (with the next run that buys some
 3. 3,453 readings, none late, none two at once. Slowest tick 68 ms. No error line. The nine save slots as before.
 Not tried: the real controller, the menu closing by itself (death, car, cutscene), Buy by controller, the system's panel while the menu is open.
 
+## Run 12v, 2026-12-27 13:07, build 0d9770f: the PS5's own panel, and the controller lost (virtual pad)
+
+1. PS button with the menu open: the PS5's panel lies over it. A press there moves nothing in our menu, circle leaves only the panel, the next press counts.
+2. The pad taken away with the menu open: "Controller disconnected". Given back: the menu is still there, the same pad drives and closes it.
+3. After each closing the camera followed the stick, tried about 2 s after. 7,055 readings: 363 with the system's bit, 182 failed (no pad), none late. Slowest tick 68 ms.
+Not tried: car, death, arrest, cutscene and change of player in the game; a second, other pad.
+
 ## Run 12c, next: the user with the real controller
 
 `runs/12c.ini`, 600 s, build 0d9770f, the parts of run 12b: buying is not loaded. Nobody presses but the user. To tell the user before: the mod ends by itself after
