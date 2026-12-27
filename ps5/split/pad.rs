@@ -58,12 +58,12 @@ pub struct Keep {
     /// The page on the screen, and since when.
     shown: u32,
     shown_at: u64,
-    beat: u32,
+    /// The payload's last sign of life.
     beat_at: u64,
     hide: [Hide; 4],
 }
 impl Keep {
-    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, shown: 0, shown_at: 0, beat: 0, beat_at: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4] };
+    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, shown: 0, shown_at: 0, beat_at: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4] };
 }
 
 /// "The system has taken the buttons": the game knows it and has its own way for it.
@@ -117,11 +117,9 @@ fn give_back(k: &mut Keep, handle: i32, now: u64) {
 }
 
 /// `result` is what the game's reading of `handle` answered (0: well), `data` what it wrote. `shown`: the number of
-/// the page on the screen, 0 for none. `beat` goes up with every tick of the payload; `now` in ns.
-pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut Data, shown: u32, beat: u32, now: u64) {
-    if beat != k.beat {
-        (k.beat, k.beat_at) = (beat, now);
-    }
+/// the page on the screen, 0 for none. `beat_at`: when the payload last gave a sign of life; that and `now` in ns.
+pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut Data, shown: u32, beat_at: u64, now: u64) {
+    k.beat_at = beat_at;
     if shown != k.shown {
         (k.shown, k.shown_at) = (shown, now);
     }
@@ -209,8 +207,19 @@ pub fn turn(handle: i32) -> u32 {
 }
 /// Until then something is kept from the game: for a reading that finds the hook at work.
 static GUARD: AtomicU64 = AtomicU64::new(0);
-/// The payload's last sign of life for which GUARD was set.
-static BEAT: AtomicU32 = AtomicU32::new(0);
+/// The payload's last beat (upper half) and when a reading first saw it, in ms (lower half): in one word, so that no reading, in
+/// its order or late, can take an old beat for a new one.
+static LIFE: AtomicU64 = AtomicU64::new(0);
+/// When the payload gave its last sign of life, in ns. `beat` goes up with every tick of it.
+// ponytail: ms in 32 bits; a payload dead for 49.7 days would seem alive for a second or two.
+fn life(beat: u32, now: u64) -> u64 {
+    let ms = (now / 1_000_000) as u32;
+    let newer = |v: u64| (beat.wrapping_sub((v >> 32) as u32) as i32 > 0).then_some(u64::from(beat) << 32 | u64::from(ms));
+    let at = LIFE.try_update(AcqRel, Acquire, newer).map_or_else(|v| v as u32, |_| ms);
+    let ago = ms.wrapping_sub(at);
+    // Seen by another thread a moment after `now`: that is no time long ago.
+    if ago > u32::MAX - 1_000 { now } else { now - u64::from(ago) * 1_000_000 }
+}
 
 /// What the hook does with a reading. `look` gives `shown`, `beat` and `now` as in `after`; `thread`: a number for the thread
 /// it is on; `turn`: from [`turn`]. Only a reading after which no other one of that pad has begun is looked at: so all that are,
@@ -231,9 +240,9 @@ pub fn reading(p: &Pad, turn: u32, handle: i32, result: i32, data: &mut Data, lo
         p.met.fetch_add(1, Relaxed);
         // Not known whose pad this is. Rather nothing for the game than a press that was meant for the menu.
         let (shown, beat, now) = look();
-        // It may be the first one since the menu came up: nobody has set GUARD yet. A payload that is dead has no new beat.
-        if p.want.load(Acquire) != 0 && shown != 0 && BEAT.fetch_max(beat, AcqRel) < beat {
-            GUARD.fetch_max(now + SILENT_NS, AcqRel);
+        // It may be the first one since the menu came up: nobody has set GUARD yet.
+        if p.want.load(Acquire) != 0 && shown != 0 {
+            GUARD.fetch_max(life(beat, now) + SILENT_NS, AcqRel);
         }
         if result == 0 && data[0x4c] != 0 && data[3] & 0x80 == 0 && now < GUARD.load(Acquire) {
             data[..4].fill(0);
@@ -244,14 +253,12 @@ pub fn reading(p: &Pad, turn: u32, handle: i32, result: i32, data: &mut Data, lo
     // SAFETY: BUSY is ours.
     let k = unsafe { &mut *OWN.0.get() };
     let (shown, beat, now) = look(); // not before it is our turn: never older than what the last one saw
-    after(p, k, handle, result, data, shown, beat, now);
+    let beat_at = life(beat, now);
+    after(p, k, handle, result, data, shown, beat_at, now);
     // Also when all was let go: a late reading may still hold the press that closed the menu.
     let hidden = k.hide.iter().map(|h| h.until).max().unwrap_or(0);
-    if k.taken {
-        BEAT.fetch_max(beat, AcqRel);
-    }
     // Never less: a late reading may have seen the menu come up while this one was at work.
-    GUARD.fetch_max(if k.taken { hidden.max(now + SILENT_NS) } else { hidden }, AcqRel);
+    GUARD.fetch_max(if k.taken { hidden.max(beat_at + SILENT_NS) } else { hidden }, AcqRel);
     BUSY.store(false, Release);
 }
 
@@ -266,22 +273,22 @@ mod tests {
         p: Pad,
         k: Keep,
         now: u64,
-        beat: u32,
+        beat_at: u64,
     }
     impl Stand {
         fn new() -> Stand {
-            Stand { p: Pad::default(), k: Keep::NEW, now: 1_000 * MS, beat: 1 }
+            Stand { p: Pad::default(), k: Keep::NEW, now: 1_000 * MS, beat_at: 1_000 * MS }
         }
         /// 8 ms later, the payload alive: what the game gets for these buttons and this left stick.
         fn read(&mut self, buttons: u32, x: u8) -> (u32, u8) {
-            self.beat += 1;
+            self.beat_at = self.now + 8 * MS;
             self.late(8, buttons, x)
         }
         /// So many ms later, the payload silent.
         fn late(&mut self, ms: u64, buttons: u32, x: u8) -> (u32, u8) {
             self.now += ms * MS;
             let mut d = pad(buttons, x);
-            after(&self.p, &mut self.k, 7, 0, &mut d, 2, self.beat, self.now);
+            after(&self.p, &mut self.k, 7, 0, &mut d, 2, self.beat_at, self.now);
             (u32::from_le_bytes(d[..4].try_into().unwrap()), d[4])
         }
     }
@@ -347,7 +354,7 @@ mod tests {
         let mut s = Stand::new();
         s.p.want.store(1, Relaxed);
         let mut d = pad(DOWN, 128);
-        after(&s.p, &mut s.k, 7, 0, &mut d, 0, 5, s.now);
+        after(&s.p, &mut s.k, 7, 0, &mut d, 0, s.now, s.now);
         assert_eq!(d, pad(DOWN, 128));
     }
 
@@ -359,17 +366,17 @@ mod tests {
         assert_eq!(s.read(DOWN, 128), (0, 128));
         // A second player's pad is not the menu's.
         let mut d = pad(DOWN, 9);
-        after(&s.p, &mut s.k, 8, 0, &mut d, 2, s.beat, s.now);
+        after(&s.p, &mut s.k, 8, 0, &mut d, 2, s.beat_at, s.now);
         assert_eq!(d, pad(DOWN, 9));
         // Unplugged: as it is. Another one that lies there is not the player's, one that is used is.
         let mut d = pad(0, 128);
         d[0x4c] = 0;
         let same = d;
-        after(&s.p, &mut s.k, 7, 0, &mut d, 2, s.beat, s.now);
+        after(&s.p, &mut s.k, 7, 0, &mut d, 2, s.beat_at, s.now);
         assert_eq!((d, s.p.held.load(Relaxed)), (same, UNKNOWN));
-        after(&s.p, &mut s.k, 9, 0, &mut pad(0, 128), 2, s.beat, s.now);
+        after(&s.p, &mut s.k, 9, 0, &mut pad(0, 128), 2, s.beat_at, s.now);
         let mut d = pad(DOWN, 9);
-        after(&s.p, &mut s.k, 8, 0, &mut d, 2, s.beat, s.now);
+        after(&s.p, &mut s.k, 8, 0, &mut d, 2, s.beat_at, s.now);
         assert_eq!((d[0], d[4], s.p.pressed.load(Relaxed)), (0, 128, 0), "its first press only makes it the player's");
     }
 
@@ -379,7 +386,7 @@ mod tests {
         s.p.want.store(1, Relaxed);
         s.read(DOWN, 128);
         s.read(CIRCLE, 128);
-        let bad = |s: &mut Stand| after(&s.p, &mut s.k, 7, -1, &mut [0; 0x50], 2, s.beat, s.now);
+        let bad = |s: &mut Stand| after(&s.p, &mut s.k, 7, -1, &mut [0; 0x50], 2, s.beat_at, s.now);
         bad(&mut s);
         assert_eq!(s.read(CIRCLE, 128), (0, 128));
         assert_eq!(s.p.pressed.load(Relaxed), DOWN | CIRCLE); // still there, and not twice
@@ -413,9 +420,10 @@ mod tests {
 
     /// One reading of pad `handle`, 8 ms later: what the game gets.
     fn one(s: &mut Stand, handle: i32, result: i32, buttons: u32, shows: bool) -> u32 {
-        (s.now, s.beat) = (s.now + 8 * MS, s.beat + 1);
+        s.now += 8 * MS;
+        s.beat_at = s.now;
         let mut d = pad(buttons, 128);
-        after(&s.p, &mut s.k, handle, result, &mut d, 2 * u32::from(shows), s.beat, s.now);
+        after(&s.p, &mut s.k, handle, result, &mut d, 2 * u32::from(shows), s.beat_at, s.now);
         u32::from_le_bytes(d[..4].try_into().unwrap())
     }
 
@@ -517,11 +525,21 @@ mod tests {
         assert!(late(30_001, closed), "the menu is closed: the game's");
         p.want.store(1, Relaxed);
         assert!(!late(30_002, closed + MS) && !late(30_002, closed + 400 * MS));
-        assert!(late(30_002, closed + 600 * MS), "no beat for 0.6 s");
+        assert!(late(30_002, closed + 502 * MS), "no beat for half a second");
         // The same when a reading in its order saw the last beat, and the first late one comes long after it.
         reading(&p, turn(7), 7, 0, &mut pad(0, 128), || (2, 30_003, closed + 1_000 * MS), 1);
         reading(&p, turn(7), 7, 0, &mut pad(0, 128), || (2, 30_003, closed + 1_600 * MS), 1);
         assert!(late(30_003, closed + 4_000 * MS), "an old beat is no new one");
+        // And the other way round: a late one saw the last beat first. The pad is the game's, the menu gets nothing.
+        assert!(!late(30_004, closed + 5_000 * MS));
+        p.pressed.store(0, Relaxed);
+        let mut d = pad(CIRCLE, 128);
+        reading(&p, turn(7), 7, 0, &mut d, || (2, 30_004, closed + 8_000 * MS), 1);
+        assert_eq!((d, p.pressed.load(Relaxed)), (pad(CIRCLE, 128), 0), "taken again by a dead payload");
+        // Another late one has noted the beat and is not yet at the guard.
+        let now = closed + 12_000 * MS;
+        life(30_005, now);
+        assert!(!late(30_005, now), "between beat and guard");
         // A reading begins before the menu comes up and ends after a late one has seen it.
         let now = closed + 20_000 * MS;
         let first = core::cell::Cell::new(true);
@@ -529,14 +547,14 @@ mod tests {
             if first.replace(false) {
                 std::thread::scope(|s| s.spawn(|| {
                     let mut d = pad(CROSS, 128);
-                    reading(&p, 0, 7, 0, &mut d, || (2, 30_004, now + MS), 2);
+                    reading(&p, 0, 7, 0, &mut d, || (2, 40_000, now + MS), 2);
                     assert_eq!(d[1], 0);
                 }).join().unwrap());
             }
-            (0, 30_004, now)
+            (0, 40_000, now)
         };
         reading(&p, turn(7), 7, 0, &mut pad(0, 128), look, 1);
-        assert!(!late(30_004, now + 2 * MS), "it took the guard away");
+        assert!(!late(40_000, now + 2 * MS), "it took the guard away");
     }
 
     #[test]
@@ -545,8 +563,9 @@ mod tests {
         s.p.want.store(1, Relaxed);
         // Page, buttons, ms later: held on while the page changes it is no new press; pressed 50 ms after the page came it is for none.
         for (shown, buttons, later, belongs) in [(4, 0, 8, 0), (4, CROSS, 100, 4), (6, CROSS, 8, 4), (6, 0, 8, 4), (6, CROSS, 42, 0), (6, 0, 8, 0), (6, CROSS, 42, 6)] {
-            (s.now, s.beat) = (s.now + later * MS, s.beat + 1);
-            after(&s.p, &mut s.k, 7, 0, &mut pad(buttons, 128), shown, s.beat, s.now);
+            s.now += later * MS;
+            s.beat_at = s.now;
+            after(&s.p, &mut s.k, 7, 0, &mut pad(buttons, 128), shown, s.beat_at, s.now);
             assert_eq!(s.p.cross.load(Relaxed), belongs);
         }
     }
@@ -587,7 +606,7 @@ mod tests {
             s.p.want.store(want, Relaxed);
             let mut d = pad(0, 128);
             (d[6], d[8]) = (right, l2);
-            after(&s.p, &mut s.k, 7, 0, &mut d, 2, s.beat, s.now);
+            after(&s.p, &mut s.k, 7, 0, &mut d, 2, s.beat_at, s.now);
             (d[6], d[8])
         };
         assert_eq!(go(1, 250, 90), (128, 0));
