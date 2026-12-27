@@ -114,6 +114,25 @@ Not tried: car, death, arrest, cutscene and change of player in the game; a seco
 `runs/12c.ini`, 600 s, build 0d9770f, the parts of run 12b: buying is not loaded. Nobody presses but the user. To tell the user before: the mod ends by itself after
 10 minutes and has to be loaded again.
 
+## Run 13, the first garage: written before the run, not run yet
+
+Why: the user's one garage (Port Gellhorn Station Garage, one place) is full, so no second car can be bought. Item: **McClane Garage**, 54b80379, **$4,400** of
+story mode money in the game's own price list, the cheapest of the 17. The bank has $3,427, so $2,000 is added first. Nothing of this is bought before the user
+has tried the menu (12c) and says yes to exactly this purchase; the Coordinator gets item, price and place before.
+
+| Step | What | Passed when | Stops the run |
+|---|---|---|---|
+| 13a, looking | a load without the parts `shopmoney` and `buy`: page Garages, details of McClane Garage | 17 garages with the game's names, McClane at $4,400 as in the game's own list, the owned one marked as owned; homes locked | another price; a garage missing; an owned one for sale |
+| 13b, money | a fresh game; `LARP_MONEY_TEST=income:2000@w19` | bank $3,427, then $5,427, once | any other sum. No second try |
+| 13c, buying | the same load as 13b (one load with buying for each game start, see run 9): the menu, McClane Garage, Buy, once | one charge of $4,400, one add request, bank $1,027, "owned" on the page; the log says that the item's unlock flag is as before | refused: the $4,400 must be back in the bank, once. No second try |
+| 13d, the player's save | the user, or with the user's yes the virtual controller: the game's own Save, **into an empty slot only** | one new save, the nine others the same by checksum | no empty slot; any question about writing over a save; never Square in the list (it deletes) |
+| 13e, after a restart | close the game, start, load the save of 13d; a load that only looks | the garage still owned, bank $1,027, the Asterope still in its garage | the garage or the money is not as saved |
+| 13f, a second car | later and with its own yes: one car into the new garage | that car in McClane Garage, the Asterope where it was | refused: money back once |
+
+Before 13a and before 13b a save copy of all slots; after 13c, 13d and 13e the comparison. The mod is not stopped while a purchase runs. To look at in the game after
+13e, by the user: the garage's door opens. Open until 13c: whether the game takes a garage with the free cost record as it took the car (run 10); on the laptop this
+cannot be tried, the memory copy has no prices and no answer to a request.
+
 ## The newer version, 01.003.001 (the other console, system 14.42)
 
 - Nothing was read there yet: ps5debug-ng was not running on 2026-12-27 at 04:23, and only the user loads it.
