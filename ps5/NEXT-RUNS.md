@@ -113,3 +113,6 @@ Later: with `LARP_SHOP_BUY=top` (a test switch) and a lasting read failure the l
 Later, from the review of 6cb377d (each of them refuses, none takes wrong money): one failed read while the prices are listed leaves that vehicle
 refused until the next load; a test purchase needs the parts `shopphone` and `buy`; rows on a page of its own (parking lot, furniture) do not look
 locked there.
+
+Later, from the review of 85aba4b: if two readings overlap exactly when the menu comes up, before the hook has seen it once, that press reaches the game as
+well. No purchase can come from it; no overlap was seen in run 12a.
