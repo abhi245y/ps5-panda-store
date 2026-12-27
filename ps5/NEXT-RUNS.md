@@ -328,7 +328,7 @@ Stands there: a bought car comes by phone and has its place in the garage once i
 Does not stand there: the room is the question, not the record. Stop there, no try with written values.
 
 ## Run 19b, after 19a: the journal over a restart, and a home's door (about 15 minutes, no purchase)
-Build 8dd15e4 (434e6525ac7d) or the one READY names, settings `runs/19b.ini`. First the old `journal.txt` is copied to `journal-15c5b66e.txt` (only this console has an old one).
+Build 23baf0a (sha256 a2196fd1ed7d87d0…; not 8dd15e4: PS5 builds of that night before 23baf0a may hold old code), settings `runs/19b.ini`. First the old `journal.txt` is copied to `journal-15c5b66e.txt` (only this console has an old one).
 1. New in this build, seen for the first time: the copy of the saves in `/data/pandamart/saves/` (14 files and the list; compared with the laptop's copy), and the profile's own journal.
 2. Slot 12 (or 10): the log takes the state of the garage as sure, and the row of the garage stays the same after the load (before: 401 became f8000401).
 3. The player is put before the trailer at (-2675.45, -6052.9), which this save owns: "Hold Triangle: Enter", in, the bed is offered, out again. No sleeping.
