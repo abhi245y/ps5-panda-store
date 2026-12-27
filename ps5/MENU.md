@@ -174,8 +174,9 @@ without the mod ("went on without the mod" in the log). Nothing to change.
 ## Not there yet
 
 - **The controller.** Presses come from the test keys only. The design is below; nothing of it is in the game.
-- **Buying and settings.** Their rows are grey and say "Not available yet". A press that would buy, open a link or change a setting is left out (`menu.rs`, `allowed`),
-  until money is proven to go the right way.
+- **Buying and settings, all but two.** Select works for road vehicles ("Buy", "Buy another") and for the list in My Vehicles (refresh, next,
+  previous); not yet pressed in the game. Every other row that would buy, call, open a link or change a setting is grey, says "Not available yet"
+  and its press is left out (`menu.rs`, `works`). One part after another is let in there once it is proven.
 - **Photographs** are built and not yet tried on the PS5: "Photographs" above.
 
 ## What FruitBasket would make easier

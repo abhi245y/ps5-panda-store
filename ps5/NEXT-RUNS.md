@@ -75,6 +75,18 @@ Run 10: a fresh game and one load only, step 9c.
 Open: the car was not seen in the game, only in its inventory; My Vehicles shows only its own first row; nothing was saved, so whether the car
 survives saving and loading is not known.
 
+**My Vehicles** was no fault: the page lists cars only after "Refresh parked list", and that button was locked. The purchase carries the mark the
+list asks for (`flags 00000060` in 10c). On the memory copy the game counts the player's own two cars, so their pages say "Owned".
+
+## Run 11, prepared: buy, look in My Vehicles, save, load
+
+1. Before: a full copy of the profile's save folder, compared by checksum; date and name of the newest slot noted; look whether autosave is on.
+2. 11a, a fresh game, one load: the purchase of 10c, then My Vehicles, "Refresh parked list". Passed when the page says "Vehicle 1 of 1" with the car.
+   The two cars in storage are not in that list: it has only what is parked in a garage and was bought here.
+3. The mod has ended. Save in the game's own save screen, only into a slot shown as empty; anything else: cancel.
+4. Close, compare the nine old slots, start again, load exactly the new save.
+5. 11b, looking only: the car in the garage, $3,427 in the bank, both own cars in storage, My Vehicles as in 2, "the game counts 5 listings as owned".
+
 ## The newer version, 01.003.001 (the other console, system 14.42)
 
 - Nothing was read there yet: ps5debug-ng was not running on 2026-12-27 at 04:23, and only the user loads it.
@@ -84,3 +96,4 @@ survives saving and loading is not known.
 - Not covered by it: offsets inside the game's structures, scripts, item keys, prices.
 
 Later: with `LARP_SHOP_BUY=top` (a test switch) and a lasting read failure the log fills with the same warning.
+Later: a second press on "Buy" while a purchase is under way is kept and buys another one afterwards, as on the PC. Decide before the alpha.

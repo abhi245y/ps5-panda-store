@@ -1960,6 +1960,12 @@ fn uses_hangar(key: u32) -> bool {
     key == hangar::AIRFIELD || crate::shopphone::aircraft_spec(key)
 }
 
+/// Whether `key` is a vehicle for a road garage: neither flies nor swims.
+#[cfg(feature = "ps5")]
+pub(crate) fn road_vehicle(key: u32) -> bool {
+    crate::shopvalet::vehicle_model(key).is_some() && garage_eligible(key).is_ok() && !crate::shoprooms::yacht::water::boat_spec(key)
+}
+
 fn garage_eligible(key: u32) -> Result<(), String> {
     if key == crate::shopvalet::SUBMERSIBLE {
         return Err(crate::shopvalet::NO_SUB.into());
