@@ -647,6 +647,8 @@ struct State {
     last: Option<Box<List>>,
     /// What the button under the cursor asked for when the page was last drawn: the player presses that one.
     drawn: Option<u32>,
+    /// Whose page that was.
+    drawn_for: [u64; 3],
     told: (u32, u32),
     hands: Hands,
     next_look: u64,
@@ -655,7 +657,7 @@ struct State {
     /// When something to buy was last asked for.
     asked: u64,
 }
-static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, next_free: 0, next_side: 0, side: None, last: None, drawn: None, told: (0, 0), hands: Hands::NEW, next_look: 0, behind: None, asked: 0 });
+static STATE: Mutex<State> = Mutex::new(State { began: None, keys: Vec::new(), number: 0, next_find: 0, next_free: 0, next_side: 0, side: None, last: None, drawn: None, drawn_for: [0; 3], told: (0, 0), hands: Hands::NEW, next_look: 0, behind: None, asked: 0 });
 /// How many lists were given to the helper.
 pub static LISTS: AtomicU64 = AtomicU64::new(0);
 
@@ -676,11 +678,23 @@ fn left_out(image: usize, st: &mut State, act: u32, now: u64) -> bool {
             tracing::info!("menu: a press on \"{}\" is left out: the last purchase is not over", shop::phone_app().2);
             return true;
         }
-        st.asked = now;
         // SAFETY: on the work thread within a tick.
-        unsafe { crate::shop::pressed(image) };
+        if unsafe { crate::shop::who(image) } != st.drawn_for {
+            tracing::info!("menu: a press on \"{}\" is left out: the page was another player's", shop::phone_app().2);
+            return true;
+        }
+        st.asked = now;
     }
     false
+}
+
+/// Gives the pages these keys. What they ask for with it is the wish of the player whose page it is.
+fn input(st: &State, keys: u32) {
+    let before = shop::asked();
+    app::input(keys);
+    if !before && shop::asked() {
+        crate::shop::pressed(st.drawn_for);
+    }
 }
 
 /// The player's controller: opens and closes the menu, and drives it while it shows.
@@ -732,7 +746,7 @@ fn by_hand(image: usize, st: &mut State, p: &super::pad::Pad, now: u64) {
         st.hands.forget(hands::CROSS);
     }
     for buttons in st.hands.down(pressed, held) {
-        app::input(hands::keys(buttons));
+        input(st, hands::keys(buttons));
     }
     // The circle on the first page closes it.
     p.want.store(u32::from(app::is_open()), Release);
@@ -791,7 +805,7 @@ pub(crate) fn tick(image: usize) {
             if left_out(image, &mut st, act, now) {
                 act = 0;
             }
-            app::input(act);
+            input(&st, act);
             // Let go again at once: a key held would repeat.
             app::input(0);
         }
@@ -822,6 +836,11 @@ pub(crate) fn tick(image: usize) {
             let (level, buttons, on) = page_now();
             locked(p, &level, &buttons);
             st.drawn = on;
+            if moved {
+                // Not when the same page is only looked at again: a press on it may be on its way.
+                // SAFETY: on the work thread within a tick.
+                st.drawn_for = unsafe { crate::shop::who(image) };
+            }
         }
         // SAFETY: on the work thread within a tick.
         let beside = page.as_ref().and_then(|_| app::at_cursor()).map(|c| unsafe { (super::specs::of(image, c.key), c) }).and_then(|(v, c)| {

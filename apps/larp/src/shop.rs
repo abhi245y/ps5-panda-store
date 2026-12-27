@@ -1720,17 +1720,13 @@ struct Owed {
     since: Instant,
 }
 static OWED: std::sync::Mutex<Option<Owed>> = std::sync::Mutex::new(None);
-/// PS5: who pressed Buy in the menu, until the shop takes the press up.
+/// PS5: whose press the wish in the menu's queue is, taken up together with it.
 static ASKER: std::sync::Mutex<Option<[u64; 3]>> = std::sync::Mutex::new(None);
 
-/// The player presses Buy now.
-///
-/// # Safety
-/// As [`who`].
+/// The wish now in the queue is this player's.
 #[cfg(feature = "split")]
-pub(crate) unsafe fn pressed(image: usize) {
-    // SAFETY: by contract.
-    *ASKER.lock().unwrap_or_else(|e| e.into_inner()) = Some(unsafe { who(image) });
+pub(crate) fn pressed(who: [u64; 3]) {
+    *ASKER.lock().unwrap_or_else(|e| e.into_inner()) = Some(who);
 }
 
 /// Whether a press by `asker` may be paid by `payer`. No asker: a test's own way in.
@@ -2338,6 +2334,12 @@ fn buy_now(now: u64) {
                 HOUSE_QUEUE.lock().unwrap_or_else(|e| e.into_inner()).pop().map(|key| (key, menu::live(key).offer_id))
             });
             if let Some((key, offer)) = wanted {
+                // Paid further down in this same moment of the game, so by the player looked at here.
+                if cfg!(feature = "ps5") && !may_pay(ASKER.lock().unwrap_or_else(|e| e.into_inner()).take(), who(image)) {
+                    tracing::warn!("shop buy: {key:#010x} not started: another player pressed Buy");
+                    menu::status_args("{0} not bought. {1}", &[&name(key), &"The game changed the player."]);
+                    return;
+                }
                 if crate::shopconcierge::is_ours(key) {
                     drop(guard);
                     if let Some(bid) = crate::shopconcierge::act(image, key, offer) {
@@ -2800,11 +2802,6 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
             return false;
         }
         let inventory = call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32;
-        if cfg!(feature = "ps5") && !may_pay(ASKER.lock().unwrap_or_else(|e| e.into_inner()).take(), [me[0], me[1], u64::from(inventory)]) {
-            tracing::warn!("shop pay: {name}: not bought: another player pressed Buy");
-            menu::status_args("{0} not bought. {1}", &[&name, &"The game changed the player."]);
-            return true;
-        }
         let deed = crate::shopentry::is_deed(key) || uses_hangar(key) || key == med::KEY;
         if !deed && (HOUSES.contains(&key) || HOMES.contains(&key))
             && call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(key), 0])[0] as i64 > 0
