@@ -111,10 +111,19 @@ Not tried: car, death, arrest, cutscene and change of player in the game; a seco
 
 ## Run 12c, next: the user with the real controller
 
-`runs/12c.ini`, 600 s, build 0d9770f, the parts of run 12b: buying is not loaded. Nobody presses but the user. To tell the user before: the mod ends by itself after
+`runs/12c.ini`, 600 s, build 9c506e3 (before: 0d9770f), the parts of run 12b: buying is not loaded. Nobody presses but the user. To tell the user before: the mod ends by itself after
 10 minutes and has to be loaded again.
 
-## Run 13, the first garage: written before the run, not run yet
+## Runs 12w and 13a, 2026-12-27 15:28 to 15:35 (13.00, virtual controller): PASSED
+
+12w, build 9c506e3, 90 s: open, down, up, Cross, circle, circle, each once; the camera follows after closing. Second load: ended by the stop file with the menu
+open, gone when looked at 5 s later. No reading late. Slowest tick 67 and 68 ms. This build replaces 0d9770f for 12c.
+13a, build 1c88ab9, looking only: 24 rows under Garages with names, prices and photographs, McClane Garage $4,400, the owned one "Yours"; a home's Buy says "Not
+available yet". Slowest tick 69 ms. While the menu is up the game gets no input, so after about a minute it goes to its idle camera; a stick push after closing ends it.
+Both: the nine save slots and the settings file the same, SAVEDATAPlayer and sce_sdmemory changed, the game closed without an error.
+Buy looks active on cars and garages also when the part `buy` is not loaded; a press then does nothing.
+
+## Run 13, the first garage: 13a passed (above), the rest not run
 
 Why: the user's one garage (Port Gellhorn Station Garage, one place) is full, so no second car can be bought. Item: **McClane Garage**, 54b80379, **$4,400** of
 story mode money in the game's own price list, the cheapest of the 17. The bank has $3,427, so $2,000 is added first. Nothing of this is bought before the user
