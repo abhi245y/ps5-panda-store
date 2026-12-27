@@ -54,6 +54,9 @@ def signature(code, at, most, stop):
         if stop and i.mnemonic in ("ret", "ud2", "int3"): break
     return bytes(sig), bytes(mask)
 
+def same(code, at, sig, mask):
+    return all(not k or a == b for a, b, k in zip(code[at:at + len(sig)].ljust(len(sig), b"\0"), sig, mask))
+
 def matches(code, sig, mask, most=9):
     """Where the signature is, at most `most` places."""
     runs = [(m.end() - m.start(), m.start()) for m in re.finditer(rb"\x01+", mask)]
@@ -65,7 +68,7 @@ def matches(code, sig, mask, most=9):
         a = at - start; tries += 1
         if a >= 0 and a + len(sig) <= len(code) and (np.frombuffer(code, np.uint8, len(sig), a)[keep] == want[keep]).all(): out.append(a)
         at = code.find(sig[start:start + n], at + 1)
-    return out
+    return [] if at >= 0 and len(out) < most else out  # not looked at everything: nothing is known
 
 class Uses:
     """Every place in the code with a distance to one of `targets`: (place of the distance, target)."""
@@ -106,13 +109,14 @@ def search(old, new, items):
                 key = struct.pack("<Q", ident); far = old.find(key, at, at + 0x2000) - at
                 with_it = [b for b in body if new[b + far:b + far + 8] == key] if far >= 0 else []
                 if with_it: body = with_it
-                elif far >= 0:
-                    p = new.find(key)
-                    body = [p - far] if p >= 0 and new.find(key, p + 1) < 0 and new[p - far:p - far + 4] == old[at:at + 4] else []
+                elif far >= 0:  # its hash in one place only, and the same code before and behind it
+                    p = new.find(key); start = p - far
+                    alone = p >= far and new.find(key, p + 1) < 0
+                    body = [start] if alone and same(new, start, *signature(old, at, 15, True)) else []
         votes = by_uses(old, new, uses.at[at])
-        top = votes.most_common(2)
-        clear = top[0][0] if top and (len(top) == 1 and top[0][1] >= 2 or len(top) == 2 and top[0][1] >= 4 * top[1][1]) else None
-        if len(body) == 1 and clear in (None, body[0]): found, how = body[0], "its own code" + (f", {top[0][1]} uses" if clear else "")
+        top = votes.most_common(2); others = sum(votes.values()) - top[0][1] if top else 0
+        clear = top[0][0] if top and top[0][1] >= 2 and top[0][1] >= 4 * others else None
+        if len(body) == 1 and (not top or clear == body[0] or clear is None and top[0][0] == body[0]): found, how = body[0], "its own code" + (f", {top[0][1]} uses" if clear else "")
         elif clear is not None and (not body or clear in body): found, how = clear, f"{top[0][1]} of {sum(votes.values())} uses"
         else: found, how = None, f"code at {[hex(b) for b in body]}, uses lead to {[(hex(a), n) for a, n in top]}"
         out.append((name, at, found, how))

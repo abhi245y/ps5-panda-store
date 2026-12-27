@@ -92,7 +92,7 @@ list asks for (`flags 00000060` in 10c). On the memory copy the game counts the 
 - Nothing was read there yet: ps5debug-ng was not running on 2026-12-27 at 04:23, and only the user loads it.
 - Step 1, looking only: `PS5_OTHER_VERSION=b-v103 tools/copy_program.py` copies the program once into `~/ps5-game-copies/b-v103/`.
 - Then `tools/find_version.py ~/ps5-game-copies/b-v103 out.tsv` looks for the 500 addresses again. Its proof (`--demo`: our known version with code
-  and data moved) gives 494 right, 6 left for a person, 0 wrong. A real new version also has changed code, so it will find fewer.
+  and data moved) gives 473 right, 27 left for a person, 0 wrong. A real new version also has changed code, so it will find fewer.
 - Not covered by it: offsets inside the game's structures, scripts, item keys, prices.
 
 Later: with `LARP_SHOP_BUY=top` (a test switch) and a lasting read failure the log fills with the same warning.

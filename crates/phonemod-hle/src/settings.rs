@@ -24,6 +24,9 @@ pub mod ps5 {
     pub fn on_a_group() -> bool {
         phoneapp::on_a_group()
     }
+    pub fn special() -> bool {
+        phoneapp::special()
+    }
     pub fn buttons_here() -> (Vec<Option<u32>>, usize) {
         phoneapp::buttons_here()
     }
