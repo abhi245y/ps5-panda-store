@@ -104,8 +104,8 @@ Not tried: the real controller, the menu closing by itself (death, car, cutscene
 
 ## Run 12c, next: the user with the real controller
 
-`runs/12c.ini`, 600 s, the part `buy` loaded. The garage is full, so a car would be refused ("No free garage spot"). Nobody presses but the user. To tell the user
-before: at the moment of opening one press may reach the game; the mod ends by itself after 10 minutes and has to be loaded again.
+`runs/12c.ini`, 600 s, build 0d9770f, the parts of run 12b: buying is not loaded. Nobody presses but the user. To tell the user before: the mod ends by itself after
+10 minutes and has to be loaded again.
 
 ## The newer version, 01.003.001 (the other console, system 14.42)
 
