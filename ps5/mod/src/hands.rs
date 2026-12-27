@@ -19,12 +19,12 @@ const NAMES: [(&str, u32); 16] = [
 
 /// `LARP_PAD`: absent, no hook (../../payload/main.c); `look`, the hook only counts; `on`, the menu takes the pad while it is open.
 pub static ON: LazyLock<bool> = LazyLock::new(|| larp_core::given::var("LARP_PAD").as_deref() == Some("on"));
-/// `LARP_PAD_OPEN=r3+right`: together they open the menu and close it.
+/// `LARP_PAD_OPEN=r3+down`: together they open the menu and close it.
 static OPEN: LazyLock<u32> = LazyLock::new(|| {
     let asked = larp_core::given::var("LARP_PAD_OPEN");
-    together(asked.as_deref().unwrap_or("r3+right")).unwrap_or_else(|| {
-        tracing::warn!("pad: LARP_PAD_OPEN={asked:?} is not two or more buttons joined by +, without cross: r3+right it is");
-        0x4 | RIGHT
+    together(asked.as_deref().unwrap_or("r3+down")).unwrap_or_else(|| {
+        tracing::warn!("pad: LARP_PAD_OPEN={asked:?} is not two or more buttons joined by +, without cross: r3+down it is");
+        0x4 | DOWN
     })
 });
 
@@ -94,7 +94,7 @@ impl Hands {
         let was = std::mem::replace(&mut self.told, n);
         let names: Vec<_> = NAMES.iter().filter(|b| n[5] & b.1 != 0).map(|b| b.0).collect();
         tracing::info!(
-            "pad: read {} times ({} since the last line), failed {}, taken by the system {}, two at once {}, on another thread than the first {}, pads {:#x}, buttons so far {:#x} {names:?}",
+            "pad: read {} times ({} since the last line), failed {}, taken by the system {}, late or two at once {}, on another thread than the first {}, pads {:#x}, buttons so far {:#x} {names:?}",
             n[0], n[0].wrapping_sub(was[0]), n[1], n[2], n[3], n[4], n[6], n[5]
         );
     }
