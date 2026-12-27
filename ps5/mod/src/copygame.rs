@@ -302,6 +302,34 @@ unsafe extern "C" fn is_gone(c: *const [*mut u64; 2]) {
     unsafe { (*c)[1].write(u64::from(t >= BEGAN.1 && t < BEGAN.2)) };
 }
 
+/// With PS5_MOVE: the player's place, as the copy has no world to move him in. The first two cells of a place: x and y, z.
+/// At first on a street of Port Gellhorn: -6600, 3600, 5.
+static PLACE: [AtomicU64; 2] = [AtomicU64::new(0x45610000c5ce4000), AtomicU64::new(0x40a00000)];
+/// The calls of each of [`WORLD`], in its order.
+static WORLD_CALLS: [AtomicUsize; WORLD.len()] = [const { AtomicUsize::new(0) }; WORLD.len()];
+type Native = unsafe extern "C" fn(*const [*mut u64; 2]);
+const WORLD: [(&str, Native); 13] = [
+    ("ENTITY::GET_ENTITY_COORDS", place_of), ("ENTITY::SET_ENTITY_COORDS", place_at), ("ENTITY::SET_ENTITY_HEADING", answers::<2, 0>), ("ENTITY::FREEZE_ENTITY_POSITION", answers::<3, 0>),
+    ("STREAMING::REQUEST_COLLISION_AT_COORD", answers::<4, 0>), ("INTERIOR::PIN_INTERIOR_IN_MEMORY", answers::<5, 0>), ("INTERIOR::UNPIN_INTERIOR", answers::<6, 0>),
+    ("INTERIOR::IS_INTERIOR_READY", answers::<7, 1>), ("INTERIOR::GET_INTERIOR_AT_COORDS", answers::<8, 0x4ec01>), ("INTERIOR::GET_INTERIOR_FROM_ENTITY", answers::<9, 0>),
+    ("STREAMING::LOAD_SCENE_START_SPHERE", answers::<10, 1>), ("STREAMING::IS_LOAD_SCENE_LOADED", answers::<11, 1>), ("STREAMING::LOAD_SCENE_STOP", answers::<12, 0>),
+];
+unsafe extern "C" fn answers<const N: usize, const A: u64>(c: *const [*mut u64; 2]) {
+    WORLD_CALLS[N].fetch_add(1, Relaxed);
+    // SAFETY: from shop::call.
+    unsafe { (*c)[1].write(A) };
+}
+unsafe extern "C" fn place_of(c: *const [*mut u64; 2]) {
+    WORLD_CALLS[0].fetch_add(1, Relaxed);
+    // SAFETY: from shop::call: four cells for results.
+    unsafe { [0, 1].map(|i| (*c)[1].add(i).write(PLACE[i].load(Relaxed))) };
+}
+unsafe extern "C" fn place_at(c: *const [*mut u64; 2]) {
+    WORLD_CALLS[1].fetch_add(1, Relaxed);
+    // SAFETY: from shop::call: the ped's two cells, then the place's two.
+    unsafe { [0, 1].map(|i| PLACE[i].store((*c)[0].add(2 + i).read(), Relaxed)) };
+}
+
 /// The copy in this process, ready to be called.
 pub fn title(copy: &Path) {
     let program = copy.parent().expect("the copy lies beside the program");
@@ -332,6 +360,15 @@ pub fn title(copy: &Path) {
         code[2..10].copy_from_slice(&(is_gone as *const () as usize).to_le_bytes());
         // SAFETY: as above.
         unsafe { ((BASE + at) as *mut [u8; 12]).write(code) };
+    }
+    if std::env::var_os("PS5_MOVE").is_some() {
+        for (name, to) in WORLD {
+            let at = super::fakegame::names().iter().find(|n| n.0 == name).unwrap_or_else(|| panic!("{name} is not in the list")).1;
+            let mut code = [0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0];
+            code[2..10].copy_from_slice(&(to as usize).to_le_bytes());
+            // SAFETY: as above.
+            unsafe { ((BASE + at) as *mut [u8; 12]).write(code) };
+        }
     }
     // int3 in place of its push rbp; see `fault`.
     // SAFETY: as above.
@@ -409,6 +446,9 @@ pub fn as_game_thread(f: impl FnOnce()) {
 
 /// For the end of a run.
 pub fn report() {
+    if std::env::var_os("PS5_MOVE").is_some() {
+        println!("a pretended world answered: {:?}", WORLD.iter().zip(&WORLD_CALLS).map(|(w, n)| (w.0, n.load(Relaxed))).collect::<Vec<_>>());
+    }
     println!("the game's code asked for {} KB of new memory; what it gave back is not counted", ASKED.load(Relaxed) >> 10);
     println!("the copy: {} pages missing, first {:x?}", MISSING.load(Relaxed), MISSED.iter().map(|m| m.load(Relaxed)).filter(|&m| m != 0).collect::<Vec<_>>());
     for [at, from] in UNKNOWN.iter().map(|u| [u[0].load(Relaxed), u[1].load(Relaxed)]).filter(|u| u[0] != 0) {

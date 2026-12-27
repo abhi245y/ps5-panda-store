@@ -48,9 +48,11 @@ pub struct Hands {
     were: bool,
     told: [u32; 7],
     next: u64,
+    /// `Pad.through` at the last look.
+    through: u32,
 }
 impl Hands {
-    pub const NEW: Hands = Hands { mine: 0, were: true, told: [0; 7], next: 0 };
+    pub const NEW: Hands = Hands { mine: 0, were: true, told: [0; 7], next: 0, through: 0 };
 
     /// The opening buttons have just come together.
     pub fn opens(&mut self, held: u32) -> bool {
@@ -79,6 +81,19 @@ impl Hands {
     /// That press does not count: held on it is no new one.
     pub fn forget(&mut self, buttons: u32) {
         self.mine &= !buttons;
+    }
+
+    /// Whether a line at a door asks for Triangle now. A hold seen through is a press at that line, but not in a cutscene and the like.
+    pub fn at_door(&mut self, p: &Pad, asks: bool, leisure: impl FnOnce() -> bool) {
+        let through = p.through.load(Acquire);
+        if std::mem::replace(&mut self.through, through) != through && asks {
+            if leisure() {
+                larp_hle::settings::shop::press_door_native();
+            } else {
+                tracing::info!("pad: Triangle held at a door is left out: the player is needed");
+            }
+        }
+        p.door.store(u32::from(asks), Release);
     }
 
     /// For the log: what the first run on the console is to find out.

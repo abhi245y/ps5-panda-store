@@ -500,13 +500,13 @@ impl FakePad {
     }
 }
 
-/// As fakegame's: PS5_PARTS and PS5_SECONDS.
+/// As fakegame's: PS5_PARTS and PS5_SECONDS. PS5_MOVE: LARP_TEST_MOVE.
 fn the_mod_runs_beside_the_game() {
     let parts = std::env::var("PS5_PARTS").unwrap_or_default();
     let seconds: f32 = std::env::var("PS5_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(5.0);
     let folder = std::env::temp_dir().join(format!("pandamart-split-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("phonemod.ini"), format!("LARP_PARTS={parts}\nLARP_TEST_MOVE=Peewees@1\nLARP_TEST_KEYS={}\nLARP_PAD=on\n", std::env::var("PS5_KEYS").unwrap_or_else(|_| "open@0.5|ok@0.8|down@1.1|ok@1.4|ok@1.7|back@2|back@2.3|r1@2.6|ok@2.9".into()))).unwrap();
+    std::fs::write(folder.join("phonemod.ini"), format!("LARP_PARTS={parts}\nLARP_TEST_MOVE={}\nLARP_TEST_KEYS={}\nLARP_PAD=on\n", std::env::var("PS5_MOVE").unwrap_or_else(|_| "Peewees@1".into()), std::env::var("PS5_KEYS").unwrap_or_else(|_| "open@0.5|ok@0.8|down@1.1|ok@1.4|ok@1.7|back@2|back@2.3|r1@2.6|ok@2.9".into()))).unwrap();
     if let Some(p) = std::env::var_os("PS5_PHOTOS") {
         std::os::unix::fs::symlink(p, folder.join("photos.bin")).unwrap();
     }

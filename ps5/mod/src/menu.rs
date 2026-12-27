@@ -761,6 +761,7 @@ pub(crate) fn tick(image: usize) {
         // The beat goes on, so the helper must be told.
         if let Some(p) = hands::pad() {
             p.want.store(0, Release);
+            p.door.store(0, Release);
             p.pressed.store(0, Release);
         }
         if app::is_open() {
@@ -815,6 +816,8 @@ pub(crate) fn tick(image: usize) {
         st.hands.tell(p, now);
         if *hands::ON {
             by_hand(image, &mut st, p, now);
+            // SAFETY: on the work thread within a tick.
+            st.hands.at_door(p, !app::is_open() && shop::door_is_hold(), || unsafe { hands::at_leisure(image) });
         }
     }
     super::specs::tick(image, now);
