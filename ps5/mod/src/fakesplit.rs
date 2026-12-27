@@ -531,9 +531,14 @@ fn the_mod_runs_beside_the_game() {
             let screen = super::fakemovie::begin();
             let (end, mut calls) = (Instant::now() + Duration::from_secs_f32(seconds), Vec::new());
             let mut pad = FakePad::new();
+            // PS5_PAUSE="8-11": the game runs no script then, as in its own pause menu, but still reads the pad.
+            let pause = std::env::var("PS5_PAUSE").ok().map(|p| p.split_once('-').map(|(a, b)| a.parse().unwrap()..b.parse().unwrap()).unwrap());
+            let began = Instant::now();
             while Instant::now() < end {
                 let one = Instant::now();
-                hook(c);
+                if !pause.as_ref().is_some_and(|p: &std::ops::Range<f32>| p.contains(&began.elapsed().as_secs_f32())) {
+                    hook(c);
+                }
                 pad.read(c);
                 if copy.is_some() && calls.len() % 100 == 0 {
                     copygame::clock_on();

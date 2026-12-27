@@ -121,5 +121,10 @@ Later, from the review of 6cb377d (each of them refuses, none takes wrong money)
 refused until the next load; a test purchase needs the parts `shopphone` and `buy`; rows on a page of its own (parking lot, furniture) do not look
 locked there.
 
-Later, from the review of 85aba4b: if two readings overlap exactly when the menu comes up, before the hook has seen it once, that press reaches the game as
-well. No purchase can come from it; no overlap was seen in run 12a.
+The point left open at 85aba4b (two readings overlap exactly when the menu comes up, that press reaches the game too) is solved: such a reading now sees for itself
+that the menu is up.
+
+What the menu does when something comes between, played on the laptop with the memory copy (`PS5_GONE=car@5-7`, `PS5_PAUSE=5-7`; not yet seen on the PS5):
+in a car, dead, arrested, in a cutscene or while the player is switched it closes within 0.2 s, what is held then stays hidden from the game until it is let go,
+the next press is the game's, and it does not open before that is over. While the game runs no script the pad is the game's after 0.5 s, and the menu goes on
+afterwards. While the PS5's own panel is open nothing counts; a Cross held at its end is no press.

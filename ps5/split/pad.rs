@@ -209,6 +209,8 @@ pub fn turn(handle: i32) -> u32 {
 }
 /// Until then something is kept from the game: for a reading that finds the hook at work.
 static GUARD: AtomicU64 = AtomicU64::new(0);
+/// The payload's last sign of life that such a reading saw.
+static BEAT: AtomicU32 = AtomicU32::new(0);
 
 /// What the hook does with a reading. `look` gives `shown`, `beat` and `now` as in `after`; `thread`: a number for the thread
 /// it is on; `turn`: from [`turn`]. Only a reading after which no other one of that pad has begun is looked at: so all that are,
@@ -228,7 +230,11 @@ pub fn reading(p: &Pad, turn: u32, handle: i32, result: i32, data: &mut Data, lo
     if !ours || late {
         p.met.fetch_add(1, Relaxed);
         // Not known whose pad this is. Rather nothing for the game than a press that was meant for the menu.
-        let (_, _, now) = look();
+        let (shown, beat, now) = look();
+        // It may be the first one since the menu came up: nobody has set GUARD yet. A payload that is dead has no new beat.
+        if p.want.load(Acquire) != 0 && shown != 0 && BEAT.swap(beat, AcqRel) != beat {
+            GUARD.fetch_max(now + SILENT_NS, AcqRel);
+        }
         if result == 0 && data[0x4c] != 0 && data[3] & 0x80 == 0 && now < GUARD.load(Acquire) {
             data[..4].fill(0);
             rest(data, 15);
@@ -494,6 +500,20 @@ mod tests {
             assert!(all.iter().all(|a| !a.0), "the game got it");
             assert_eq!(all.iter().filter(|a| a.1 != 0).count(), 1, "{first:#x} {second:#x} {early_first}");
         }
+        // The menu comes up, and the first reading after that is a late one: not for the game. Nor for ever, if the payload dies.
+        p.want.store(0, Relaxed);
+        let late = |beat, now| {
+            let (early, _) = (turn(7), turn(7));
+            let mut d = pad(CROSS, 128);
+            reading(&p, early, 7, 0, &mut d, || (2, beat, now), 1);
+            d[1] != 0
+        };
+        reading(&p, turn(7), 7, 0, &mut pad(0, 128), || (0, 30_001, now + MS), 1);
+        let closed = now + 10_000 * MS; // the time of giving back is over
+        assert!(late(30_001, closed), "the menu is closed: the game's");
+        p.want.store(1, Relaxed);
+        assert!(!late(30_002, closed + MS) && !late(30_002, closed + 400 * MS));
+        assert!(late(30_002, closed + 600 * MS), "no beat for 0.6 s");
     }
 
     #[test]

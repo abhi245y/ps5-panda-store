@@ -279,6 +279,29 @@ extern "C" fn direct_map(at: *mut u64, n: usize, prot: c_int, flags: c_int, phys
     0
 }
 
+/// PS5_GONE="car@8-11" (car, dead, arrest, cutscene or switch): that is so from second 8 to 11.
+fn gone() -> Option<(&'static str, f32, f32)> {
+    let text = std::env::var("PS5_GONE").ok()?.leak();
+    let (what, when) = text.split_once('@').expect("what@from-to");
+    let (from, to) = when.split_once('-').expect("from-to");
+    let name = match what {
+        "car" => "PED::IS_PED_IN_ANY_VEHICLE",
+        "dead" => "PED::IS_PED_DEAD_OR_DYING",
+        "arrest" => "PLAYER::IS_PLAYER_BEING_ARRESTED",
+        "cutscene" => "ANIMSCENE::_IS_CUTSCENE_PLAYING",
+        "switch" => "STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS",
+        _ => panic!("PS5_GONE={text}"),
+    };
+    Some((name, from.parse().unwrap(), to.parse().unwrap()))
+}
+static BEGAN: std::sync::LazyLock<(std::time::Instant, f32, f32)> = std::sync::LazyLock::new(|| gone().map(|g| (std::time::Instant::now(), g.1, g.2)).unwrap());
+/// In place of that native. Its context: arguments, results.
+unsafe extern "C" fn is_gone(c: *const [*mut u64; 2]) {
+    let t = BEGAN.0.elapsed().as_secs_f32();
+    // SAFETY: from shop::call.
+    unsafe { (*c)[1].write(u64::from(t >= BEGAN.1 && t < BEGAN.2)) };
+}
+
 /// The copy in this process, ready to be called.
 pub fn title(copy: &Path) {
     let program = copy.parent().expect("the copy lies beside the program");
@@ -300,6 +323,14 @@ pub fn title(copy: &Path) {
         let mut code = [0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0];
         code[2..10].copy_from_slice(&to.to_le_bytes());
         // SAFETY: as above; all of them begin with more than these twelve bytes of their own.
+        unsafe { ((BASE + at) as *mut [u8; 12]).write(code) };
+    }
+    if let Some((name, ..)) = gone() {
+        std::sync::LazyLock::force(&BEGAN); // the seconds count from here, not from the first call
+        let at = super::fakegame::names().iter().find(|n| n.0 == name).expect("in the list").1;
+        let mut code = [0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0];
+        code[2..10].copy_from_slice(&(is_gone as *const () as usize).to_le_bytes());
+        // SAFETY: as above.
         unsafe { ((BASE + at) as *mut [u8; 12]).write(code) };
     }
     // int3 in place of its push rbp; see `fault`.
