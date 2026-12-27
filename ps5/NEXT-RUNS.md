@@ -313,3 +313,24 @@ Logs `night-20261226/log-18a-slot11.txt` (9 vehicles) and `log-18a-slot10.txt` (
 - What fits all of it, NOT proven: the game writes these when it stores a car that was out in the world. Ours were put into the list and never stored by the game.
 - To be tested, nothing written by us (needs GRANTED; about $221 of story money for the delivery): slot 10, request the Primo by phone, drive it into its own garage (McClane), go in, look,
   and read the record again. It stands there: a bought car shows after its first drive home, and the README says so. It does not: the room of McClane is the question, not the car.
+- Models: slot 10 parked Primo and Asterope GZ (ours), Vigero (the game's); outside Carbon RS and Drafter.
+
+## Run 19a, next: does a bought car stand in its garage after its first drive home? (needs GRANTED, about 25 minutes, no purchase)
+Build 35d0f55, settings `runs/19a.ini` (= 18a: only looking, 60 s). Slot 10. About $221 of story money for the delivery. The mod writes nothing into the game.
+Read each time for Primo, Asterope GZ, Vigero, Carbon RS: +0x20 (low half), +0x24, word 10 of the row, the garage at +0x28.
+1. Saves copied and read twice. Load slot 10. Look 1: before the request.
+2. The game's phone: Scooter Bros, My Vehicles, Primo, Request. Look 2: when the player sits in it.
+3. Drive it into McClane Garage. Go out and in again, picture of the bay. Look 3: after storing.
+4. Save by hand into slot 12, only if the list shows it as EMPTY; any question about overwriting: stop.
+5. Close, start, load slot 12. Look 4, and into the garage again, picture.
+6. Control: the Asterope GZ, never requested, must keep its values.
+Stands there: a bought car comes by phone and has its place in the garage once it was driven home; the README says so, and nothing is written into these fields.
+Does not stand there: the room is the question, not the record. Stop there, no try with written values.
+
+## Run 19b, after 19a: the journal over a restart, and a home's door (about 15 minutes, no purchase)
+Build 8dd15e4 (434e6525ac7d) or the one READY names, settings `runs/19b.ini`. First the old `journal.txt` is copied to `journal-15c5b66e.txt` (only this console has an old one).
+1. New in this build, seen for the first time: the copy of the saves in `/data/pandamart/saves/` (14 files and the list; compared with the laptop's copy), and the profile's own journal.
+2. Slot 12 (or 10): the log takes the state of the garage as sure, and the row of the garage stays the same after the load (before: 401 became f8000401).
+3. The player is put before the trailer at (-2675.45, -6052.9), which this save owns: "Hold Triangle: Enter", in, the bed is offered, out again. No sleeping.
+4. Close, start, load, the same run again: the same state, sure.
+Stop: another profile's number in a path, a copy that is not whole, a fall, a crash.
