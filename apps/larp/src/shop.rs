@@ -3694,13 +3694,19 @@ fn house_stop(free: bool, same: Option<bool>, payer: bool) -> Option<&'static st
     }
 }
 
-/// Whether the cost that `key` has in our table now takes no cash. No when a part of it cannot be read.
+/// Whether the cost that `key` has in our table now takes no cash, and the game uses that table. No when a part of it
+/// cannot be read.
 ///
 /// # Safety
-/// As `house_price`.
-unsafe fn takes_no_cash(key: u32) -> bool {
+/// As `lend_costs`.
+unsafe fn takes_no_cash(image: usize, key: u32) -> bool {
     let (at, len) = (COSTS_AT.load(Ordering::Relaxed), COSTS_LEN.load(Ordering::Relaxed));
-    if at == 0 {
+    // SAFETY: by contract; reads.
+    let used = unsafe {
+        let base = look::<usize>(crate::modaddr::data(image + internal::ITEM_DB));
+        if base == 0 { None } else { used_costs(base) }
+    };
+    if at == 0 || !used.is_some_and(|u| u.0 == at && usize::from(u.1 as u16) == len) {
         return false;
     }
     // SAFETY: our own leaked table.
@@ -3795,7 +3801,7 @@ unsafe fn house_start(image: usize, key: u32) -> Result<House, String> {
         if cfg!(feature = "ps5") {
             // A house has no free record of its own: `house_price` gave it the donor's cost.
             let payer = *PAYER.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(why) = house_stop(paid && (free || takes_no_cash(key)), same_player(who(image), me), payer == me) {
+            if let Some(why) = house_stop(paid && (free || takes_no_cash(image, key)), same_player(who(image), me), payer == me) {
                 tracing::warn!("shop house: {key:#010x}: stopped before the request: {why} paid {paid}, cost {cost:#x} of {keys:x?}, player {me:x?}, now {:x?}, who paid {payer:x?}", who(image));
                 MORE_PAYERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
                 return Err(why.into());
