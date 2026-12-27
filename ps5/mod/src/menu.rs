@@ -382,14 +382,15 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
         s.text([x, TOP, w - money_w - 20.0, 30.0], 23, GREEN, LEFT, false, k);
     }
     // On every page while a test's prices are read (shopconfig.rs), so that no picture of them passes for the real ones.
-    if crate::shopconfig::test_prices() {
-        s.text([x, TOP + 44.0, w, 34.0], 26, WARN, RIGHT, true, "TEST PRICES");
+    let test_w = if crate::shopconfig::test_prices() { width("TEST PRICES", 26, true) + 8.0 } else { 0.0 };
+    if test_w > 0.0 {
+        s.text([x + w - test_w, TOP + 44.0, test_w, 34.0], 26, WARN, RIGHT, true, "TEST PRICES");
     }
     let mark = if page.title_mark { 62.0 } else { 0.0 };
     if page.title_mark {
         s.panda(x + 24.0, TOP + 60.0, 24.0);
     }
-    s.text([x + mark, TOP + 32.0, w - mark, 56.0], 42, INK, LEFT, true, &page.title);
+    s.text([x + mark, TOP + 32.0, w - mark - if test_w > 0.0 { test_w + 20.0 } else { 0.0 }, 56.0], 42, INK, LEFT, true, &page.title);
     let mut y = TOP + 100.0;
     if !page.tabs.is_empty() {
         let gap = 20.0;
