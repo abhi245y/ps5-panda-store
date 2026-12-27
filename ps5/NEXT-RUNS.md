@@ -142,6 +142,20 @@ Before 13a and before 13b a save copy of all slots; after 13c, 13d and 13e the c
 13e, by the user: the garage's door opens. Open until 13c: whether the game takes a garage with the free cost record as it took the car (run 10); on the laptop this
 cannot be tried, the memory copy has no prices and no answer to a request.
 
+## Run 14, doors of places the user already owns: nothing is bought, not run yet
+
+Neither `shopmoney` nor `buy` is loaded. Each a fresh game, by the virtual controller, one press at a time with a picture between.
+
+| Step | What | Passed when | Stops the run |
+|---|---|---|---|
+| 14a | test move to the door of Port Gellhorn Station Garage (the first far move, 82 m so far); the line "Hold Triangle: Enter ..."; a tap; a hold: in; look; a hold at the exit: out | the line shows; a tap is the game's; the hold goes in, once; **the Asterope of run 10 stands there**; out again to the same place; the text is gone after the end | a fall; no ground; the game does something of its own with the hold; a black or empty room for more than 10 s |
+| 14b | the same at the Leonida Keys Trailer, the first home | in and out, the room is whole | as above |
+| 14c | by the user, no mod needed: takes the Asterope out of the garage and drives it | it drives; after a restart it is still theirs | the car is missing |
+
+Known and left, from the last review of 7966822: Triangle at a door can reach the game for one reading, or a very short tap can be lost, when two of the game's
+readings of the pad overlap exactly then; and with two controllers in use the first one's other held buttons are hidden for up to 2 s. In the runs so far no reading
+was late.
+
 ## The newer version, 01.003.001 (the other console, system 14.42)
 
 - Nothing was read there yet: ps5debug-ng was not running on 2026-12-27 at 04:23, and only the user loads it.
