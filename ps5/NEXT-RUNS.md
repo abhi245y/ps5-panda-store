@@ -293,7 +293,7 @@ of the profile's `savedata.db` (or put the copy from step 1 back, if the list wa
 - The penthouse has a car lift: Penthouse (Mid, Lower), Sky Garage (Upper, Lower), Street. A car the game stored itself STANDS in Sky Garage (Upper); the map shows about ten in the building.
 - Next (run 18, looking only): slot 11 with the audit, and the records of these cars beside those of slot 10. Then 14f is needed only if they show no difference.
 
-## Run 18, next: the game's parked cars beside ours, value by value (looking only, needs GRANTED, about 10 minutes)
+## Run 18: the game's parked cars beside ours, value by value (looking only, needs GRANTED, about 10 minutes)
 Build 35d0f55 (sha256 2227cfbe505b22c7…), settings `runs/18a.ini`: only modsave and shopprobe; no menu, no purchase, no payment, no controller hook. Nothing is saved by hand.
 Seen offline: in the memory copy the Vigero that is parked has 0 in word 10 of its item row (SunshineGarage: 1 = outside the garage) and 0 in the yes/no value of its record;
 the two vehicles that were out in the world have 1 in both. Ours were written with 1 in the record. Guess to be tested: 1 = out in the world, so the game does not put ours into the room.
@@ -301,3 +301,15 @@ the two vehicles that were out in the world have 1 in both. Ours were written wi
 2. Load slot 10 from the list. Mod for 60 s again: Primo and Asterope GZ.
 3. Close. Copies compared.
 Holds if every car in the Sky Garage has 0 in both and ours have 1. Then the purchase writes 0, first on the memory copy, then in a new empty slot. Does not hold: compare the other values.
+
+### Run 18, 2026-12-28 02:52-03:03, PS5 A: PASSED, looking only. The guess does not hold
+Logs `night-20261226/log-18a-slot11.txt` (9 vehicles) and `log-18a-slot10.txt` (5). Saves: only the autosave and sce_sdmemory changed.
+- Word 10 of the row: 0 for every parked car, ours too; 1 for the four vehicles that were outside. So 1 = outside, and ours are right.
+- The yes/no value of the record (+0x34): 1 in 5 of the 7 cars the game parked itself. So it does not decide it, and the purchase stays as it is.
+- Record +0x38 is 0 in ours and set in all 12 of the game's: it is the label of a RADIO STATION (read from the game's own texts: VCRR, Vice City FM, The Chamber 106.6,
+  Dirty South Classics, WKTT, Circoloco Records Radio, Stockyard FM). Ours never had a radio on. Not the reason for the empty bay; not to be filled in.
+- Record +0x20, low half (the original's "saved parts key"): 0 in ours, set in all 12 of the game's. State word +0x24: 0x60 in ours; 0, 0x20, 0x30, 0x50 or 0x2000 in the game's
+  parked cars. What the game does with them is NOT known.
+- What fits all of it, NOT proven: the game writes these when it stores a car that was out in the world. Ours were put into the list and never stored by the game.
+- To be tested, nothing written by us (needs GRANTED; about $221 of story money for the delivery): slot 10, request the Primo by phone, drive it into its own garage (McClane), go in, look,
+  and read the record again. It stands there: a bought car shows after its first drive home, and the README says so. It does not: the room of McClane is the question, not the car.
