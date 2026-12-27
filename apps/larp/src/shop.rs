@@ -1785,12 +1785,14 @@ struct Owed {
     /// A try whose end nobody saw counts as come: then the player is told to look.
     unseen: bool,
     tries: u32,
+    /// Tries that did not even start: a while after a load no payment can. They do not count, for two minutes.
+    refused: u32,
     since: Instant,
 }
 static OWED: std::sync::Mutex<Option<Owed>> = std::sync::Mutex::new(None);
 /// PS5: `left` goes back to `who`, and no other purchase starts before that is over.
 pub(crate) fn owe(key: u32, left: u32, who: [u64; 3]) {
-    *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left, who, ticket: None, came: None, unseen: false, tries: 0, since: Instant::now() });
+    *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left, who, ticket: None, came: None, unseen: false, tries: 0, refused: 0, since: Instant::now() });
 }
 /// Another world is in play: money of the one before is not given back in it.
 #[cfg(all(feature = "ps5", feature = "split"))]
@@ -1908,6 +1910,8 @@ unsafe fn owed_tick(image: usize) -> bool {
         None => return true,
         Some(false) => {
             tracing::warn!("shop pay: {:#x}: the player is another one, nothing is given back", o.key);
+            #[cfg(all(feature = "ps5", feature = "split"))]
+            crate::modsave::due::not_back();
             let left = crate::shopmoney::money(i64::from(o.left));
             *guard = None;
             drop(guard);
@@ -1930,12 +1934,16 @@ unsafe fn owed_tick(image: usize) -> bool {
             format!("{} could not be returned.", crate::shopmoney::money(i64::from(left)))
         };
         tracing::info!("shop pay: {:#x}: {text}", o.key);
+        #[cfg(all(feature = "ps5", feature = "split"))]
+        if left > 0 {
+            crate::modsave::due::not_back();
+        }
         *guard = None;
         drop(guard);
         menu::status(text);
         return false;
     }
-    if (o.tries == 0 || o.since.elapsed().as_secs() >= 2) && crate::shopmoney::idle() {
+    if (o.tries + o.refused == 0 || o.since.elapsed().as_secs() >= 2) && crate::shopmoney::idle() {
         o.tries += 1;
         o.since = Instant::now();
         // SAFETY: as above.
@@ -1946,7 +1954,12 @@ unsafe fn owed_tick(image: usize) -> bool {
         // SAFETY: as above.
         match unsafe { crate::shopmoney::start(image, o.who[2] as u32, crate::shopmoney::Ask::Income(left), "a refund") } {
             Ok(t) => o.ticket = Some(t),
-            Err(e) => tracing::warn!("shop pay: {:#x}: giving back {left} did not start: {e}", o.key),
+            Err(e) => {
+                if o.refused < 60 {
+                    (o.tries, o.refused) = (o.tries - 1, o.refused + 1);
+                }
+                tracing::warn!("shop pay: {:#x}: giving back {left} did not start ({}): {e}", o.key, o.refused);
+            }
         }
     }
     true

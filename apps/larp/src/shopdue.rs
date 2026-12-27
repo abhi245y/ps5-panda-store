@@ -96,6 +96,8 @@ impl Due {
 struct Open {
     due: Due,
     found: Option<(i64, i64, bool, Instant)>,
+    /// Nothing is on its way, but the line stays for a later load: until the next purchase.
+    kept: bool,
 }
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
 
@@ -114,7 +116,7 @@ pub(super) fn loaded(lines: &[String], clock: i64, cash: i64, sure: bool) {
     if let Some(d) = due {
         tracing::info!("shop due: this save may be from the middle of a purchase: {} (clock {clock}, cash {cash}, sure {sure})", d.line());
     }
-    *open() = due.map(|due| Open { due, found: Some((clock, cash, sure, Instant::now())) });
+    *open() = due.map(|due| Open { due, found: Some((clock, cash, sure, Instant::now())), kept: false });
 }
 
 /// Before the first dollar of `price` for `key`, of which there are `had`. An error: nothing may be charged.
@@ -131,10 +133,10 @@ fn begin_at(clock: i64, cash: i64, key: u32, price: u32, had: i64) -> Result<(),
     let due = Due { key, price, had, cash, clock, stage: Stage::Begun };
     {
         let mut o = open();
-        if o.as_ref().is_some_and(|o| o.found.is_some() || o.due.stage != Stage::Came) {
+        if o.as_ref().is_some_and(|o| !o.kept) {
             return Err("Another purchase is not finished yet. Try again in a moment. Nothing was charged.");
         }
-        *o = Some(Open { due, found: None });
+        *o = Some(Open { due, found: None, kept: false });
     }
     if super::note(clock, cash, &due.line()) {
         return Ok(());
@@ -164,6 +166,13 @@ pub(crate) unsafe fn back(image: usize, inventory: u32, left: u32) {
     stage_at(clock, cash, |d| (d.stage, d.price, d.cash, d.clock) = (Stage::Back, left, cash, clock));
 }
 
+/// The money could not be given back in this world: the line stays, a later load of a save with it tries again.
+pub(crate) fn not_back() {
+    if let Some(o) = open().as_mut() {
+        o.kept = true;
+    }
+}
+
 fn stage_at(clock: i64, cash: i64, set: impl FnOnce(&mut Due)) {
     let line = {
         let mut o = open();
@@ -182,17 +191,16 @@ fn stage_at(clock: i64, cash: i64, set: impl FnOnce(&mut Due)) {
 /// As `modsave::tick`, the state of the world in play is known.
 pub(super) unsafe fn tick(image: usize, inventory: u32) {
     let (due, found) = match &*open() {
-        Some(o) => (o.due, o.found),
-        None => return,
+        Some(o) if !o.kept => (o.due, o.found),
+        _ => return,
     };
-    if !crate::shop::settled() || crate::business::paying() {
+    // Only the part `buy` gives money back: without it the line waits for a run that has it.
+    if !crate::shop::settled() || crate::business::paying() || !crate::shop::named("buy") {
         return;
     }
     let Some((clock, cash, sure, since)) = found else {
-        if due.stage != Stage::Came {
-            tracing::info!("shop due: over: {}", due.line());
-            *open() = over(due, due.stage == Stage::Taken);
-        }
+        tracing::info!("shop due: over: {}", due.line());
+        *open() = over(due, due.stage == Stage::Taken);
         return;
     };
     if since.elapsed().as_millis() < LOOK_MS {
@@ -210,7 +218,7 @@ pub(super) unsafe fn tick(image: usize, inventory: u32) {
     match then {
         Then::Over => *open() = over(due, has.is_some_and(|has| has > due.had)),
         Then::Back(price) => {
-            *open() = Some(Open { due, found: None });
+            *open() = Some(Open { due, found: None, kept: false });
             crate::shop::owe(due.key, price, who);
             larp_hle::settings::shop::status(format!("Your game was saved before {name} arrived. Your {} is coming back.", crate::shopmoney::money(i64::from(price))));
         }
@@ -223,7 +231,7 @@ pub(super) unsafe fn tick(image: usize, inventory: u32) {
 
 /// What stays of the line when nothing is on its way any more.
 fn over(due: Due, came: bool) -> Option<Open> {
-    (came && matches!(due.stage, Stage::Taken | Stage::Came)).then_some(Open { due: Due { stage: Stage::Came, ..due }, found: None })
+    (came && matches!(due.stage, Stage::Taken | Stage::Came)).then_some(Open { due: Due { stage: Stage::Came, ..due }, found: None, kept: true })
 }
 
 #[cfg(test)]
@@ -378,6 +386,11 @@ mod tests {
         stage_at(5_010, 7_750, |d| d.stage = Stage::Taken);
         assert!(text().ends_with(&format!("S 5010 7750 2 .\n\th 1\n\t{}\n.\n", TAKEN.line())), "{}", text());
         assert_eq!(save_line(), Some(TAKEN.line()));
+        // Not to be given back now: the line stays, and the next purchase may begin.
+        not_back();
+        assert_eq!(save_line(), Some(TAKEN.line()));
+        begin_at(5_020, 7_750, 1, 1, 0).unwrap();
+        assert!(begin_at(5_021, 7_750, 2, 1, 0).is_err(), "one at a time");
         loaded(&[], 1, 1, true);
         assert!(save_line().is_none(), "another world");
         *super::super::JOURNAL.lock().unwrap() = None;
