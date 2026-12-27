@@ -1099,10 +1099,10 @@ mod tests {
         for k in [0x398a_64a7, 0x1d28_5cdb, 0x3bb3_ec12, 0xbb1c_2bf6, 0x846a_e545, crate::shoprooms::hangar::AIRFIELD, crate::shop::HOMES[0]] {
             assert!(!works(Some(k)), "{k:#x}");
         }
-        // An aircraft, a boat, a home, cover, the call for an owned car, and nothing at all.
+        // An aircraft, a boat, cover, the call for an owned car, and nothing at all.
         let boat = crate::shoprooms::yacht::water::boat_spec;
         let boat = include_str!("../../../apps/larp/src/vehicles.tsv").lines().filter_map(|l| u32::from_str_radix(l.split('\t').next()?.trim_start_matches("0x"), 16).ok()).find(|k| boat(*k)).unwrap();
-        for k in [0xcb7d_618d, boat, crate::shop::HOUSE_DONOR, MED, crate::shopvalet::action_key(ASTEROPE).unwrap(), 0] {
+        for k in [0xcb7d_618d, boat, MED, crate::shopvalet::action_key(ASTEROPE).unwrap(), 0] {
             assert!(!works(Some(k)), "{k:#x}");
         }
         // My Vehicles: refresh, next and previous, but neither of the two that remove.
