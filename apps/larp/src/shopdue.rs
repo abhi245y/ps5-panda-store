@@ -2,11 +2,15 @@
 //! (modjournal.rs) keeps one line from before the first dollar until neither item nor money is on its way any more. A load
 //! that finds the line decides here, by what that save itself shows, whether the price is still owed. The line belongs to the
 //! row of the journal, so to that save: another save, or the same one played on, has its own.
+//!
+//! Of a vehicle or a home of the game the line stays when it has come, until the next purchase (`Came`): a mod that is
+//! started after the load knows that save only by its money, and the money is the same before the item came and after.
 use std::sync::Mutex;
 use std::time::Instant;
 
-/// The money may leave this much later than the line was written, in the game's seconds (a minute of ours).
-const WINDOW: i64 = 720;
+/// So much later than the line may the loaded world's clock be, in the game's seconds: two days. A game saved by hand goes on
+/// at 8 in the morning (run 19b: stored 01:29, 08:00 after the load), and the mod may come a while after the load.
+const WINDOW: i64 = 2 * 86_400;
 /// So long after a load the inventory is looked at, in ms.
 const LOOK_MS: u128 = 5_000;
 /// Until then it may still be on its way into memory.
@@ -19,6 +23,8 @@ enum Stage {
     Taken,
     /// `price` is on its way back; `cash` and `clock` are of the moment before.
     Back,
+    /// It was seen to come.
+    Came,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,7 +65,7 @@ impl Due {
             had: had.parse().ok()?,
             cash: cash.parse().ok()?,
             clock: clock.parse().ok()?,
-            stage: match stage { "0" => Stage::Begun, "1" => Stage::Taken, "2" => Stage::Back, _ => return None },
+            stage: match stage { "0" => Stage::Begun, "1" => Stage::Taken, "2" => Stage::Back, "3" => Stage::Came, _ => return None },
         })
     }
 
@@ -78,6 +84,9 @@ impl Due {
             Stage::Taken if cash == self.cash => Then::Over,
             Stage::Back if cash == self.cash + price => Then::Over,
             Stage::Back if cash == self.cash && (sure || soon) => Then::Back(self.price),
+            // The save is from before it came, but only the very same money says so.
+            Stage::Came if gone => Then::Back(self.price),
+            Stage::Came => Then::Over,
             _ => Then::Tell,
         }
     }
@@ -103,7 +112,7 @@ pub(super) fn save_line() -> Option<String> {
 pub(super) fn loaded(lines: &[String], clock: i64, cash: i64, sure: bool) {
     let due = Due::read(lines);
     if let Some(d) = due {
-        tracing::warn!("shop due: this save was made in the middle of a purchase: {} (clock {clock}, cash {cash}, sure {sure})", d.line());
+        tracing::info!("shop due: this save may be from the middle of a purchase: {} (clock {clock}, cash {cash}, sure {sure})", d.line());
     }
     *open() = due.map(|due| Open { due, found: Some((clock, cash, sure, Instant::now())) });
 }
@@ -122,7 +131,7 @@ fn begin_at(clock: i64, cash: i64, key: u32, price: u32, had: i64) -> Result<(),
     let due = Due { key, price, had, cash, clock, stage: Stage::Begun };
     {
         let mut o = open();
-        if o.is_some() {
+        if o.as_ref().is_some_and(|o| o.found.is_some() || o.due.stage != Stage::Came) {
             return Err("Another purchase is not finished yet. Try again in a moment. Nothing was charged.");
         }
         *o = Some(Open { due, found: None });
@@ -180,8 +189,10 @@ pub(super) unsafe fn tick(image: usize, inventory: u32) {
         return;
     }
     let Some((clock, cash, sure, since)) = found else {
-        tracing::info!("shop due: over: {}", due.line());
-        *open() = None;
+        if due.stage != Stage::Came {
+            tracing::info!("shop due: over: {}", due.line());
+            *open() = over(due, due.stage == Stage::Taken);
+        }
         return;
     };
     if since.elapsed().as_millis() < LOOK_MS {
@@ -197,7 +208,7 @@ pub(super) unsafe fn tick(image: usize, inventory: u32) {
     tracing::warn!("shop due: {}: that save had clock {clock}, cash {cash}, sure {sure}, and has {has:?} of it: {then:?}", due.line());
     let name = crate::shop::shown_name(due.key);
     match then {
-        Then::Over => *open() = None,
+        Then::Over => *open() = over(due, has.is_some_and(|has| has > due.had)),
         Then::Back(price) => {
             *open() = Some(Open { due, found: None });
             crate::shop::owe(due.key, price, who);
@@ -210,6 +221,11 @@ pub(super) unsafe fn tick(image: usize, inventory: u32) {
     }
 }
 
+/// What stays of the line when nothing is on its way any more.
+fn over(due: Due, came: bool) -> Option<Open> {
+    (came && matches!(due.stage, Stage::Taken | Stage::Came)).then_some(Open { due: Due { stage: Stage::Came, ..due }, found: None })
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::journal::Journal;
@@ -217,6 +233,7 @@ mod tests {
 
     const BEGUN: Due = Due { key: 0x318d_0040, price: 2_250, had: 1, cash: 10_000, clock: 5_000, stage: Stage::Begun };
     const TAKEN: Due = Due { stage: Stage::Taken, ..BEGUN };
+    const CAME: Due = Due { stage: Stage::Came, ..BEGUN };
     const BACK: Due = Due { stage: Stage::Back, cash: 7_750, clock: 5_020, ..BEGUN };
 
     fn folder(name: &str) -> std::path::PathBuf {
@@ -228,10 +245,10 @@ mod tests {
 
     #[test]
     fn the_line_is_read_as_it_was_written() {
-        for d in [BEGUN, TAKEN, BACK] {
+        for d in [BEGUN, TAKEN, BACK, CAME] {
             assert_eq!(Due::read(&["h 1".into(), d.line()]), Some(d));
         }
-        for bad in ["due 318d0040 2250 1 10000 5000", "due 318d0040 2250 1 10000 5000 3", "due 318d0040 -1 1 10000 5000 0", "h 1"] {
+        for bad in ["due 318d0040 2250 1 10000 5000", "due 318d0040 2250 1 10000 5000 4", "due 318d0040 -1 1 10000 5000 0", "h 1"] {
             assert_eq!(Due::read(&[bad.into()]), None, "{bad}");
         }
     }
@@ -253,8 +270,15 @@ mod tests {
             ("the refund there, noted with the line still open", BACK, 5_022, 10_000, true, 1, Over),
             ("the refund there, not noted", BACK, 5_022, 10_000, false, 1, Over),
             ("earned while the refund was on its way", BACK, 5_022, 8_000, true, 1, Tell),
-            ("the very amount, but long after", BEGUN, 9_000, 7_750, false, 1, Tell),
+            ("saved by hand, so it goes on the next morning", TAKEN, 28_800, 7_750, false, 1, Back(2_250)),
+            ("the same, the money not noted yet", BEGUN, 28_800, 7_750, false, 1, Back(2_250)),
+            ("the same, the refund not there yet", BACK, 28_800, 7_750, false, 1, Back(2_250)),
+            ("the very amount, but long after", BEGUN, 200_000, 7_750, false, 1, Tell),
             ("the very amount, but long before", BEGUN, 4_000, 7_750, false, 1, Tell),
+            ("came later, not in this save", CAME, 28_800, 7_750, false, 1, Back(2_250)),
+            ("came, and is there", CAME, 28_800, 7_750, false, 2, Over),
+            ("came, was used up, and money earned", CAME, 28_800, 7_800, true, 1, Over),
+            ("came, but that is long ago", CAME, 200_000, 7_750, true, 1, Over),
             ("another slot", TAKEN, 900_000, 81_000, false, 0, Tell),
         ] {
             assert_eq!(due.found(clock, cash, sure, has), then, "{what}");
@@ -273,12 +297,13 @@ mod tests {
             Item,
         }
         use Do::*;
-        let came: &[Do] = &[Note(None), Note(Some(BEGUN)), Cash(-2_250), Note(Some(TAKEN)), Item, Note(Some(TAKEN)), Note(None)];
+        let came: &[Do] = &[Note(None), Note(Some(BEGUN)), Cash(-2_250), Note(Some(TAKEN)), Item, Note(Some(TAKEN)), Note(over(TAKEN, true).map(|o| o.due))];
         let refused: &[Do] = &[Note(None), Note(Some(BEGUN)), Cash(-2_250), Note(Some(TAKEN)), Note(Some(BACK)), Cash(2_250), Note(Some(BACK)), Note(None)];
         let own = |d: Option<Due>| d.map(|d| d.line()).into_iter().collect::<Vec<_>>();
         let f = folder("steps");
         let mut seen = 0;
-        for (way, steps) in [("came", came), ("refused", refused)] {
+        // The mod runs when the save is loaded, twice; or it comes the next morning, twice.
+        for (way, steps, late) in [("came", came, 0), ("refused", refused, 0), ("came", came, 25_000), ("refused", refused, 25_000)] {
             for saved in 0..steps.len() {
                 for ended in saved..steps.len() {
                     let _ = std::fs::remove_file(f.join("journal.txt"));
@@ -297,8 +322,9 @@ mod tests {
                         }
                     }
                     let (clock, cash, has) = save.unwrap();
+                    let clock = clock + late;
                     for again in 0..2 {
-                        let at = format!("{way}: saved after step {saved}, ended after {ended}, load {again}");
+                        let at = format!("{way}: saved after step {saved}, ended after {ended}, {late} later, load {again}");
                         let mut j = Journal::new(&f);
                         let (lines, sure) = j.loaded(clock, cash, |_| Ok(())).unwrap();
                         let back = match Due::read(&lines).map(|d| d.found(clock, cash, sure, has)) {

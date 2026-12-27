@@ -357,4 +357,11 @@ Stop: another profile's number in a path, a copy that is not whole, a fall, a cr
   the Primo in McClane with its key, the Carbon RS outside at the player's side, the Asterope unchanged. The room was empty again (about 20 s).
 - Rule for players: a bought car comes by phone (from $100); ask for another one and the game puts the first back by itself. That it is to be SEEN in the garage is not true for McClane.
 - Next question: which part shows the parked cars in a room (Sky Garage of the finished save does). Not before the money line and run 19b.
-- 19b was not begun: next turn. The console still has only the old `journal.txt`.
+
+### Run 19b, 2026-12-28 04:09-04:21, PS5 A (13.00, 01.002.001), build 23baf0a, nothing bought: PASSED
+- First start: "2 lines of the journal" for clock 2967931, cash 79591; the old damaged garage row f8000401 became 401 and was noted. Closed, started: "the same as the lines taken" (clock 2969630).
+- Leonida Keys Trailer: in by Hold Triangle (8 s), "Hold Triangle: Eat" offered, out to the same place. The bed's line was NOT seen (back room walked through once). The second start: only the door's line seen.
+- The mod's save copy: 15 files at both starts. Slot 12 the same as the laptop's copy, the autosave another one (probably written by the game in between); the other 13 not compared.
+- Slot 12 loaded from the Load list while the mod ran: "another world", the state taken by the STORED clock 2942941 (01:29). 130 ms later the game puts the clock to 2966400, 08:00: a game saved by hand goes on at 8 in the morning.
+  The autosave does not jump. A mod that comes after the load sees only the later clock: `pick` then goes by the cash, and shopdue.rs allows two days.
+- Slow single ticks: 105 ms (shophome, on entering), 83, 69, 69, 62 ms. To be looked at before run 20.

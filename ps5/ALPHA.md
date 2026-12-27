@@ -93,8 +93,8 @@ Publishing; the licence of the photographs (PandaMart's release names none for t
 ## Known problems
 
 - Daily income can be paid twice when the game crashes in the very moment it is paid, or when the journal cannot be written just then. Accepted for the alpha.
-- **OPEN, must be closed before run 21 (the first purchase):** a purchase takes a few seconds: first the money, then the item. If the game saves in between and is closed or crashes
-  before the item is there, that save has neither the money nor the item. True for vehicles, garages, homes and businesses; seen in the code, never on the console.
-  Way: before the first dollar is asked for, the journal gets a line with the item, the price and the money there was; it goes when the item is there or the money is back.
-  A load that finds such a line decides by what that save shows (`apps/larp/src/shopdue.rs`): the price comes back, once in that load, or nothing moves and the player is told.
-- Stays after that: a price taken from several accounts, saved between two of the parts and then closed, is not given back by itself; the player is told to look and to load an older save.
+- A purchase takes a few seconds: first the money, then the item. If the game saves in between and is closed or crashes before the item is there, that save has neither. Closed in the code, not
+  seen on the console: before the first dollar the journal gets a line with the item, the price and the money there was (`apps/larp/src/shopdue.rs`). A load that finds it decides by what that save shows:
+  the price comes back, once in that load, or nothing moves and the player is told. Codex has not seen it yet; run 21 waits for that.
+- Stays after that: a price taken from several accounts, saved between two of the parts and then closed, is not given back by itself; the player is told to look and to load an older save. The same if money was earned or spent
+  in those seconds and the mod did not run when the save was loaded.
