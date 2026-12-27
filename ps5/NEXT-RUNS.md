@@ -158,6 +158,27 @@ Neither `shopmoney` nor `buy` is loaded. Each a fresh game, by the virtual contr
 | 14c | as 14a, but at McClane Garage with the Primo of run 13 (settings `14c.ini`, 240 s) | the Primo stands there; out again to the same place | as above |
 | 14d | right after 14c, the mod ended, the player before that garage: the game's own way in (its prompt), take the Primo, a few hundred metres, back | it drives, it goes back in | no prompt of the game; anything but the Primo; a police star; a crash |
 
+**Results of 14c (2026-12-27, 23:31 to 23:47, build a592fb6):** the way in and out works, twice, no crash. **The Primo does not stand in
+the garage** (second visit about 60 s, camera all round); from outside, the mod ended, the game offers no way in. So 14d was not possible.
+Slots 1 to 10 unchanged. The mod's "Leave" line can be hidden by the game's own prompt: to be mended.
+
+**What was found since, offline** (`program/tools/records.py`, `bays.py`, on the memory copy):
+- The place is right: the game's own table has McClane's bay at (-2345.03, -3426.89, 8.57), slot 2255fa35, the container 8d67a626, as ours.
+- The record: the game's own Vigero in the trailer has flags 0x2000, a build key and "nobody" as ffffffff; ours 0x60, no key, 0. But the
+  PC notes saw the game store a moped with 0x60 itself (shopregistration.rs), so the flags alone are not the cause.
+- The Vigero's container is bbaa729f, the one the original calls scenery, not 8d67a626. No car of this save lies in an 8d67a626 container
+  but the two bought ones.
+- The original's usual way to a bought car is not the garage: the game's own phone app My Vehicles, Request, and it is driven to the player
+  (shopvalet.rs, the line after a purchase). Never tried on the PS5.
+
+## Run 14e: only looking, nothing is bought
+
+| Part | What | Good | Stop |
+|---|---|---|---|
+| 1 | slot 10 loaded, settings `14e.ini` (60 s): the records of all owned cars into the log, then the player before the trailer's bays at (-485.16, 1209.66) and (-487.24, 1212.18) | the Vigero stands there: cars the game stored do show after our move | a crash, a fall |
+| 2 | the mod ended: Lucia's phone, My Vehicles, the list and the Primo's page, pictures, **no Request** | Primo and Asterope are listed with their garages | anything asking to pay or confirm |
+| 3, only with its own yes | Request for the Primo, get in, a short drive | it comes and drives | anything but the Primo; a police star |
+
 Autosave: the console's logs show no line for one during play; the save memory (`sce_sdmemory`) goes to disk when the game closes ("Sync savedata memory ... at app
 suspend"). No switch found yet. So: at most 30 s inside, the game is closed only with the player outside, and a fresh start afterwards shows where they begin.
 Inside a room: stop. Black picture, a fall, or no control for more than 20 s: close the game without saving, end of the turn. 14b only after a clean 14a.

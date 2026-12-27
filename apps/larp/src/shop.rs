@@ -306,6 +306,32 @@ unsafe fn log_tree(image: usize, inventory: u32, what: &str, guid: [u32; 4], dep
     }
 }
 
+/// Logs what the player owns (both collections and the storage) and the whole record of each vehicle in it. Read only: to
+/// compare a car the game stored itself with a bought one.
+///
+/// # Safety
+/// As `call`.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn audit(image: usize, inventory: u32) {
+    // SAFETY: by contract.
+    let from: Vec<(&str, [u32; 4])> = unsafe { [("properties", Some(properties())), ("second", second_collection(image, inventory)), ("storage", Some(personal_storage()))] }
+        .into_iter().filter_map(|(n, g)| Some((n, g?))).collect();
+    for (name, top) in from {
+        // SAFETY: by contract.
+        unsafe {
+            log_tree(image, inventory, name, top, 6, 0);
+            let mut left = children(image, inventory, top);
+            while let Some(i) = left.pop() {
+                if crate::shopvalet::vehicle_model(i.id).is_some() {
+                    tracing::info!("shop audit {name}: {:08x}:{:08x} item {:08x} slot {:08x} record {:x?}", i.guid[2], i.guid[3], i.id, i.slot, vehicle_data(image, inventory, i.guid));
+                } else {
+                    left.extend(children(image, inventory, i.guid));
+                }
+            }
+        }
+    }
+}
+
 /// The cash item named by LARP_SHOP_PAY.
 fn payer() -> Option<[u32; 4]> {
     let v = std::env::var("LARP_SHOP_PAY").ok()?;
