@@ -116,6 +116,8 @@ unsafe fn from_journal(image: usize, cash: i64) -> Result<Slot, String> {
     let (lines, sure) = journal.get_or_insert_with(|| journal::Journal::new(Path::new(folder))).loaded(clock, cash, |l| crate::shoprooms::hangar::Hangar::parse(l).map(drop).map_err(Into::into)).map_err(|e| format!("journal.txt: {e}"))?;
     tracing::info!("mod state: the world's clock is {clock}, its cash {cash}: {} lines of the journal{}", lines.len(), if sure { "" } else { ", NOT SURE: no state was noted with this cash at that time" });
     let hangar = crate::shoprooms::hangar::Hangar::parse(&lines).map_err(|why| format!("journal.txt: {why}"))?;
+    crate::shop::other_world();
+    due::loaded(&lines, clock, cash, sure);
     Ok(Slot { lines, hangar, sampled: sure, ..Slot::default() })
 }
 
@@ -215,7 +217,31 @@ fn owners_lines() -> Vec<String> {
     lines.extend(crate::shoprooms::fitness::save_lines());
     lines.extend(crate::shoprooms::lot::save_lines());
     lines.extend(crate::shoprooms::hangar::save_lines());
+    // Last, where `note` puts it too.
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    lines.extend(due::save_line());
     lines
+}
+
+/// The clock and the money of this moment.
+///
+/// # Safety
+/// As `tick`.
+#[cfg(all(feature = "ps5", feature = "split"))]
+unsafe fn moment(image: usize, inventory: u32) -> (i64, i64) {
+    // SAFETY: by contract.
+    crate::shop::in_one_go(|| unsafe { (crate::shopclock::epoch(image), crate::shopmoney::total(&crate::shopmoney::stacks(image, inventory))) })
+}
+
+/// Writes `line` into the journal at once, beside the state as it was last noted: no owner is asked, so its lock may be held.
+#[cfg(all(feature = "ps5", feature = "split"))]
+fn note(clock: i64, cash: i64, line: &str) -> bool {
+    let done = JOURNAL.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|j| j.line(clock, cash, line));
+    if let Some(Err(e)) = &done {
+        tracing::warn!("mod state: the journal was not written: {e}");
+        WRITE_FAILED.store(true, Ordering::Release);
+    }
+    matches!(done, Some(Ok(true)))
 }
 
 fn strip(l: &str) -> String {
@@ -622,7 +648,7 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
     // Compare sets of owner records. The account sample is kept separately.
     // ("s amount 0", written by builds before 4756bef, is what no stash line
     // restores: left out on both sides.)
-    let tags = ["b ", "e ", "s ", "h ", "f ", "layout ", "furniture ", "pm_architect ", "pm_house ", "pets ", "g ", "pandamed ", "u ", "y ", "c ", "circle ", "t ", "l ", "a "];
+    let tags = ["due ", "b ", "e ", "s ", "h ", "f ", "layout ", "furniture ", "pm_architect ", "pm_house ", "pets ", "g ", "pandamed ", "u ", "y ", "c ", "circle ", "t ", "l ", "a "];
     let read: Vec<String> = lines.iter()
         .filter(|l| tags.iter().any(|t| l.starts_with(t)))
         .map(|l| strip(l)).filter(|l| l != "s amount 0").collect();
@@ -757,6 +783,11 @@ pub(crate) unsafe fn tick(image: usize, handler: usize, now: u64) {
     drop(s);
     if stable && ready() {
         draft::flush(now);
+        // SAFETY: by contract; the inventory is ready and belongs to this state.
+        #[cfg(all(feature = "ps5", feature = "split"))]
+        unsafe {
+            due::tick(image, inventory)
+        };
     }
     // A vault transfer owns the money slot until its single bank request
     // settles. Never require another hold or the player to stay in the room.

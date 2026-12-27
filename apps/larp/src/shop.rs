@@ -1792,6 +1792,69 @@ static OWED: std::sync::Mutex<Option<Owed>> = std::sync::Mutex::new(None);
 pub(crate) fn owe(key: u32, left: u32, who: [u64; 3]) {
     *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left, who, ticket: None, came: None, unseen: false, tries: 0, since: Instant::now() });
 }
+/// Another world is in play: money of the one before is not given back in it.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) fn other_world() {
+    PAID.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(o) = OWED.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        tracing::warn!("shop pay: {:#x}: another save is in play, its {} is not given back here", o.key, o.left);
+    }
+}
+
+/// How the menu names `key`.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) fn shown_name(key: u32) -> String {
+    menu::catalog().iter().find(|e| e.key == key).map_or_else(|| format!("{key:#x}"), menu::shown)
+}
+
+/// How many of `key` this save has: what the mod keeps itself by its own state, a home of the game by its count, a vehicle by a walk through what
+/// the player owns, as `audit` does it (1 ms in a finished save). None: it could not be read whole.
+///
+/// # Safety
+/// As `call`.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) unsafe fn how_many(image: usize, inventory: u32, key: u32) -> Option<i64> {
+    let own = if crate::business::is_business(key) {
+        Some(crate::business::has(key)?)
+    } else if crate::shopentry::is_deed(key) {
+        Some(crate::shopentry::owned(key))
+    } else if key == med::KEY {
+        Some(med::save_line().is_some())
+    } else if key == hangar::AIRFIELD {
+        Some(hangar::owned())
+    } else {
+        uses_hangar(key).then(|| hangar::contains(key))
+    };
+    if let Some(own) = own {
+        return Some(i64::from(own));
+    }
+    if HOUSES.contains(&key) || HOMES.contains(&key) {
+        // SAFETY: by contract; as in `prepay_at`.
+        return Some(unsafe { call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(key), 0]) }[0] as i64);
+    }
+    let (mut n, mut rows, began) = (0, 0, Instant::now());
+    // SAFETY: by contract; reads.
+    unsafe {
+        get_item(image, inventory, personal_storage())?;
+        get_item(image, inventory, properties())?;
+        for top in [Some(properties()), second_collection(image, inventory), Some(personal_storage())].into_iter().flatten() {
+            let mut left: Vec<_> = children(image, inventory, top).into_iter().map(|c| (c, 0)).collect();
+            while let Some((i, level)) = left.pop() {
+                rows += 1;
+                if rows > 3_000 || began.elapsed().as_millis() > 100 {
+                    tracing::warn!("shop due: {key:#x}: not counted, {rows} rows, {} ms", began.elapsed().as_millis());
+                    return None;
+                }
+                n += i64::from(i.id == key);
+                if level < 5 && crate::shopvalet::vehicle_model(i.id).is_none() {
+                    left.extend(children(image, inventory, i.guid).into_iter().map(|c| (c, level + 1)));
+                }
+            }
+        }
+    }
+    Some(n)
+}
+
 /// PS5: whose press the wish in the menu's queue is, taken up together with it.
 static ASKER: std::sync::Mutex<Option<[u64; 3]>> = std::sync::Mutex::new(None);
 
@@ -1875,6 +1938,11 @@ unsafe fn owed_tick(image: usize) -> bool {
     if (o.tries == 0 || o.since.elapsed().as_secs() >= 2) && crate::shopmoney::idle() {
         o.tries += 1;
         o.since = Instant::now();
+        // SAFETY: as above.
+        #[cfg(all(feature = "ps5", feature = "split"))]
+        unsafe {
+            crate::modsave::due::back(image, o.who[2] as u32, left)
+        };
         // SAFETY: as above.
         match unsafe { crate::shopmoney::start(image, o.who[2] as u32, crate::shopmoney::Ask::Income(left), "a refund") } {
             Ok(t) => o.ticket = Some(t),
@@ -2932,6 +3000,15 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
             return true;
         }
         let save = crate::modsave::generation();
+        // On the disk before the first dollar: the game can save between the money and the item (shopdue.rs).
+        #[cfg(all(feature = "ps5", feature = "split"))]
+        if let Err(why) = how_many(image, inventory, key).ok_or("Your things could not be read. Try again in a moment. Nothing was charged.")
+            .and_then(|had| crate::modsave::due::begin(image, inventory, key, price, had))
+        {
+            tracing::warn!("shop pay: {name}: not bought: {why}");
+            menu::status_args("{0} not bought. {1}", &[&name, &why]);
+            return true;
+        }
         match crate::shopmoney::start(image, inventory, crate::shopmoney::Ask::Charge(price), "a shop purchase") {
             Ok(ticket) => {
                 tracing::info!("shop pay: {name} ({key:#x}): taking the game's price {} first", crate::shopmoney::money(i64::from(price)));
@@ -3051,6 +3128,11 @@ unsafe fn prepay_tick(image: usize) -> bool {
     }
     tracing::info!("shop pay: {name}: {} taken; now the item, the game's free way", crate::shopmoney::money(i64::from(price)));
     *PAID.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, price));
+    // SAFETY: by contract.
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    unsafe {
+        crate::modsave::due::taken(image, payer[2] as u32)
+    };
     // SAFETY: by contract.
     unsafe {
         if HOUSES.contains(&key) || HOMES.contains(&key) {

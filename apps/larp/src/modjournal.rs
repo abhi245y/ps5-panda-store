@@ -132,6 +132,15 @@ impl Journal {
         Ok(true)
     }
 
+    /// At once: the state as it was last noted, with `line` in the place of the one with the same first word.
+    pub(crate) fn line(&mut self, clock: i64, cash: i64, line: &str) -> std::io::Result<bool> {
+        let Some(mut lines) = self.last.as_ref().and_then(|r| r.lines.clone()) else { return Ok(false) };
+        let tag = line.split(' ').next();
+        lines.retain(|l| l.split(' ').next() != tag);
+        lines.push(line.to_owned());
+        self.now(clock, cash, &lines)
+    }
+
     fn add(&mut self, text: &str) -> std::io::Result<()> {
         let done = std::fs::OpenOptions::new().create(true).append(true).open(&self.path)
             .and_then(|mut f| {
