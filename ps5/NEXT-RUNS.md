@@ -65,6 +65,16 @@ What one drawing takes, on the copy of the game's memory (2026-12-26): 125 KB st
 
 Run 10: a fresh game and one load only, step 9c.
 
+## Run 10, 2026-12-27 04:33, build 7aa7806: the first purchase
+
+1. 10c, a fresh game, one load: Asterope GZ for $1,650. The game took exactly that (bank $5,077 to $3,427) and accepted the add straight into the
+   garage: record 7c12495f:6f7c5b35, slot 2255fa35. The game's own price table was put back at the end.
+2. 10e, second load, look only: the car is in the garage, storage as before, the price table found was the game's own (25,064 entries).
+3. Slowest tick 78 ms and 47 ms, no error line, nine save slots as before.
+
+Open: the car was not seen in the game, only in its inventory; My Vehicles shows only its own first row; nothing was saved, so whether the car
+survives saving and loading is not known.
+
 ## The newer version, 01.003.001 (the other console, system 14.42)
 
 - Nothing was read there yet: ps5debug-ng was not running on 2026-12-27 at 04:23, and only the user loads it.
