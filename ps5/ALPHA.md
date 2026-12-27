@@ -10,7 +10,7 @@ Written 2026-12-28, 02:30. Measured against SOUL.md. "Proven" means seen on the 
 | Ownership | Two cars and one garage, still owned after save, close and restart | Homes that are items of the game; the mod's own homes; businesses; bikes and service vehicles | A bought car does not stand in its garage |
 | Progression | Nothing yet | 14 businesses, their upgrades, PandaMart itself at $500,000,000 | A run in which money really grows |
 | World interaction | The game's phone brings the bought car, and it drives (a few metres); the mod's door into one garage and out again; markers on the map; the line at a door | Doors of homes; sleeping and the like at home; collecting at a business | Furniture, staff, pets, guards and services: places in the game still to be found or tried (MISSING.md) |
-| Persistence | Cars and garage (they are in the game's save); the mod's own journal was written and read back once | The journal with a business or a home in it; loading an older save | Why the row of a garage changed right after a load; one journal for all profiles of a PS5 |
+| Persistence | Cars and garage (they are in the game's save); the mod's own journal was written and read back once | The journal with a business or a home in it; loading an older save | (Solved 2026-12-28: a garage's row read differently after a load because of five bits this version does not know; same packs. One journal for each profile now) |
 | The app | The mod's own menu with prices, details and photographs, by a virtual controller | The same by a real controller (the user, run 12c) | The app on the game's own phone (7 places not found); it is a menu of our own, opened with R3 and the down button |
 
 Also: a run ends after 10 minutes at most, a limit from the tests. An alpha needs hours. No long session has been tried.
@@ -64,14 +64,27 @@ about $220 more each time.
   every other version with "this is another version of GTA VI". That refusal has not been seen on a real other version yet: to be tried on the 14.42 console, with its own turn.
 - A stranger needs: a PS5 that already runs homebrew payloads, GTA VI 01.002.001, a way to send an ELF file, and the package: the payload, `pandamart.ini`,
   the photographs, README. The payload is sent when the story has loaded, again after each start of the game.
+- And ps5debug-NG running on the console: the payload talks to the game through its port 744. By Pharaoh2k, GPL-3.0, https://github.com/Pharaoh2k/ps5debug-NG
+  (1.3.5 of 2026-12-27; which build the user runs is still to be read). Its own list of systems has 13.00 to 13.60 as verified. Without it the payload writes
+  "refused: ps5debug does not answer on port 744" and touches nothing. We do not ship it; the README names it.
+- Doing without it later: the payload would do the five things itself that it asks of ps5debug-NG: read and write the game's memory (mdbg, in the SDK), change
+  its protection (kernel_mprotect, in the SDK; the self-test uses both already), list its memory, and get new memory inside the game. Only the last has no
+  ready function in the SDK: it needs one system call made in the game's name. To be tried in a program of our own first, not in the game.
 - Not known: whether it works without the closing-error repair that the user runs (`patch-server.elf`, `patch-web.elf`).
 
 ## A first-time user's safety
 
 Built: exact payments and refunds; other versions refused; the game's own limit of the account respected.
-To build: the copy of the saves of the profile that plays, before the mod's first change (126 MB for 14 files here), kept per start, never overwritten,
-and no start without it; the journal separate for each profile; a refusal in the online mode, before anything is hooked; a first page that says in plain words
-what changes in the save and how to go back.
+Built 2026-12-28, not yet run on the console: the copy of the saves of the profile that plays, before the mod's first change (126 MB for 14 files here), kept per start, never overwritten,
+and no start without it; the journal separate for each profile; a first page, shown once, that says in plain words what changes in the save and how to go back.
+Online mode: this version of the game shows none (its menus have Map, Game, Store, Help, Photo Studio, Settings), and the mod runs with this version only. So
+there is nothing to ask the game. A version with an online mode needs that check before it is supported.
+
+## A last run before anybody gets it (24)
+
+The final package only, by its README: a normal save from the middle of the story (one of slots 1 to 10), no cheat, no added money, through the whole loop; saved
+into a new slot. The user allowed on 2026-12-28 whatever is done to the story saves on this console; slots 1 to 11 are kept all the same, so that results can be compared.
+No value may be fixed to our console, profile, save or slot. A feature counts only when it works bought at the real price.
 
 ## Only the user can decide
 
