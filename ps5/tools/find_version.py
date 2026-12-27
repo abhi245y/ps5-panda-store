@@ -55,7 +55,7 @@ def signature(code, at, most, stop):
     return bytes(sig), bytes(mask)
 
 def same(code, at, sig, mask):
-    return all(not k or a == b for a, b, k in zip(code[at:at + len(sig)].ljust(len(sig), b"\0"), sig, mask))
+    return bool(sig) and at + len(sig) <= len(code) and all(not k or a == b for a, b, k in zip(code[at:at + len(sig)], sig, mask))
 
 def matches(code, sig, mask, most=9):
     """Where the signature is, at most `most` places."""
@@ -107,7 +107,7 @@ def search(old, new, items):
                 if body: break
             if ident is not None:  # a native holds its own hash: that decides between equal ones
                 key = struct.pack("<Q", ident); far = old.find(key, at, at + 0x2000) - at
-                with_it = [b for b in body if new[b + far:b + far + 8] == key] if far >= 0 else []
+                with_it = [b for b in body if new[b + far:b + far + 8] == key] if far >= 0 and len(body) < 9 else []  # nine: there may be more
                 if with_it: body = with_it
                 elif far >= 0:  # its hash in one place only, and the same code before and behind it
                     p = new.find(key); start = p - far
@@ -116,7 +116,7 @@ def search(old, new, items):
         votes = by_uses(old, new, uses.at[at])
         top = votes.most_common(2); others = sum(votes.values()) - top[0][1] if top else 0
         clear = top[0][0] if top and top[0][1] >= 2 and top[0][1] >= 4 * others else None
-        if len(body) == 1 and (not top or clear == body[0] or clear is None and top[0][0] == body[0]): found, how = body[0], "its own code" + (f", {top[0][1]} uses" if clear else "")
+        if len(body) == 1 and (not top or clear == body[0] or not others and top[0][0] == body[0]): found, how = body[0], "its own code" + (f", {top[0][1]} uses" if clear else "")
         elif clear is not None and (not body or clear in body): found, how = clear, f"{top[0][1]} of {sum(votes.values())} uses"
         else: found, how = None, f"code at {[hex(b) for b in body]}, uses lead to {[(hex(a), n) for a, n in top]}"
         out.append((name, at, found, how))
