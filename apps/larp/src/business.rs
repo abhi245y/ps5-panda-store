@@ -238,6 +238,19 @@ pub(crate) fn owns(key: u32) -> bool {
     crate::modsave::ready() && STATE.try_lock().ok().and_then(|g| g.as_ref().map(|s| s.owned[i])).unwrap_or(false)
 }
 
+/// As `owns`, but None where the answer is not known.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) fn has(key: u32) -> Option<bool> {
+    let i = account_index(key)?;
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.owned[i])
+}
+
+/// A payment for a business is under way. Only right between two ticks, as `shop::settled`.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) fn paying() -> bool {
+    STATE.try_lock().map_or(true, |g| g.as_ref().is_some_and(|s| matches!(s.job, Some(Job { what: What::Buy { .. }, .. }))))
+}
+
 /// The privacy rows' live state (a button on owned businesses' pages) and
 /// the keys to hide (businesses not owned).
 pub(crate) fn privacy_live() -> (Vec<(u32, menu::Live)>, Vec<u32>) {
@@ -745,6 +758,11 @@ pub(crate) unsafe fn buy(image: usize, handler: usize, key: u32) -> String {
         let inventory = call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32;
         // On the PS5 what cannot be charged in full goes back as for a vehicle (shop::owe): the same receipts.
         let purpose = if cfg!(feature = "ps5") { "a shop purchase" } else { "a business" };
+        // As for a vehicle: on the disk before the first dollar (shopdue.rs). It is not owned, that was asked above.
+        #[cfg(all(feature = "ps5", feature = "split"))]
+        if let Err(why) = crate::modsave::due::begin(image, inventory, key, price, 0) {
+            return format!("{name} not bought. {why}");
+        }
         match crate::shopmoney::start(image, inventory, Ask::Charge(price), purpose) {
             Ok(ticket) => {
                 tracing::info!("business: buying {name} for {}", money(i64::from(price)));
