@@ -214,6 +214,9 @@ fn start(folder: &'static str) -> bool {
     unsafe { crate::pengvin::pengvin_mod_entry(table(CONTROL.title.load(Relaxed) as usize, folder), callbacks.as_mut_ptr().cast()) }
 }
 
+/// Ticks of 50 ms and more, only the first ones are said.
+static SLOW: AtomicU32 = AtomicU32::new(0);
+
 fn tick(folder: &'static str) {
     match CONTROL.state.load(Relaxed) {
         WAITING => {
@@ -230,6 +233,8 @@ fn tick(folder: &'static str) {
             // Each new worst one from 2 ms on, so only a few lines.
             if us > CONTROL.slowest.fetch_max(us, Relaxed) && us >= 2_000 {
                 say(&format!("slowest tick so far: {us} us, of that {part} {of} us"));
+            } else if us >= 50_000 && SLOW.fetch_add(1, Relaxed) < 40 {
+                say(&format!("a slow tick: {us} us, of that {part} {of} us"));
             }
         }
         _ => {}

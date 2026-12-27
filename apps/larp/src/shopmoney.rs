@@ -1162,6 +1162,16 @@ pub(crate) const DEALER_PURCHASE: &str = "a dealer purchase";
 pub(crate) const DEALER_REFUND: &str = "a dealer refund";
 static DEALER_PRIMARY: Mutex<Option<PrimaryChange>> = Mutex::new(None);
 static DEALER_WALLET: Mutex<Option<WalletChange>> = Mutex::new(None);
+/// Another world is in play: what was paid in the one before cannot be undone in it, and must not stand in the way of a refund.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) fn other_world() {
+    for purchase in ["a shop purchase", DEALER_PURCHASE] {
+        let (_, primary, wallet) = receipts(purchase);
+        *primary.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *wallet.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
 fn receipts(who: &str) -> (&str, &'static Mutex<Option<PrimaryChange>>, &'static Mutex<Option<WalletChange>>) {
     match who {
         DEALER_PURCHASE => ("a shop purchase", &DEALER_PRIMARY, &DEALER_WALLET),

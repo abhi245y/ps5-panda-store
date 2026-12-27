@@ -64,7 +64,7 @@ static JOURNAL: Mutex<Option<journal::Journal>> = Mutex::new(None);
 static LOOKED: Mutex<Option<(i64, Instant, [u64; 2])>> = Mutex::new(None);
 /// Clock and cash of the world in play when it was first seen: its state is taken seconds later, and they go on.
 #[cfg(all(feature = "ps5", feature = "split"))]
-static FIRST: Mutex<Option<(i64, i64)>> = Mutex::new(None);
+static FIRST: Mutex<Option<(i64, i64, [u64; 3])>> = Mutex::new(None);
 #[cfg(all(feature = "ps5", feature = "split"))]
 static WORLDS: AtomicU64 = AtomicU64::new(0);
 
@@ -83,7 +83,7 @@ unsafe fn worlds(image: usize, inventory: u32, me: [u64; 2]) -> u64 {
     // Both in one go: no payment comes between them.
     let first = || {
         // SAFETY: by contract.
-        let seen = crate::shop::in_one_go(|| unsafe { (crate::shopclock::epoch(image), crate::shopmoney::total(&crate::shopmoney::stacks(image, inventory))) });
+        let seen = crate::shop::in_one_go(|| unsafe { (crate::shopclock::epoch(image), crate::shopmoney::total(&crate::shopmoney::stacks(image, inventory)), crate::shop::who(image)) });
         *FIRST.lock().unwrap_or_else(|e| e.into_inner()) = Some(seen);
     };
     let Some((was, at, them)) = last.replace((clock, looked, me)) else {
@@ -111,14 +111,13 @@ unsafe fn worlds(image: usize, inventory: u32, me: [u64; 2]) -> u64 {
 unsafe fn from_journal(image: usize, cash: i64) -> Result<Slot, String> {
     let folder = crate::ps5::FOLDER_HERE.get().ok_or("no folder")?;
     // SAFETY: by contract.
-    let (clock, cash) = FIRST.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_else(|| (unsafe { crate::shopclock::epoch(image) }, cash));
+    let (clock, cash, who) = FIRST.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_else(|| unsafe { (crate::shopclock::epoch(image), cash, crate::shop::who(image)) });
     let mut journal = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
     let (lines, sure) = journal.get_or_insert_with(|| journal::Journal::new(Path::new(folder))).loaded(clock, cash, |l| crate::shoprooms::hangar::Hangar::parse(l).map(drop).map_err(Into::into)).map_err(|e| format!("journal.txt: {e}"))?;
     tracing::info!("mod state: the world's clock is {clock}, its cash {cash}: {} lines of the journal{}", lines.len(), if sure { "" } else { ", NOT SURE: no state was noted with this cash at that time" });
     let hangar = crate::shoprooms::hangar::Hangar::parse(&lines).map_err(|why| format!("journal.txt: {why}"))?;
     crate::shop::other_world();
-    // SAFETY: by contract.
-    due::loaded(&lines, clock, cash, unsafe { crate::shop::who(image) });
+    due::loaded(&lines, clock, cash, who);
     Ok(Slot { lines, hangar, sampled: sure, ..Slot::default() })
 }
 
