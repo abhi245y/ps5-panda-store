@@ -2040,6 +2040,11 @@ enum Next {
     Over(Option<i32>, u32),
 }
 
+/// Whether a request in this state has not ended yet (5: done, 6: refused, none: its record is gone).
+fn still_out(state: Option<i32>) -> bool {
+    state.is_some_and(|s| s != 5 && s != 6)
+}
+
 /// After a charge's part ended: the next part, or the end, or the refund
 /// of what was taken when it cannot be finished.
 ///
@@ -2079,6 +2084,11 @@ unsafe fn charge_next(image: usize, job: &mut Job, this: i64, state: Option<i32>
     } else {
         tracing::warn!("money: #{id}: the part of {} from {:08x}:{:08x} failed: state {state:?} code {code:#x}, cash moved {}", money(amount), payer.guid[2], payer.guid[3], money(this));
         plan.paid += (-this).clamp(0, if cfg!(feature = "ps5") { amount } else { i64::MAX });
+        if cfg!(feature = "ps5") && still_out(state) {
+            // The game may still carry it out, at the price that stands then: no other charge before the save is loaded again.
+            tracing::error!("money: #{id}: the game has not ended this charge, no more payments");
+            *UNCERTAIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(crate::modsave::generation());
+        }
         if cfg!(feature = "ps5") {
             job.before += this - this.clamp(-amount, 0); // what else moved, out or in, is not this payment's
         }
@@ -2544,6 +2554,7 @@ mod payment_tests {
         p.mine[0].count = PRIMARY_CAP;
         assert_eq!(primary_candidate(&p, Ask::Charge(4_400), shop).map(|c| (c.0.count, c.1)), cfg!(feature = "ps5").then_some((PRIMARY_CAP, 4_400)));
         assert!(!p.can_receive(&p.mine[0]));
+        assert_eq!([None, Some(0), Some(3), Some(5), Some(6)].map(still_out), [false, true, true, false, false]);
         assert_eq!([PRIMARY_CAP - 1, PRIMARY_CAP, PRIMARY_CAP + 1].map(back_by_request), if cfg!(feature = "ps5") { [true, true, false] } else { [false; 3] });
         for less in [1, 4_400] {
             p.mine[0].count = PRIMARY_CAP - less;
