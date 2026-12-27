@@ -167,7 +167,8 @@ pub(crate) fn tick(image: usize, handler: usize) {
     }
     let now = crate::shop::now_ms();
     let Ok(mut s) = STATE.try_lock() else { return };
-    if now < s.next_look {
+    // Asked with the lock held, as `is_clear` is: no text comes after the mod has found none.
+    if now < s.next_look || crate::ps5::unlock::ending() {
         return;
     }
     s.next_look = now + 250;
@@ -223,6 +224,28 @@ pub(crate) fn tick(image: usize, handler: usize) {
             Do::Nothing | Do::Post(_) => {}
         }
     }
+}
+
+/// Whether no text of ours is on the screen. Never waits.
+pub(crate) fn is_clear() -> bool {
+    STATE.try_lock().is_ok_and(|s| s.posted.is_none())
+}
+
+/// The mod ends: its text goes with it.
+///
+/// # Safety
+/// On a script thread of the game.
+pub(crate) unsafe fn clear(image: usize) {
+    let Ok(mut s) = STATE.try_lock() else { return };
+    // SAFETY: by contract; the feed is what this file knows, or nothing was posted.
+    unsafe {
+        let Some((_, id)) = s.posted.as_ref().filter(|_| known(image)) else { return };
+        if call(image + STATUS, &[HELP, *id])[0] & 0xffff_ffff != OVER {
+            call(image + CLEAR, &[HELP, *id]);
+        }
+        tracing::info!("help: text {id} taken away: the mod ends");
+    }
+    s.posted = None;
 }
 
 /// Once: what the mod counts as the player's money, for the log only. Reads, and changes nothing.

@@ -932,7 +932,7 @@ fn part(name: &'static &'static str) -> bool {
 }
 
 /// Whether the part called `name` runs, asked by another part.
-fn named(name: &str) -> bool {
+pub(crate) fn named(name: &str) -> bool {
     #[cfg(feature = "ps5")]
     {
         static PARTS: std::sync::OnceLock<String> = std::sync::OnceLock::new();

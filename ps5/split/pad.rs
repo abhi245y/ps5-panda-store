@@ -68,13 +68,15 @@ pub struct Keep {
     hide: [Hide; 4],
     /// Triangle went down at a door's line then, and is still down (0: no).
     door_at: u64,
-    /// That hold has counted, or may not any more.
+    /// That hold has counted, or nobody saw it whole.
     done: bool,
+    /// The line went away while it was down: it is no press at a line that comes later.
+    left: bool,
     /// Until then the game gets the tap it did not get.
     tap: u64,
 }
 impl Keep {
-    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, shown: 0, shown_at: 0, beat_at: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4], door_at: 0, done: false, tap: 0 };
+    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, shown: 0, shown_at: 0, beat_at: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4], door_at: 0, done: false, left: false, tap: 0 };
 }
 
 /// "The system has taken the buttons": the game knows it and has its own way for it.
@@ -135,18 +137,20 @@ fn give_back(k: &mut Keep, handle: i32, now: u64) {
 fn at_door(p: &Pad, k: &mut Keep, raw: u32, new: u32, now: u64) -> u32 {
     let asked = p.door.load(Acquire) != 0 && now.saturating_sub(k.beat_at) < SILENT_NS;
     if asked && new & TRIANGLE != 0 {
-        (k.door_at, k.done, k.tap) = (now, false, 0);
+        (k.door_at, k.done, k.left, k.tap) = (now, false, false, 0);
     }
     if k.door_at != 0 {
+        k.left |= !asked;
         let long = now >= k.door_at + HOLD_NS;
         if raw & TRIANGLE != 0 {
-            if asked && long && !k.done {
+            if long && !k.done && !k.left {
                 k.done = true;
                 p.through.fetch_add(1, Release);
             }
             return raw & !TRIANGLE;
         }
-        if !long && !k.done {
+        // Also when it was let go just after the time, between two readings: whatever did not count is a tap.
+        if !k.done && !(k.left && long) {
             k.tap = now + TAP_NS;
         }
         k.door_at = 0;
@@ -183,11 +187,11 @@ pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut Data, s
     if k.handle != handle && (k.gone || !k.taken) && raw & SYSTEM == 0 && (raw != 0 || off != 0) {
         // Whoever presses something is the player, but not in the middle of the menu. What is down already is no press for the
         // menu: it may have been meant for the game.
-        if taken {
+        if taken || k.door_at != 0 {
             give_back(k, k.handle, now);
         }
         // With no pad before it nothing was down: that one would have been the player's.
-        (k.handle, k.down) = (handle, if taken && k.handle < 0 { 0 } else { u32::MAX });
+        (k.handle, k.down) = (handle, if k.handle < 0 { 0 } else { u32::MAX });
         (k.door_at, k.tap) = (0, 0);
     }
     let mine = k.handle == handle;
@@ -250,8 +254,21 @@ fn turns(handle: i32) -> &'static AtomicU32 {
 pub fn turn(handle: i32) -> u32 {
     turns(handle).fetch_add(1, SeqCst).wrapping_add(1)
 }
-/// The Triangle of a door's line, for a reading that is late or finds the hook at work: 1 kept from the game, 2 the tap it gets.
-static DOOR: AtomicU32 = AtomicU32::new(0);
+/// The Triangle of a door's line, for a reading that is late or finds the hook at work. In one word: from bit 62 on KEPT or
+/// TAPPED (0: neither), from bit 32 on the pad, below that the ms at which the tap ends.
+static DOOR: AtomicU64 = AtomicU64::new(0);
+/// Kept from the game.
+const KEPT: u64 = 1;
+/// The game gets it, as a tap.
+const TAPPED: u64 = 2;
+fn door_word(what: u64, handle: i32, until: u64) -> u64 {
+    what << 62 | (handle as u64 & 0x3fff_ffff) << 32 | u64::from((until / 1_000_000) as u32)
+}
+/// What holds for this pad at `now`.
+fn door_for(word: u64, handle: i32, now: u64) -> u64 {
+    let over = (word as u32).wrapping_sub((now / 1_000_000) as u32) as i32 <= 0;
+    if word >> 32 & 0x3fff_ffff != handle as u64 & 0x3fff_ffff || word >> 62 == TAPPED && over { 0 } else { word >> 62 }
+}
 /// Until then something is kept from the game: for a reading that finds the hook at work.
 static GUARD: AtomicU64 = AtomicU64::new(0);
 /// The payload's last beat (upper half) and when a reading first saw it, in ms (lower half): in one word, so that no reading, in
@@ -291,14 +308,19 @@ pub fn reading(p: &Pad, turn: u32, handle: i32, result: i32, data: &mut Data, lo
         if p.want.load(Acquire) != 0 && shown != 0 {
             GUARD.fetch_max(life(beat, now) + SILENT_NS, AcqRel);
         }
-        if result == 0 && data[0x4c] != 0 && data[3] & 0x80 == 0 && now < GUARD.load(Acquire) {
-            data[..4].fill(0);
-            rest(data, 15);
-        } else if result == 0 && data[0x4c] != 0 && data[3] & 0x80 == 0 {
-            // Triangle is in the second byte. One of these must not break a hold or a tap in two.
-            match DOOR.load(Acquire) {
-                1 => data[1] &= !(TRIANGLE >> 8) as u8,
-                2 => data[1] |= (TRIANGLE >> 8) as u8,
+        if result == 0 && data[0x4c] != 0 && data[3] & 0x80 == 0 {
+            if now < GUARD.load(Acquire) {
+                data[..4].fill(0);
+                rest(data, 15);
+            }
+            // Triangle is in the second byte. One of these must not break a hold or a tap in two, also while the rest is hidden.
+            match door_for(DOOR.load(Acquire), handle, now) {
+                KEPT => data[1] &= !(TRIANGLE >> 8) as u8,
+                TAPPED => data[1] |= (TRIANGLE >> 8) as u8,
+                // The first moment of a hold, not seen in its order yet: the next reading says whose it is.
+                _ if p.door.load(Acquire) != 0 && p.held.load(Acquire) & TRIANGLE == 0 && now.saturating_sub(life(beat, now)) < SILENT_NS => {
+                    data[1] &= !(TRIANGLE >> 8) as u8;
+                }
                 _ => {}
             }
         }
@@ -309,7 +331,7 @@ pub fn reading(p: &Pad, turn: u32, handle: i32, result: i32, data: &mut Data, lo
     let (shown, beat, now) = look(); // not before it is our turn: never older than what the last one saw
     let beat_at = life(beat, now);
     after(p, k, handle, result, data, shown, beat_at, now);
-    DOOR.store(if k.door_at != 0 { 1 } else if now < k.tap { 2 } else { 0 }, Release);
+    DOOR.store(door_word(if k.door_at != 0 { KEPT } else if now < k.tap { TAPPED } else { 0 }, k.handle, k.tap), Release);
     // Also when all was let go: a late reading may still hold the press that closed the menu.
     let hidden = k.hide.iter().map(|h| h.until).max().unwrap_or(0);
     // Never less: a late reading may have seen the menu come up while this one was at work.
@@ -581,6 +603,10 @@ mod tests {
         p.want.store(1, Relaxed);
         assert!(!late(30_002, closed + MS) && !late(30_002, closed + 400 * MS));
         assert!(late(30_002, closed + 502 * MS), "no beat for half a second");
+        // While the rest is hidden, a tap at a door goes on through a late reading, on its own pad.
+        DOOR.store(door_word(TAPPED, 7, closed + 450 * MS), Release);
+        assert!(late(30_002, closed + 400 * MS) && !late(30_002, closed + 460 * MS), "a tap broken in two, or too long");
+        DOOR.store(0, Release);
         // The same when a reading in its order saw the last beat, and the first late one comes long after it.
         reading(&p, turn(7), 7, 0, &mut pad(0, 128), || (2, 30_003, closed + 1_000 * MS), 1);
         reading(&p, turn(7), 7, 0, &mut pad(0, 128), || (2, 30_003, closed + 1_600 * MS), 1);
@@ -611,6 +637,21 @@ mod tests {
         };
         reading(&p, turn(7), 7, 0, &mut pad(0, 128), look, 1);
         assert!(!late(40_000, now + 2 * MS), "it took the guard away");
+        // The first moment of a hold at a door in a late reading: not for the game. Held since before the line: the game's.
+        let triangle = |beat, now| {
+            let (early, _) = (turn(7), turn(7));
+            let mut d = pad(TRIANGLE, 128);
+            reading(&p, early, 7, 0, &mut d, || (0, beat, now), 1);
+            d[1] != 0
+        };
+        let now = closed + 40_000 * MS; // nothing is hidden any more
+        p.want.store(0, Relaxed);
+        p.door.store(1, Relaxed);
+        p.held.store(0, Relaxed);
+        assert!(!triangle(40_001, now), "the game saw the hold begin");
+        assert!(triangle(40_001, now + 600 * MS), "the payload is gone");
+        p.held.store(TRIANGLE, Relaxed);
+        assert!(triangle(40_002, now + 700 * MS));
     }
 
     #[test]
@@ -709,6 +750,56 @@ mod tests {
         assert_eq!([street(&mut s, 10, TRIANGLE, true), street(&mut s, 200, TRIANGLE, true)], [0, 0]);
         assert_eq!([street(&mut s, 10, 0, true), street(&mut s, 149, 0, true), street(&mut s, 1, 0, true)], [TRIANGLE, TRIANGLE, 0]);
         assert_eq!(s.p.through.load(Relaxed), 0);
+    }
+
+    #[test]
+    fn a_hold_let_go_between_two_readings_is_a_tap() {
+        let mut s = at_a_door();
+        street(&mut s, 10, TRIANGLE, true);
+        street(&mut s, 590, TRIANGLE, true);
+        assert_eq!([street(&mut s, 30, 0, true), s.p.through.load(Relaxed)], [TRIANGLE, 0]);
+    }
+
+    #[test]
+    fn a_line_that_comes_back_needs_a_new_hold() {
+        let mut s = at_a_door();
+        street(&mut s, 10, TRIANGLE, true);
+        s.p.door.store(0, Relaxed);
+        street(&mut s, 300, TRIANGLE, true);
+        s.p.door.store(1, Relaxed);
+        assert_eq!([street(&mut s, 900, TRIANGLE, true), street(&mut s, 10, 0, true), s.p.through.load(Relaxed)], [0, 0, 0]);
+        // Short, and the line went away meanwhile: still a tap for the game.
+        street(&mut s, 10, TRIANGLE, true);
+        s.p.door.store(0, Relaxed);
+        street(&mut s, 100, TRIANGLE, true);
+        assert_eq!(street(&mut s, 10, 0, true), TRIANGLE);
+    }
+
+    #[test]
+    fn the_first_press_of_all_may_be_the_one_at_the_door() {
+        let mut s = Stand::new();
+        s.p.door.store(1, Relaxed);
+        assert_eq!([street(&mut s, 10, 0, true), street(&mut s, 10, TRIANGLE, true), street(&mut s, 700, TRIANGLE, true)], [0, 0, 0]);
+        assert_eq!(s.p.through.load(Relaxed), 1);
+    }
+
+    #[test]
+    fn a_hold_stays_hidden_when_another_pad_takes_over() {
+        let mut s = at_a_door();
+        street(&mut s, 10, TRIANGLE, true);
+        assert_eq!(one(&mut s, 8, 0, DOWN, false), DOWN);
+        assert_eq!(one(&mut s, 7, 0, TRIANGLE, false), 0);
+    }
+
+    #[test]
+    fn a_late_reading_gets_only_its_own_pads_triangle_and_only_in_time() {
+        let now = 5_000 * MS;
+        for (what, handle, at, is) in [(KEPT, 7, now + 9_000 * MS, KEPT), (KEPT, 8, now, 0), (TAPPED, 7, now + 149 * MS, TAPPED), (TAPPED, 7, now + 150 * MS, 0), (TAPPED, 8, now, 0)] {
+            assert_eq!(door_for(door_word(what, 7, now + 150 * MS), handle, at), is, "{what} {handle}");
+        }
+        // The clock's 32 bits run over in the middle of a tap.
+        let edge = (1u64 << 32) * MS;
+        assert_eq!(door_for(door_word(TAPPED, 7, edge + 100 * MS), 7, edge - 50 * MS), TAPPED);
     }
 
     #[test]

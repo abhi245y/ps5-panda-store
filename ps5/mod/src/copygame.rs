@@ -311,13 +311,24 @@ type Native = unsafe extern "C" fn(*const [*mut u64; 2]);
 const WORLD: [(&str, Native); 13] = [
     ("ENTITY::GET_ENTITY_COORDS", place_of), ("ENTITY::SET_ENTITY_COORDS", place_at), ("ENTITY::SET_ENTITY_HEADING", answers::<2, 0>), ("ENTITY::FREEZE_ENTITY_POSITION", answers::<3, 0>),
     ("STREAMING::REQUEST_COLLISION_AT_COORD", answers::<4, 0>), ("INTERIOR::PIN_INTERIOR_IN_MEMORY", answers::<5, 0>), ("INTERIOR::UNPIN_INTERIOR", answers::<6, 0>),
-    ("INTERIOR::IS_INTERIOR_READY", answers::<7, 1>), ("INTERIOR::GET_INTERIOR_AT_COORDS", answers::<8, 0x4ec01>), ("INTERIOR::GET_INTERIOR_FROM_ENTITY", answers::<9, 0>),
-    ("STREAMING::LOAD_SCENE_START_SPHERE", answers::<10, 1>), ("STREAMING::IS_LOAD_SCENE_LOADED", answers::<11, 1>), ("STREAMING::LOAD_SCENE_STOP", answers::<12, 0>),
+    ("INTERIOR::IS_INTERIOR_READY", loaded::<7>), ("INTERIOR::GET_INTERIOR_AT_COORDS", answers::<8, 0x4ec01>), ("INTERIOR::GET_INTERIOR_FROM_ENTITY", answers::<9, 0>),
+    ("STREAMING::LOAD_SCENE_START_SPHERE", answers::<10, 1>), ("STREAMING::IS_LOAD_SCENE_LOADED", loaded::<11>), ("STREAMING::LOAD_SCENE_STOP", answers::<12, 0>),
 ];
 unsafe extern "C" fn answers<const N: usize, const A: u64>(c: *const [*mut u64; 2]) {
     WORLD_CALLS[N].fetch_add(1, Relaxed);
     // SAFETY: from shop::call.
     unsafe { (*c)[1].write(A) };
+}
+/// PS5_SLOW="14-19": between these seconds, as for PS5_GONE, a room or a street is not loaded yet.
+static SLOW: std::sync::LazyLock<(std::time::Instant, Option<(f32, f32)>)> = std::sync::LazyLock::new(|| {
+    let text = std::env::var("PS5_SLOW").ok();
+    (std::time::Instant::now(), text.map(|t| t.split_once('-').map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap())).expect("from-to")))
+});
+unsafe extern "C" fn loaded<const N: usize>(c: *const [*mut u64; 2]) {
+    WORLD_CALLS[N].fetch_add(1, Relaxed);
+    let t = SLOW.0.elapsed().as_secs_f32();
+    // SAFETY: from shop::call.
+    unsafe { (*c)[1].write(u64::from(!SLOW.1.is_some_and(|(a, b)| t >= a && t < b))) };
 }
 unsafe extern "C" fn place_of(c: *const [*mut u64; 2]) {
     WORLD_CALLS[0].fetch_add(1, Relaxed);
@@ -353,6 +364,7 @@ pub fn title(copy: &Path) {
         // SAFETY: as above; all of them begin with more than these twelve bytes of their own.
         unsafe { ((BASE + at) as *mut [u8; 12]).write(code) };
     }
+    std::sync::LazyLock::force(&SLOW);
     if let Some((name, ..)) = gone() {
         std::sync::LazyLock::force(&BEGAN); // the seconds count from here, not from the first call
         let at = super::fakegame::names().iter().find(|n| n.0 == name).expect("in the list").1;

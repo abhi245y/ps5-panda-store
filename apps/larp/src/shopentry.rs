@@ -583,7 +583,7 @@ enum Where {
     Entering { i: usize, since: u64, interior: i32, from: [f32; 4] },
     Inside { i: usize, interior: i32, from: [f32; 4], since: u64 },
     /// Y was held to leave way `i`: the door area loads, then he is put there.
-    Leaving { i: usize, since: u64, from: [f32; 4], scene: bool },
+    Leaving { i: usize, interior: i32, since: u64, from: [f32; 4], scene: bool },
 }
 
 struct State {
@@ -860,6 +860,59 @@ unsafe fn put(image: usize, me: [u64; 2], to: [f32; 4]) {
     crate::shophud::note_jump();
 }
 
+/// While the place loads (8 s at most) a cutscene may begin, he may die or get into a car, another player or save may come: then
+/// nobody is put anywhere. Asked on each tick, and once more in one go with [`put`]: the game may go on between two calls.
+///
+/// # Safety
+/// As `call`.
+#[cfg(all(feature = "ps5", feature = "split"))]
+unsafe fn called_off(image: usize, me: [u64; 2], s: &mut State, now: u64) -> bool {
+    // SAFETY: by contract, throughout.
+    unsafe {
+        if !matches!(s.at, Where::Entering { .. } | Where::Leaving { .. }) {
+            return false;
+        }
+        let same = s.session == (crate::modsave::generation(), me) && crate::shop::who(image)[..2] == me;
+        if same && crate::ps5::hands::at_leisure(image) {
+            return false;
+        }
+        s.at = match s.at {
+            Where::Leaving { i, interior, from, scene, .. } => {
+                if scene {
+                    call(image + LOAD_SCENE_STOP, &[]);
+                }
+                if same { Where::Inside { i, interior, from, since: now } } else { Where::Outside }
+            }
+            Where::Entering { i, .. } => {
+                crate::shoprooms::cancel_prepare(WAYS[i].key);
+                Where::Outside
+            }
+            _ => Where::Outside,
+        };
+    }
+    crate::shopprompt::offer(Source::Door, None);
+    tracing::info!("shop entry: called off while the place loaded: the player is needed, or it is another one");
+    true
+}
+
+/// [`put`] at the end of the loading. False: it was called off at the last moment.
+///
+/// # Safety
+/// As `call`.
+unsafe fn put_loaded(image: usize, me: [u64; 2], to: [f32; 4], s: &mut State, now: u64) -> bool {
+    #[cfg(not(all(feature = "ps5", feature = "split")))]
+    let _ = (s, now);
+    // SAFETY: by contract.
+    crate::shop::in_one_go(|| unsafe {
+        #[cfg(all(feature = "ps5", feature = "split"))]
+        if called_off(image, me, s, now) {
+            return false;
+        }
+        put(image, me, to);
+        true
+    })
+}
+
 /// # Safety
 /// As `call`.
 unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
@@ -921,6 +974,10 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
             }
         }
         let generation = crate::modsave::generation();
+        #[cfg(all(feature = "ps5", feature = "split"))]
+        if called_off(image, me, s, now) {
+            return;
+        }
         if s.session != (generation, me) {
             // Never reuse a panel handle or an in-progress terrace move in
             // another world, or a character's deed on the next character.
@@ -1148,7 +1205,9 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                     larp_hle::settings::shop::status("Property still loading. Try the door again.");
                     tracing::warn!("shop entry: {} not ready, stayed outside", WAYS[i].name);
                 } else if ready && furnished || now >= since + READY_WAIT_MS {
-                    put(image, me, WAYS[i].inside());
+                    if !put_loaded(image, me, WAYS[i].inside(), s, now) {
+                        return;
+                    }
                     tracing::info!("shop entry: {} entered after {} ms (interior ready {ready})", WAYS[i].name, now - since);
                     s.shots.extend([now + 3000, now + 8000]);
                     crate::shopprompt::offer(Source::Door, Some((0.0, format!("Hold Y   Leave {}", WAYS[i].name))));
@@ -1175,7 +1234,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                         let scene = call(image + LOAD_SCENE_SPHERE, &[p[0], p[1], u64::from(50f32.to_bits()), 0])[0] & 0xff != 0;
                         tracing::info!("shop entry: Y inside {}: the door area is loaded first (load scene started {scene})", w.name);
                         crate::shopprompt::offer(Source::Door, Some((0.0, format!("Leaving {}.", w.name))));
-                        s.at = Where::Leaving { i, since: now, from, scene };
+                        s.at = Where::Leaving { i, interior, since: now, from, scene };
                     }
                 } else {
                     crate::shopprompt::offer(Source::Door, None);
@@ -1196,10 +1255,12 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                     }
                 }
             }
-            Where::Leaving { i, since, from, scene } => {
+            Where::Leaving { i, since, from, scene, .. } => {
                 let loaded = scene && call(image + IS_LOAD_SCENE_LOADED, &[])[0] & 0xff != 0;
                 if loaded || !scene || now >= since + LEAVE_WAIT_MS {
-                    put(image, me, from);
+                    if !put_loaded(image, me, from, s, now) {
+                        return;
+                    }
                     if scene {
                         call(image + LOAD_SCENE_STOP, &[]);
                     }

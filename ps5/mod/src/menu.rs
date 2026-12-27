@@ -578,16 +578,23 @@ fn allowed(act: u32, level: &str, group: bool, button: Option<u32>) -> bool {
     act & key::CONFIRM == 0 || level == "List" || level == "Home" && group || level == "Item" && works(button)
 }
 
-/// The rows whose press [`allowed`] leaves out say so, and do not look as if they worked.
-fn locked(page: &mut Page, level: &str, buttons: &[Option<u32>]) {
+/// Whether the parts that buy are loaded: without them nobody would take the wish up.
+static BUYING: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| ["buy", "shopmoney"].iter().all(|p| crate::shop::named(p)));
+
+/// The rows whose press [`left_out`] leaves out say so, and do not look as if they worked.
+fn locked(page: &mut Page, level: &str, buttons: &[Option<u32>], buying: bool) {
     // After the home page's groups come its settings: the first without an arrow, and all below it.
     let mut settings = false;
     let mut buttons = buttons.iter();
     for r in &mut page.rows {
         settings |= level == "Home" && r.kind == RowKind::Item && !r.more;
-        if r.kind == RowKind::Button && !allowed(key::CONFIRM, level, false, buttons.next().copied().flatten()) || settings && r.kind == RowKind::Item {
+        let button = if r.kind == RowKind::Button { buttons.next().copied().flatten() } else { None };
+        if r.kind == RowKind::Button && !allowed(key::CONFIRM, level, false, button) || settings && r.kind == RowKind::Item {
             r.disabled = true;
             r.detail = Some("Not available yet".to_owned());
+        } else if !buying && button.is_some_and(crate::shop::sells) {
+            r.disabled = true;
+            r.detail = Some("Buying is off in this test".to_owned());
         }
     }
 }
@@ -674,6 +681,10 @@ fn left_out(image: usize, st: &mut State, act: u32, now: u64) -> bool {
         return true;
     }
     if on.is_some_and(crate::shop::sells) && level == "Item" {
+        if !*BUYING {
+            tracing::info!("menu: a press on \"{}\" is left out: the parts that buy are not loaded", shop::phone_app().2);
+            return true;
+        }
         if shop::asked() || !crate::shop::settled() || st.asked != 0 && now < st.asked + 1_000 {
             tracing::info!("menu: a press on \"{}\" is left out: the last purchase is not over", shop::phone_app().2);
             return true;
@@ -837,7 +848,7 @@ pub(crate) fn tick(image: usize) {
         let mut page = page.filter(|p| !p.home_icon);
         if let Some(p) = &mut page {
             let (level, buttons, on) = page_now();
-            locked(p, &level, &buttons);
+            locked(p, &level, &buttons, *BUYING);
             st.drawn = on;
             if moved {
                 // Not when the same page is only looked at again: a press on it may be on its way.
@@ -1000,7 +1011,7 @@ mod tests {
         let page = |rows| Page { rows, chosen: Some(0), ..Page::default() };
         let all = |level, r: Row| {
             let mut p = page(vec![r]);
-            locked(&mut p, level, &[Some(MED)]);
+            locked(&mut p, level, &[Some(MED)], true);
             (p.rows[0].disabled, p.rows[0].detail.is_some())
         };
         let (buy, group) = (Row::of(RowKind::Button, None, "Buy"), Row { more: true, ..Row::of(RowKind::Item, None, "Cars") });
@@ -1008,10 +1019,15 @@ mod tests {
         assert_eq!(all("Home", group), (false, false));
         assert_eq!(all("Home", Row::of(RowKind::Item, None, "Price")), (true, true));
         assert_eq!(all("List", Row::of(RowKind::Item, None, "Comet")), (false, false));
+        for (buying, says) in [(true, None), (false, Some("Buying is off in this test"))] {
+            let mut p = page(vec![Row::of(RowKind::Button, None, "Buy")]);
+            locked(&mut p, "Item", &[Some(ASTEROPE)], buying);
+            assert_eq!((p.rows[0].disabled, p.rows[0].detail.as_deref()), (!buying, says));
+        }
         // "The full list" has an arrow like a group, but comes after the settings.
         let arrow = |name| Row { more: true, ..Row::of(RowKind::Item, None, name) };
         let mut p = page(vec![arrow("Cars"), Row::of(RowKind::Item, None, "Price"), arrow("The full list")]);
-        locked(&mut p, "Home", &[]);
+        locked(&mut p, "Home", &[], true);
         assert_eq!(p.rows.iter().map(|r| r.disabled).collect::<Vec<_>>(), [false, true, true]);
     }
 
