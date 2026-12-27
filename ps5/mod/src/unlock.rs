@@ -109,7 +109,12 @@ pub fn over(key: u32) {
 pub fn end() -> bool {
     END.store(true, Release);
     // Never waits: the work thread may have been stopped for good while it held the lock.
-    OURS.try_lock().is_ok_and(|o| o.is_empty()) && crate::shop::costs_are_back()
+    OURS.try_lock().is_ok_and(|o| o.is_empty()) && crate::shop::costs_are_back() && crate::shophelp::is_clear()
+}
+
+/// Whether the mod ends.
+pub fn ending() -> bool {
+    END.load(Acquire)
 }
 
 /// What to do with a flag of ours. `same`: still the player it was set for, None while there is none.
@@ -137,7 +142,10 @@ pub fn tick(image: usize) -> bool {
     let end = END.load(Acquire);
     if end {
         // SAFETY: on the game's script thread; `stop` in host.rs has waited for what was under way.
-        unsafe { crate::shop::costs_back(image) };
+        unsafe {
+            crate::shop::costs_back(image);
+            crate::shophelp::clear(image);
+        }
     }
     if OURS.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
         return !end;
