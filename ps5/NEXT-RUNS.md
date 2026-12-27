@@ -97,3 +97,6 @@ list asks for (`flags 00000060` in 10c). On the memory copy the game counts the 
 
 Later: with `LARP_SHOP_BUY=top` (a test switch) and a lasting read failure the log fills with the same warning.
 Later: a second press on "Buy" while a purchase is under way is kept and buys another one afterwards, as on the PC. Decide before the alpha.
+Later, from the review of 6cb377d (each of them refuses, none takes wrong money): one failed read while the prices are listed leaves that vehicle
+refused until the next load; a test purchase needs the parts `shopphone` and `buy`; before the controller comes, Select should wait until the helper
+has drawn the page; rows on a page of its own (parking lot, furniture) do not look locked there.
