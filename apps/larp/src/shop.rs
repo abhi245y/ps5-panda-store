@@ -3683,6 +3683,44 @@ static HOUSE_QUEUE: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new(
 
 static HOUSE: std::sync::Mutex<Option<House>> = std::sync::Mutex::new(None);
 
+/// PS5: why a home is not asked for after all. `free`: paid for already, and the game takes nothing more for it.
+fn house_stop(free: bool, same: Option<bool>, payer: bool) -> Option<&'static str> {
+    match (free, same, payer) {
+        (false, ..) => Some("This home cannot be delivered."),
+        (_, None, _) => Some("The game has no player at the moment."),
+        (_, Some(false), _) => Some("The game changed the player."),
+        (.., false) => Some("Another character paid for it."),
+        _ => None,
+    }
+}
+
+/// Whether the cost that `key` has in our table now takes no cash. No when a part of it cannot be read.
+///
+/// # Safety
+/// As `house_price`.
+unsafe fn takes_no_cash(key: u32) -> bool {
+    let (at, len) = (COSTS_AT.load(Ordering::Relaxed), COSTS_LEN.load(Ordering::Relaxed));
+    if at == 0 {
+        return false;
+    }
+    // SAFETY: our own leaked table.
+    let ours = unsafe { std::slice::from_raw_parts(at as *const [u8; 0x28], len) };
+    ours.iter().find(|e| e[..4] == key.to_le_bytes()).is_some_and(|row| no_cash_in(row, raw))
+}
+
+/// Every record of a cost table's row (0x30 bytes each), every entry of it (an item and how many).
+fn no_cash_in(row: &[u8; 0x28], read: impl Fn(usize, usize) -> Vec<u8>) -> bool {
+    let place = |b: &[u8], o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap_or_default()) as usize;
+    let many = |b: &[u8], o: usize| usize::from(u16::from_le_bytes([b[o], b[o + 1]]));
+    let n = many(row, 0x20);
+    let records = if n <= 16 { read(place(row, 0x18), n * 0x30) } else { Vec::new() };
+    n > 0 && records.len() == n * 0x30 && records.chunks_exact(0x30).all(|r| {
+        let m = many(r, 0x18);
+        let list = if m == 0 { Vec::new() } else { read(place(r, 0x10), m * 8) };
+        list.len() == m * 8 && list.chunks_exact(8).all(|e| e[..4] != crate::shopmoney::CASH.to_le_bytes() || e[4..] == [0; 4])
+    })
+}
+
 /// Sends the add request for the property `key`: into the property
 /// collection, with the cost key the database gives for it, paid from the
 /// fullest good cash stack.
@@ -3754,9 +3792,14 @@ unsafe fn house_start(image: usize, key: u32) -> Result<House, String> {
         *MORE_PAYERS.lock().unwrap_or_else(|e| e.into_inner()) = more;
         let me = [me[0], me[1], u64::from(inventory)];
         // The last moment before it, as in buy_start: only who paid gets it.
-        if cfg!(feature = "ps5") && (!free || same_player(who(image), me) != Some(true) || *PAYER.lock().unwrap_or_else(|e| e.into_inner()) != me) {
-            MORE_PAYERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-            return Err("The game changed the player.".into());
+        if cfg!(feature = "ps5") {
+            // A house has no free record of its own: `house_price` gave it the donor's cost.
+            let payer = *PAYER.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(why) = house_stop(paid && (free || takes_no_cash(key)), same_player(who(image), me), payer == me) {
+                tracing::warn!("shop house: {key:#010x}: stopped before the request: {why} paid {paid}, cost {cost:#x} of {keys:x?}, player {me:x?}, now {:x?}, who paid {payer:x?}", who(image));
+                MORE_PAYERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                return Err(why.into());
+            }
         }
         COST_OVERRIDE.store(u64::from(cost), Ordering::Relaxed);
         let request = call(image + ADD_REQUEST, &[u64::from(inventory), add_struct_to(key, 1, parent, SLOT_PROPERTY, (!free).then_some(payer.guid)) as u64])[0] & 0xffff_ffff;
@@ -4630,6 +4673,35 @@ mod purchase_tests {
         assert_eq!(same_player(me, me), Some(true));
         assert_eq!([[8, 1, 3], [7, 2, 3], [7, 1, 4]].map(|n| same_player(n, me)), [Some(false); 3]);
         assert_eq!([[0, 0, 3], [7, 1, 0], [7, 1, 0xffff_ffff]].map(|n| same_player(n, me)), [None; 3]);
+    }
+
+    #[test]
+    fn a_paid_home_is_asked_for_only_when_the_game_takes_nothing_more() {
+        assert_eq!(house_stop(true, Some(true), true), None);
+        let why = [house_stop(false, Some(true), true), house_stop(true, None, true), house_stop(true, Some(false), true), house_stop(true, Some(true), false)];
+        assert!(why.iter().all(Option::is_some) && (0..4).all(|i| (0..i).all(|k| why[i] != why[k])), "each has its own reason: {why:?}");
+        // The table's row, its records and their entries, as in the game: (item, how many).
+        let no_cash = |records: &[&[(u32, u32)]], unread: usize| {
+            let mut mem = std::collections::HashMap::new();
+            let mut list = Vec::new();
+            for (i, entries) in records.iter().enumerate() {
+                let mut r = [0u8; 0x30];
+                r[0x10..0x18].copy_from_slice(&(0x1000 * (i as u64 + 2)).to_le_bytes());
+                r[0x18] = entries.len() as u8;
+                list.extend(r);
+                mem.insert(0x1000 * (i + 2), entries.iter().flat_map(|e| [e.0.to_le_bytes(), e.1.to_le_bytes()].concat()).collect::<Vec<u8>>());
+            }
+            mem.insert(0x1000, list);
+            mem.remove(&unread);
+            let mut row = [0u8; 0x28];
+            row[0x18..0x20].copy_from_slice(&0x1000u64.to_le_bytes());
+            row[0x20] = records.len() as u8;
+            no_cash_in(&row, |at, len| mem.get(&at).map(|b| b[..len.min(b.len())].to_vec()).unwrap_or_default())
+        };
+        const CASH: u32 = crate::shopmoney::CASH;
+        assert!(no_cash(&[&[]], 0) && no_cash(&[&[(CASH, 0)]], 0) && no_cash(&[&[(5, 1)], &[]], 0));
+        assert!(!no_cash(&[&[(CASH, 4_400)]], 0) && !no_cash(&[&[], &[(5, 1), (CASH, 1)]], 0));
+        assert!(!no_cash(&[], 0) && !no_cash(&[&[(5, 1)]], 0x1000) && !no_cash(&[&[(5, 1)]], 0x2000), "not known is not free");
     }
 
     #[test]
