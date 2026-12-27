@@ -93,7 +93,7 @@ if __name__ == "__main__":
     for name, a, b, prot in parts: print(f"{a:#x}-{b:#x} {(b - a) >> 10:8} KB prot {prot:o} {name}")
     if "--list" in sys.argv: sys.exit()
     OUT.mkdir(parents=True, exist_ok=(not MODE or MORE) and OTHER is None)
-    if MODE and not MORE: (OUT / "maps.json").write_text(json.dumps([dict(zip(("name", "start", "end", "prot"), m)) for m in maps], indent=1))
+    if OTHER or MODE and not MORE: (OUT / "maps.json").write_text(json.dumps([dict(zip(("name", "start", "end", "prot"), m)) for m in maps], indent=1))
     began, index = time.time(), json.loads((OUT / "index.json").read_text()) if MORE and (OUT / "index.json").exists() else []
     for name, a, b, prot in parts:
         file = OUT / f"{a:x}-{b:x}.bin"; part = file.with_suffix(".part"); bad = []  # .bin only once it is whole

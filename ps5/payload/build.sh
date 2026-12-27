@@ -4,7 +4,7 @@
 set -eu
 . "${PANDA_ENV:-/srv/ps5-pandamart/env.sh}"
 here=$(cd "$(dirname "$0")" && pwd); rust=$1; name=$2; lib=$PS5_PAYLOAD_SDK/target/lib
-for f in channel drawlist; do [ "$rust" -nt "$here/../split/$f.rs" ] || { echo "the library is older than split/$f.rs"; exit 1; }; done
+for f in channel drawlist pad; do [ "$rust" -nt "$here/../split/$f.rs" ] || { echo "the library is older than split/$f.rs"; exit 1; }; done
 sdk() { "$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -Wall -Wextra -Werror "$@"; }
 cd "$here/../helper"
 CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$here/target-cargo}/helper; export CARGO_TARGET_DIR
@@ -13,9 +13,9 @@ cd "$here"; rm -rf target; mkdir target; cd target
 llvm-ar x "$CARGO_TARGET_DIR/x86_64-unknown-freebsd/release/libhelper.a"
 sdk -fPIC -ffunction-sections -c ../../mod/shim.c -o shim.o
 # pandamart_setspecific is not used here: the loader wants that import, to find its way through libkernel.
-echo '{ global: script_hook; screen_hook; CONTROL; libkernel_ret; pandamart_setspecific; local: *; };' > exports
+echo '{ global: script_hook; screen_hook; pad_hook; CONTROL; libkernel_ret; pandamart_setspecific; local: *; };' > exports
 ld.lld -shared --no-dependent-libraries -Bsymbolic --gc-sections --hash-style=sysv -z norelro -T ../../mod/image.ld \
-    --version-script=exports --unresolved-symbols=ignore-all -e script_hook -u screen_hook -Map=image.map -o image.elf shim.o ./*.rcgu.o
+    --version-script=exports --unresolved-symbols=ignore-all -e script_hook -u screen_hook -u pad_hook -Map=image.map -o image.elf shim.o ./*.rcgu.o
 llvm-strip --strip-debug image.elf
 llvm-nm -D --defined-only image.elf | awk '{print "#define IMAGE_" $3 " 0x" $1 "ull"}' > image_symbols.h
 for l in libkernel libSceLibcInternal; do llvm-nm -D --defined-only "$lib/$l.so" | cut -d' ' -f3; done | sort -u > have
@@ -24,7 +24,7 @@ llvm-nm -D --undefined-only image.elf | sed 's/^ *[Uw] //' | sort -u > need
 grep -q pthread_setspecific need
 grep -q '^mmap$' need
 grep -q '^mmap$' have
-[ "$(grep -c IMAGE_ image_symbols.h)" = 5 ]
+[ "$(grep -c IMAGE_ image_symbols.h)" = 6 ]
 echo "helper: $(wc -c < image.elf) bytes, imports: $(tr '\n' ' ' < need)"
 comm -23 need have > missing
 if [ -s missing ]; then cat missing; echo "^ the PS5 does not have these"; exit 1; fi

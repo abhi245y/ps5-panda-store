@@ -299,9 +299,13 @@ pub mod unlock;
 #[cfg(all(feature = "split", feature = "fakegame"))]
 #[path = "../../split/paint.rs"]
 pub mod paint;
-#[cfg(all(test, feature = "split", feature = "fakegame"))]
+#[cfg(feature = "split")]
 #[path = "../../split/pad.rs"]
-mod pad;
+#[allow(dead_code)] // the hook's half runs in the helper
+pub mod pad;
+#[cfg(feature = "split")]
+#[path = "hands.rs"]
+pub mod hands;
 #[cfg(all(feature = "split", feature = "fakegame"))]
 #[path = "fakemovie.rs"]
 pub mod fakemovie;
