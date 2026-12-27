@@ -216,3 +216,12 @@ The PS5 build with the journal is a new one: not to be mixed with cc9c31e, the b
 - Another character or save during a purchase or refund: only the log says that the money is gone from this one (`shop.rs`, `prepay_tick`, `owed_tick`, `house_tick`). Tell the player.
 - A refund whose request record is gone before its end was seen while there was no player counts as fully paid (`shopmoney.rs`, about 2243). Say "not verified" instead.
 - Left on purpose: five failed reads right after the in-memory debit of a full account lock payments and ask for the save to be loaded again.
+
+### Run 13 again, 2026-12-27 22:06-22:31, PS5 A (13.00, 01.002.001), build e13a6cb: PASSED
+- 13i look: bank $84,987; the journal's first lines on a PS5; next start: "the same as the lines taken".
+- 13h: McClane Garage $4,400 (84,987 -> 80,587), Primo $2,250 (-> 78,337) straight into it ("garage confirmed", "Vehicles parked 1"). Ended by the stop file, clean.
+- Saved by hand into empty slot 10; slots 1-9 byte for byte the same. Game restarted, slot 10 loaded by hand.
+- 13e look: $78,337, McClane "Yours", 1 vehicle parked, the game's list has 54b80379 and 318d0040.
+- Open: the car seen in the garage and driven. The journal row of the garage went from mask 401 to f8000401 right after the load ("NOT the same as the lines taken"): find out why before homes are sold.
+- For the driver of the menu: the sort order and the tab stay as left; from a list one Circle leads home, a second closes the menu and the presses then reach the game. Look before each Cross.
+- The USB3 capture card is black in short openings: one reader stays open for the whole run (tools/s.sh takes its newest frame, which can lag one press).
