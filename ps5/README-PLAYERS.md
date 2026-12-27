@@ -53,7 +53,7 @@ The mod changes nothing in the game's files. Your purchases are written into you
 
 ## Your saves
 
-Before it starts, the mod copies the saves of the profile that is playing to `/data/pandamart/saves/`. Each copy is a folder of about 130 MB. If nothing has changed since the last copy, no new one is made. The mod keeps the very first copy and the newest three, and removes its own older ones in between. If there is not enough free space for a new copy, the message says so and the mod starts with the last copy it has. If there is no copy at all, the mod does not start.
+Before it starts, the mod copies the saves of the profile that is playing to `/data/pandamart/saves/`. Each copy is a folder of about 130 MB. If nothing has changed since the last copy, no new one is made. The very first copy has `first` in its name and always stays, because it is from before the mod. Of the later copies the mod keeps the newest three and removes its own older ones, so the copies take up to about 520 MB for each profile. If there is not enough free space for a new copy, the message says so and the mod starts with the last copy it has. If there is no copy at all, the mod does not start.
 
 ## Going back to an earlier save
 

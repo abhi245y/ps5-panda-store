@@ -34,23 +34,27 @@ int main(int c, char **v) {
     snprintf(cmd, sizeof(cmd), "ls -d %s/*.part 2>/dev/null", v[1]); assert(system(cmd)); /* nothing half is left */
 
     /* The copies: only names of this game and profile with a time count, the first and the newest three stay. */
-    char all[310], old[500], name[80];
+    char all[310], old[500];
     static Name names[COPIES];
     snprintf(all, sizeof(all), "%s/saves", v[1]); assert(!mkdir(all, 0777) && !copies(all, "PPSA1-ab-", names));
     for (int i = 0; i < 6; ++i) { snprintf(old, sizeof(old), "%s/PPSA1-ab-2026122%d-041250", all, i); assert(try(old, &n, &why) == 3); }
     const char *others[] = {"PPSA1-cd-20261220-041250", "PPSA2-ab-20261220-041250", "PPSA1-ab-20261221-041250.part", "PPSA1-ab-my own", "PPSA1-ab-20261221-0412500"};
     for (int i = 0; i < 5; ++i) { snprintf(old, sizeof(old), "%s/%s", all, others[i]); assert(!mkdir(old, 0777)); }
     assert(copies(all, "PPSA1-ab-", names) == 6 && !strcmp(names[0], "PPSA1-ab-20261220-041250") && !strcmp(names[5], "PPSA1-ab-20261225-041250"));
-    snprintf(cmd, sizeof(cmd), "touch '%s/PPSA1-ab-20261222-041250/mine.txt' '%s/PPSA1-ab-20261221-041250/savedata.db'", all, all); assert(!system(cmd));
-    assert(thin_out(all, "PPSA1-ab-") == 1);
-    const char *stay[] = {"PPSA1-ab-20261220-041250", "PPSA1-ab-20261222-041250", "PPSA1-ab-20261223-041250", "PPSA1-ab-20261224-041250", "PPSA1-ab-20261225-041250"};
-    for (int i = 0; i < 10; ++i) { snprintf(old, sizeof(old), "%s/%s", all, i < 5 ? others[i] : stay[i - 5]); assert(!access(old, F_OK)); }
+    /* The first copy, an empty folder and a file with a fitting name: not counted, not touched. */
+    snprintf(old, sizeof(old), "%s/PPSA1-ab-first-20261219-041250", all); assert(try(old, &n, &why) == 3);
+    snprintf(cmd, sizeof(cmd), "cd %s && mkdir PPSA1-ab-20261201-041250 && touch PPSA1-ab-20261202-041250 PPSA1-ab-20261222-041250/mine.txt PPSA1-ab-20261221-041250/savedata.db", all); assert(!system(cmd));
+    assert(copies(all, "PPSA1-ab-", names) == 6 && copies(all, "PPSA1-ab-first-", names) == 1);
+    /* 20 is what was made now, with the clock put back. */
+    assert(thin_out(all, "PPSA1-ab-", "PPSA1-ab-20261220-041250") == 1);
+    const char *stay[] = {"PPSA1-ab-20261220-041250", "PPSA1-ab-20261222-041250", "PPSA1-ab-20261223-041250", "PPSA1-ab-20261224-041250", "PPSA1-ab-20261225-041250", "PPSA1-ab-first-20261219-041250/sdimg_2", "PPSA1-ab-20261201-041250", "PPSA1-ab-20261202-041250", "PPSA1-ab-20261222-041250/mine.txt", "PPSA1-ab-20261220-041250/sdimg_2", "PPSA1-ab-20261223-041250/sdimg_0"};
+    for (int i = 0; i < 16; ++i) { snprintf(old, sizeof(old), "%s/%s", all, i < 5 ? others[i] : stay[i - 5]); assert(!access(old, F_OK)); }
     snprintf(old, sizeof(old), "%s/PPSA1-ab-20261221-041250", all); assert(access(old, F_OK));
-    snprintf(old, sizeof(old), "%s/PPSA1-ab-20261222-041250/mine.txt", all); assert(!access(old, F_OK));   /* what is not ours stays */
-    snprintf(name, sizeof(name), "PPSA1-ab-20261220-041250/sdimg_2"); snprintf(old, sizeof(old), "%s/%s", all, name); assert(!access(old, F_OK));
+    assert(copies(all, "PPSA1-ab-", names) == 4);                      /* 22 is no copy any more */
+    assert(!thin_out(all, "PPSA1-ab-", names[3]) == 0 && copies(all, "PPSA1-ab-", names) == 3);
 
     /* Whether a new copy is needed at all. */
-    snprintf(old, sizeof(old), "%s/%s", all, stay[4]);
+    snprintf(old, sizeof(old), "%s/%s", all, "PPSA1-ab-20261225-041250");
     assert(same_saves(from, old));
     snprintf(cmd, sizeof(cmd), "touch %s/savedata.db", old); assert(!system(cmd) && same_saves(from, old));
     int f = open(file, O_WRONLY); assert(pwrite(f, "x", 1, 900000) == 1); close(f);
@@ -58,6 +62,7 @@ int main(int c, char **v) {
     assert(pwrite(f = open(file, O_WRONLY), &(char){7}, 1, 900000) == 1); close(f); assert(same_saves(from, old));
     snprintf(half, sizeof(half), "%s/sdimg_new", from); close(open(half, O_WRONLY | O_CREAT, 0666)); assert(!same_saves(from, old)); unlink(half);
     assert(same_saves(from, old)); unlink(file); assert(!same_saves(from, old));   /* one was deleted */
+    snprintf(half, sizeof(half), "%s/empty", v[1]); assert(!mkdir(half, 0777) && !same_saves(half, half));   /* nothing is not a copy */
     assert(!same_saves("/nowhere", old) && !same_saves(from, "/nowhere"));
     puts("ALL PASSED");
 }
