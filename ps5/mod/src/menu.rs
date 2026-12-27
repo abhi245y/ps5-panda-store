@@ -1016,8 +1016,8 @@ mod tests {
         assert!(works(Some(ASTEROPE)));
         // The game's garages, but no home and no garage with a door of the mod's.
         let sold: Vec<_> = crate::shop::HOUSES.iter().filter(|k| works(Some(**k))).collect();
-        assert!(sold.len() == 18 && sold.contains(&&0x54b8_0379), "{sold:x?}");
-        for k in [0x398a_64a7, 0x3bbf_01dd, 0x1d28_5cdb, 0x3bb3_ec12, crate::shoprooms::hangar::AIRFIELD, crate::shop::HOMES[0]] {
+        assert!(sold.len() == 17 && sold.contains(&&0x54b8_0379), "{sold:x?}");
+        for k in [0x398a_64a7, 0x3bbf_01dd, 0x1d28_5cdb, 0x3bb3_ec12, 0xbb1c_2bf6, 0x846a_e545, crate::shoprooms::hangar::AIRFIELD, crate::shop::HOMES[0]] {
             assert!(!works(Some(k)), "{k:#x}");
         }
         // An aircraft, a boat, a home, cover, the call for an owned car, and nothing at all.
