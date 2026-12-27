@@ -155,11 +155,17 @@ pub extern "C" fn pad_hook(handle: c_int, data: *mut pad::Data) -> c_int {
     let result = original(handle, data);
     if CONTROL.state.load(Acquire) == READY && CONTROL.stop.load(Acquire) == 0 && !data.is_null() {
         let at = CONTROL.shared.load(Relaxed) as usize;
-        // SAFETY: mapped by `join` for good, atomics only; `data` is the caller's, who gave it to be written.
+        // A reading that failed may have written nothing: then there is nothing to look at either.
+        let mut none = [0; pad::BYTES];
+        let data = if result == 0 { data } else { &raw mut none };
+        // SAFETY: mapped by `join` for good, atomics only; `data` is the caller's and written by a reading that went well.
         unsafe {
             let screen = (at + channel::SCREEN_AT) as *const drawlist::Screen;
-            let (shows, beat) = ((*screen).painted.load(Acquire) != 0, (*screen).beat.load(Acquire));
-            pad::reading(&*((at + channel::PAD_AT) as *const pad::Pad), handle, result, &mut *data, shows, beat, helper::now(), helper::thread_block());
+            let look = || {
+                let shown = if (*screen).painted.load(Acquire) != 0 { (*screen).shown.load(Acquire).max(1) } else { 0 };
+                (shown, (*screen).beat.load(Acquire), helper::now())
+            };
+            pad::reading(&*((at + channel::PAD_AT) as *const pad::Pad), handle, result, &mut *data, look, helper::thread_block());
         }
     }
     CONTROL.inside.fetch_sub(1, AcqRel);

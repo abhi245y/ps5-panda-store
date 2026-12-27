@@ -484,11 +484,14 @@ impl FakePad {
         d[4..8].fill(128);
         d[0x4c] = 1;
         // SAFETY: the shared memory is mapped; atomics.
-        let (p, painted, beat) = unsafe {
+        let (p, look) = unsafe {
             let s: *const super::drawlist::Screen = c.cast::<u8>().add(super::channel::SCREEN_AT).cast();
-            (&*c.cast::<u8>().add(super::channel::PAD_AT).cast::<super::pad::Pad>(), (*s).painted.load(Acquire), (*s).beat.load(Acquire))
+            (&*c.cast::<u8>().add(super::channel::PAD_AT).cast::<super::pad::Pad>(), move || {
+                let shown = if (*s).painted.load(Acquire) != 0 { (*s).shown.load(Acquire).max(1) } else { 0 };
+                (shown, (*s).beat.load(Acquire), helper::now())
+            })
         };
-        super::pad::reading(p, 1, 0, &mut d, painted != 0, beat, helper::now(), 1);
+        super::pad::reading(p, 1, 0, &mut d, look, 1);
         let game = u32::from_le_bytes([d[0], d[1], d[2], d[3]]);
         if (raw, game) != self.got {
             self.got = (raw, game);
