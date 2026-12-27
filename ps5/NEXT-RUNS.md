@@ -152,6 +152,10 @@ Neither `shopmoney` nor `buy` is loaded. Each a fresh game, by the virtual contr
 | 14b | the same at the Leonida Keys Trailer, the first home | in and out, the room is whole | as above |
 | 14c | by the user, no mod needed: takes the Asterope out of the garage and drives it | it drives; after a restart it is still theirs | the car is missing |
 
+Autosave: the console's logs show no line for one during play; the save memory (`sce_sdmemory`) goes to disk when the game closes ("Sync savedata memory ... at app
+suspend"). No switch found yet. So: at most 30 s inside, the game is closed only with the player outside, and a fresh start afterwards shows where they begin.
+Inside a room: stop. Black picture, a fall, or no control for more than 20 s: close the game without saving, end of the turn. 14b only after a clean 14a.
+
 Known and left, from the last review of 7966822: Triangle at a door can reach the game for one reading, or a very short tap can be lost, when two of the game's
 readings of the pad overlap exactly then; and with two controllers in use the first one's other held buttons are hidden for up to 2 s. In the runs so far no reading
 was late.
