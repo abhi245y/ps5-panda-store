@@ -339,7 +339,8 @@ struct Job {
 }
 
 enum What {
-    Buy { i: usize, price: u32 },
+    /// `who` pays (`shop::who`).
+    Buy { i: usize, price: u32, who: [u64; 3] },
     Collect { i: usize, amount: u32, at: i64 },
     Give { amount: u32 },
 }
@@ -441,6 +442,10 @@ pub(crate) fn restore(lines: &[String]) {
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(s) = guard.as_mut() else { return };
     daily::reset();
+    // Another world came before the payment's end was seen.
+    if cfg!(feature = "ps5") && let Some(Job { what: What::Buy { i, price, .. }, .. }) = &s.job {
+        menu::status(crate::shop::cancelled_name(account(*i).1, *price));
+    }
     restore_accounts(s, lines);
     let owned: Vec<&str> = (0..ACCOUNTS).filter(|&i| s.owned[i]).map(|i| account(i).1).collect();
     tracing::info!("business: state restored: owned {owned:?}");
@@ -662,7 +667,9 @@ pub(crate) unsafe fn deposit_due(image: usize, inventory: u32, all: &[crate::sho
             s.shown = None;
             s.retry_at = 0;
             NEXT_MS.store(0, Ordering::Relaxed);
-            None
+            // The PS5's journal notes the receipt now, not when it is settled: a game saved and closed in between does not
+            // pay the day twice (Receipt::observed looks at the account after the load).
+            cfg!(feature = "ps5").then(|| all.to_vec())
         }
         None => {
             s.retry_at = now.saturating_add(60_000);
@@ -703,7 +710,8 @@ pub(crate) unsafe fn buy(image: usize, handler: usize, key: u32) -> String {
     let Some(i) = account_index(key) else { return "Not a business.".into() };
     let (_, name) = account(i);
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    let off = OFF.load(Ordering::Relaxed);
+    // On the PS5 the part may be left out: then nobody would see the end of the payment.
+    let off = OFF.load(Ordering::Relaxed) || cfg!(feature = "ps5") && !crate::shop::named("business");
     let Some(s) = guard.as_mut().filter(|_| !off) else {
         return purchase_unavailable(name, off);
     };
@@ -738,7 +746,7 @@ pub(crate) unsafe fn buy(image: usize, handler: usize, key: u32) -> String {
         match crate::shopmoney::start(image, inventory, Ask::Charge(price), "a business") {
             Ok(ticket) => {
                 tracing::info!("business: buying {name} for {}", money(i64::from(price)));
-                s.job = Some(Job { what: What::Buy { i, price }, ticket });
+                s.job = Some(Job { what: What::Buy { i, price, who: crate::shop::who(image) }, ticket });
                 format!("Buying {name} for {}.", money(i64::from(price)))
             }
             Err(why) => {
@@ -1048,7 +1056,7 @@ unsafe fn spot_probe(image: usize, i: usize) -> Option<[f32; 4]> {
     None
 }
 
-fn finish_purchase(s: &mut State, i: usize, price: u32, o: &crate::shopmoney::Outcome, clock: i64) -> String {
+fn finish_purchase(s: &mut State, i: usize, price: u32, who: [u64; 3], o: &crate::shopmoney::Outcome, clock: i64) -> String {
     let (_, name) = account(i);
     let (before, after) = (money(o.before), money(o.after));
     if o.charged() && o.delta() == -i64::from(price) {
@@ -1060,6 +1068,12 @@ fn finish_purchase(s: &mut State, i: usize, price: u32, o: &crate::shopmoney::Ou
         // A refunded or incomplete charge cannot transfer the company.
         if i == COMPANY {
             return format!("PandaMart not bought. Check your balance before retrying. Net charge {}.", money(-o.delta()));
+        }
+        // A part was taken and could not all be put back: the rest is owed, as for a vehicle.
+        if cfg!(feature = "ps5") {
+            let left = (-o.delta()).min(i64::from(price)) as u32;
+            crate::shop::owe(account(i).0, left, who);
+            return format!("{name} not bought: {}. Your {} is coming back.", o.why(), money(i64::from(left)));
         }
         // Preserve the storefront policy when a native refund falls short.
         return transfer(s, i, clock, Some(-o.delta()));
@@ -1077,8 +1091,8 @@ fn finish_purchase(s: &mut State, i: usize, price: u32, o: &crate::shopmoney::Ou
 fn finish(s: &mut State, what: What, o: &crate::shopmoney::Outcome, clock: i64) {
     let (before, after, code) = (money(o.before), money(o.after), o.code);
     match what {
-        What::Buy { i, price } => {
-            menu::status(finish_purchase(s, i, price, o, clock));
+        What::Buy { i, price, who } => {
+            menu::status(finish_purchase(s, i, price, who, o, clock));
         }
         What::Collect { i, amount, at } => {
             let b = &BUSINESSES[i];
@@ -1088,7 +1102,12 @@ fn finish(s: &mut State, what: What, o: &crate::shopmoney::Outcome, clock: i64) 
                 s.last[i] = at;
                 s.unpaid[i] = 0;
                 tracing::info!("business: collected {} from {}: cash {before} -> {after} (request state {:?})", money(got), b.name, o.state);
-                let line = format!("Collected {} from {}", money(got), b.name);
+                // Never the same money twice: what may have come counts as come.
+                let line = if o.code == crate::shopmoney::NOT_SEEN {
+                    format!("We asked the game to pay you {} from {} but could not see if it did. Please check your balance.", money(got), b.name)
+                } else {
+                    format!("Collected {} from {}", money(got), b.name)
+                };
                 menu::status(line.clone());
                 s.said = Some((line, Instant::now() + Duration::from_secs(5)));
             } else if got > 0 {
@@ -1189,7 +1208,7 @@ pub(crate) unsafe fn phone_accounts(image: usize) -> Option<PhoneAccounts> {
     let s = guard.as_ref()?;
     // SAFETY: by contract.
     let now = unsafe { crate::shopclock::epoch(image) };
-    let company = if let Some(Job { what: What::Buy { i: COMPANY, price }, ticket }) = &s.job {
+    let company = if let Some(Job { what: What::Buy { i: COMPANY, price, .. }, ticket }) = &s.job {
         company_pending(*price, crate::shopmoney::paid_so_far(*ticket))
     } else {
         company_live(Some((s.owned[COMPANY], takings(s, COMPANY, now))))
@@ -1291,6 +1310,31 @@ mod daily_tests {
         assert!(message.contains("phonemod.log") && !message.contains("Try again"));
     }
 
+    #[cfg(feature = "ps5")]
+    #[test]
+    fn a_business_paid_in_part_is_not_given_and_the_rest_comes_back() {
+        use crate::shopmoney::{CHANGED, NOT_SEEN, Outcome};
+        let mut s = State::default();
+        let exact = Outcome { ask: Ask::Charge(25_000), state: Some(5), code: 0, before: 80_000, after: 55_000 };
+        for (o, left) in [(Outcome { state: Some(6), after: 79_900, ..exact }, 100), (Outcome { after: 54_000, ..exact }, 25_000)] {
+            let text = finish_purchase(&mut s, 0, 25_000, [1, 2, 3], &o, DAY);
+            assert!(text.contains("not bought") && text.contains("is coming back") && !s.owned[0], "{text}");
+            assert_eq!(crate::shop::owed_now(), Some((BUSINESSES[0].key, left, [1, 2, 3])));
+        }
+        for code in [CHANGED, NOT_SEEN] {
+            let text = finish_purchase(&mut s, 0, 25_000, [1, 2, 3], &Outcome { state: Some(6), code, after: 80_000, ..exact }, DAY);
+            assert!(!s.owned[0] && !text.contains("Nothing was taken"), "{text}");
+            assert_eq!(crate::shop::owed_now(), None);
+        }
+        assert!(finish_purchase(&mut s, 0, 25_000, [1, 2, 3], &exact, DAY).contains("is now yours") && s.owned[0]);
+        assert_eq!(crate::shop::owed_now(), None);
+        // Takings whose end nobody saw are not said to be collected, and not paid again.
+        s.unpaid[0] = 700;
+        let income = Outcome { ask: Ask::Income(700), state: Some(5), code: NOT_SEEN, before: 0, after: 700 };
+        finish(&mut s, What::Collect { i: 0, amount: 700, at: DAY }, &income, DAY);
+        assert!(s.unpaid[0] == 0 && s.said.as_ref().is_some_and(|t| t.0.contains("could not see")));
+    }
+
     #[test]
     fn company_orders_stay_disabled_until_settlement() {
         let pending = company_pending(500_000_000, Some(250_000_000));
@@ -1314,12 +1358,12 @@ mod daily_tests {
         let paid = Outcome { ask: Ask::Charge(price), state: Some(5), code: 0, before: 800_000_000, after: 300_000_000 };
         let refused = Outcome { state: Some(6), after: paid.before, ..paid };
         for failed in [refused, Outcome { after: paid.before - 1, ..paid }] {
-            assert!(finish_purchase(&mut s, COMPANY, price, &failed, DAY).contains("not bought"));
+            assert!(finish_purchase(&mut s, COMPANY, price, [0; 3], &failed, DAY).contains("not bought"));
             assert!(!s.owned[COMPANY]);
             assert!(account_lines(&s).is_empty());
             assert_eq!(balance(&s, COMPANY, DAY * 2), Takings::default());
         }
-        let message = finish_purchase(&mut s, COMPANY, price, &paid, DAY);
+        let message = finish_purchase(&mut s, COMPANY, price, [0; 3], &paid, DAY);
         assert!(message.contains("Welcome back, Chairman."));
         assert!(s.owned[COMPANY]);
         assert_eq!(business_markers(&s.owned).len(), N);

@@ -102,17 +102,19 @@ static bool allocate(uint64_t hint, uint32_t n) {
 }
 /* The reply's records: name[32], start, end, offset, protection. */
 typedef struct __attribute__((packed)) { char name[32]; uint64_t start, end, offset; uint16_t prot; } Mapping;
-static bool vacant(uint64_t start, uint64_t size) {
+/* Whether the game has memory there: 1, 0, or -1 when that could not be asked. */
+static int held(uint64_t start, uint64_t size) {
     uint32_t count = 0, id = (uint32_t)pid;
-    if (!command(0xbdaa0004, &id, 4) || !status() || !transfer(&count, 4, false) || !count || count > 10000) return false;
-    bool free_range = true;
+    if (!command(0xbdaa0004, &id, 4) || !status() || !transfer(&count, 4, false) || !count || count > 10000) return -1;
+    int found = 0;
     for (uint32_t i = 0; i < count; ++i) {
         Mapping m;
-        if (!transfer(&m, sizeof(m), false)) return false;
-        if (start < m.end && m.start < start + size) free_range = false;
+        if (!transfer(&m, sizeof(m), false)) return -1;
+        if (start < m.end && m.start < start + size) found = 1;
     }
-    return free_range;
+    return found;
 }
+static bool vacant(uint64_t start, uint64_t size) { return held(start, size) == 0; }
 static bool connect_debug(void) {
     if (connection >= 0) close(connection);
     connection = socket(AF_INET, SOCK_STREAM, 0);
@@ -320,7 +322,8 @@ static bool game_ready(void) {
     if (!find_game()) { say("refused: GTA VI is not running, or more than one game is"); return false; }
     if (!connect_debug()) { say("refused: ps5debug does not answer on port 744"); return false; }
     /* 01.003.001 lies elsewhere. Asked of the list of its memory, not of its code: that must not be read on newer systems. */
-    if (vacant(GAME, 1)) { say("refused: not GTA VI 01.002.001"); return false; }
+    int there = held(GAME, 1);
+    if (there != 1) { say(there ? "refused: the list of the game's memory could not be read" : "refused: not GTA VI 01.002.001"); return false; }
     static const uint8_t head[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x48, 0x83, 0xec, 0x18, 0x4c, 0x8b, 0x3d};
     static const uint8_t tail[] = {0x48, 0x89, 0xfb, 0x49, 0x8b, 0x07, 0x48, 0x89, 0x45, 0xe0, 0x83, 0x7f, 0x10, 0, 0x78, 0x55};
     static const uint8_t before[] = {0x3d, 0x15, 0xad, 0xa3, 7};
