@@ -1269,10 +1269,11 @@ pub(crate) unsafe fn deposit_business(image: usize, inventory: u32, all: &[Item]
 /// never fall through to another charge or a second payment route.
 unsafe fn wallet_payment(image: usize, inventory: u32, p: &Purse, all: &[Item], ask: Ask, who: &str) -> Result<Option<i64>, String> {
     let save = crate::modsave::generation();
-    if *UNCERTAIN.lock().unwrap_or_else(|e| e.into_inner()) == Some(save) {
+    let (who, _, wallet) = receipts(who);
+    // PS5: what is owed back was seen to be gone, and an income does not touch the charge's price: it is still given.
+    if !(cfg!(feature = "ps5") && who == "a refund") && *UNCERTAIN.lock().unwrap_or_else(|e| e.into_inner()) == Some(save) {
         return Err(CHECK_CASH.into());
     }
-    let (who, _, wallet) = receipts(who);
     let mut receipt = wallet.lock().unwrap_or_else(|e| e.into_inner());
     let change = if who == "a refund" {
         let Some(previous) = receipt.take() else { return Ok(None) };
@@ -2054,6 +2055,11 @@ unsafe fn charge_next(image: usize, job: &mut Job, this: i64, state: Option<i32>
     let (id, inventory) = (job.id, job.inventory);
     let Work::Charge(plan) = &mut job.work else { return Next::Over(state, code) };
     let (payer, amount, place) = plan.part.take().expect("a part is out");
+    if cfg!(feature = "ps5") && still_out(state) {
+        // The game may still carry it out, at the price that stands then: no other charge before the save is loaded again.
+        tracing::error!("money: #{id}: the game has not ended this charge, no more payments");
+        *UNCERTAIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(crate::modsave::generation());
+    }
     // PS5: refused, yet exactly this much is gone: not a payment. It is given back below, and nothing is delivered.
     let failed: Option<u32> = if this == -amount && !(cfg!(feature = "ps5") && state == Some(6)) {
         plan.paid += amount;
@@ -2084,11 +2090,6 @@ unsafe fn charge_next(image: usize, job: &mut Job, this: i64, state: Option<i32>
     } else {
         tracing::warn!("money: #{id}: the part of {} from {:08x}:{:08x} failed: state {state:?} code {code:#x}, cash moved {}", money(amount), payer.guid[2], payer.guid[3], money(this));
         plan.paid += (-this).clamp(0, if cfg!(feature = "ps5") { amount } else { i64::MAX });
-        if cfg!(feature = "ps5") && still_out(state) {
-            // The game may still carry it out, at the price that stands then: no other charge before the save is loaded again.
-            tracing::error!("money: #{id}: the game has not ended this charge, no more payments");
-            *UNCERTAIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(crate::modsave::generation());
-        }
         if cfg!(feature = "ps5") {
             job.before += this - this.clamp(-amount, 0); // what else moved, out or in, is not this payment's
         }
