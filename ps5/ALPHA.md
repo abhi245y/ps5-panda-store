@@ -89,3 +89,11 @@ No value may be fixed to our console, profile, save or slot. A feature counts on
 ## Only the user can decide
 
 Publishing; the licence of the photographs (PandaMart's release names none for them); credit for the member of the Discord who sent their own port.
+
+## Known problems
+
+- Daily income can be paid twice when the game crashes in the very moment it is paid, or when the journal cannot be written just then. Accepted for the alpha.
+- **OPEN, must be closed before run 21 (the first purchase):** a purchase takes a few seconds: first the money, then the item. If the game saves in between and is closed or crashes
+  before the item is there, that save has neither the money nor the item. True for vehicles, garages, homes and businesses; seen in the code, never on the console.
+  Way: before the first dollar is asked for, the journal gets a line with the item, the price and the money there was; it goes when the item is there or the money is back.
+  A load that finds such a line looks whether the item is there. If not, what is missing of the price is given back, once. Test: the stand is ended at each step of a purchase.
