@@ -209,7 +209,7 @@ pub fn turn(handle: i32) -> u32 {
 }
 /// Until then something is kept from the game: for a reading that finds the hook at work.
 static GUARD: AtomicU64 = AtomicU64::new(0);
-/// The payload's last sign of life that such a reading saw.
+/// The payload's last sign of life for which GUARD was set.
 static BEAT: AtomicU32 = AtomicU32::new(0);
 
 /// What the hook does with a reading. `look` gives `shown`, `beat` and `now` as in `after`; `thread`: a number for the thread
@@ -232,7 +232,7 @@ pub fn reading(p: &Pad, turn: u32, handle: i32, result: i32, data: &mut Data, lo
         // Not known whose pad this is. Rather nothing for the game than a press that was meant for the menu.
         let (shown, beat, now) = look();
         // It may be the first one since the menu came up: nobody has set GUARD yet. A payload that is dead has no new beat.
-        if p.want.load(Acquire) != 0 && shown != 0 && BEAT.swap(beat, AcqRel) != beat {
+        if p.want.load(Acquire) != 0 && shown != 0 && BEAT.fetch_max(beat, AcqRel) < beat {
             GUARD.fetch_max(now + SILENT_NS, AcqRel);
         }
         if result == 0 && data[0x4c] != 0 && data[3] & 0x80 == 0 && now < GUARD.load(Acquire) {
@@ -247,7 +247,11 @@ pub fn reading(p: &Pad, turn: u32, handle: i32, result: i32, data: &mut Data, lo
     after(p, k, handle, result, data, shown, beat, now);
     // Also when all was let go: a late reading may still hold the press that closed the menu.
     let hidden = k.hide.iter().map(|h| h.until).max().unwrap_or(0);
-    GUARD.store(if k.taken { hidden.max(now + SILENT_NS) } else { hidden }, Release);
+    if k.taken {
+        BEAT.fetch_max(beat, AcqRel);
+    }
+    // Never less: a late reading may have seen the menu come up while this one was at work.
+    GUARD.fetch_max(if k.taken { hidden.max(now + SILENT_NS) } else { hidden }, AcqRel);
     BUSY.store(false, Release);
 }
 
@@ -514,6 +518,26 @@ mod tests {
         p.want.store(1, Relaxed);
         assert!(!late(30_002, closed + MS) && !late(30_002, closed + 400 * MS));
         assert!(late(30_002, closed + 600 * MS), "no beat for 0.6 s");
+        // The same when a reading in its order saw the last beat, and the first late one comes long after it.
+        reading(&p, turn(7), 7, 0, &mut pad(0, 128), || (2, 30_003, closed + 1_000 * MS), 1);
+        reading(&p, turn(7), 7, 0, &mut pad(0, 128), || (2, 30_003, closed + 1_600 * MS), 1);
+        assert!(!late(30_003, closed + 1_700 * MS), "given back: 2 s from the last beat");
+        assert!(late(30_003, closed + 4_000 * MS), "an old beat is no new one");
+        // A reading begins before the menu comes up and ends after a late one has seen it.
+        let now = closed + 20_000 * MS;
+        let first = core::cell::Cell::new(true);
+        let look = || {
+            if first.replace(false) {
+                std::thread::scope(|s| s.spawn(|| {
+                    let mut d = pad(CROSS, 128);
+                    reading(&p, 0, 7, 0, &mut d, || (2, 30_004, now + MS), 2);
+                    assert_eq!(d[1], 0);
+                }).join().unwrap());
+            }
+            (0, 30_004, now)
+        };
+        reading(&p, turn(7), 7, 0, &mut pad(0, 128), look, 1);
+        assert!(!late(30_004, now + 2 * MS), "it took the guard away");
     }
 
     #[test]
