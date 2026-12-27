@@ -1073,9 +1073,14 @@ fn primary_candidate(p: &Purse, ask: Ask, who: &str) -> Option<(Item, u32)> {
         || buckme::account(p).and_then(|c| buckme::change(c.count, ask)) == Some(-i64::from(price)) {
         return None;
     }
-    let c = p.mine.iter().copied().find(|c| c.count >= PRIMARY_CAP && c.count > i64::from(price)
+    let c = p.mine.iter().copied().find(|c| (c.count > PRIMARY_CAP || cfg!(feature = "ps5") && c.count == PRIMARY_CAP) && c.count > i64::from(price)
         && p.ids.contains(&(c.parent, PRIMARY)))?;
     Some((c, price))
+}
+
+/// PS5: whether a debit of an account with `before` goes back by the ordinary income request.
+fn back_by_request(before: i64) -> bool {
+    cfg!(feature = "ps5") && before <= PRIMARY_CAP
 }
 
 #[derive(Clone, Copy)]
@@ -1181,6 +1186,11 @@ unsafe fn primary_payment(image: usize, inventory: u32, p: &Purse, all: &[Item],
     unsafe {
         let change = if who == "a refund" {
             let Some(original) = *receipt else { return Ok(None) };
+            // Within its most the account takes the money back by request, whatever was spent since.
+            if original.delta() < 0 && back_by_request(original.cash.count) {
+                *receipt = None;
+                return Ok(None);
+            }
             original.refund(ask, inventory, save).ok_or(AMBIGUOUS)?
         } else {
             let Some((cash, price)) = primary_candidate(p, ask, who) else { return Ok(None) };
@@ -1205,7 +1215,9 @@ unsafe fn primary_payment(image: usize, inventory: u32, p: &Purse, all: &[Item],
             || cell_for_cash(image, inventory, &c, Some(change.after)).is_none() {
             return Err(AMBIGUOUS.into());
         }
-        if !change.verified(image, change.after, after) || !exact_cash(expected, &stacks(image, inventory)) {
+        // The debit is written: one read that fails on the PS5 must not leave it without its purchase.
+        let tries = if cfg!(feature = "ps5") { 5 } else { 1 };
+        if !(0..tries).any(|_| change.verified(image, change.after, after) && exact_cash(expected.clone(), &stacks(image, inventory))) {
             *UNCERTAIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(save);
             tracing::error!("money: primary account readback failed for {who}, payment stopped");
             return Err(CHECK_CASH.into());
@@ -2530,8 +2542,9 @@ mod payment_tests {
         p.mine[1].count = 5401;
         // At its most: the whole price from here. A dollar less has room for the change, and the ordinary way.
         p.mine[0].count = PRIMARY_CAP;
-        assert_eq!(primary_candidate(&p, Ask::Charge(4_400), shop).map(|c| (c.0.count, c.1)), Some((PRIMARY_CAP, 4_400)));
+        assert_eq!(primary_candidate(&p, Ask::Charge(4_400), shop).map(|c| (c.0.count, c.1)), cfg!(feature = "ps5").then_some((PRIMARY_CAP, 4_400)));
         assert!(!p.can_receive(&p.mine[0]));
+        assert_eq!([PRIMARY_CAP - 1, PRIMARY_CAP, PRIMARY_CAP + 1].map(back_by_request), if cfg!(feature = "ps5") { [true, true, false] } else { [false; 3] });
         for less in [1, 4_400] {
             p.mine[0].count = PRIMARY_CAP - less;
             assert!(primary_candidate(&p, Ask::Charge(4_400), shop).is_none() && p.can_receive(&p.mine[0]), "{less}");
