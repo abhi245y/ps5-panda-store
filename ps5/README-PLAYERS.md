@@ -14,7 +14,7 @@ This is an early test version, so errors can happen. Please keep your own backup
 - Buy cars, motorbikes and service vehicles at the game's own prices.
 - A vehicle you bought waits in one of your garages. The game's own phone brings it to you for a small fee: open Scooter Bros, then My Vehicles, then Request.
 - Buy 17 garages.
-- Buy 7 homes, go in at the door by holding Triangle, and sleep in a bed there.
+- Buy 7 homes, go in by holding Triangle, and sleep in a bed there.
 - Buy 14 businesses that earn money for every day of the game. The money goes to your BuckMe account by itself, or you can collect it early at the place by holding Triangle.
 
 ## Not in this version
@@ -37,6 +37,8 @@ Boats, planes, helicopters, staff, pets, guards, furniture and building your own
 
 If you want to see pictures, you can also copy `photos.bin` into `/data/pandamart/`.
 
+When the mod is ready, a message at the left of the screen says so and names the two buttons that open the menu.
+
 You have to send the mod again after each start of the game.
 
 ## How to use it
@@ -46,6 +48,10 @@ Press the right stick (R3) and the down button together to open and close the me
 - Use the D-pad to move.
 - Press Cross to choose and Circle to go back.
 - Press L1 and R1 to switch between tabs.
+
+**Your home.** The icon on the map shows where you go in. That is not always the door you can see: at the Leonida Keys Trailer it is the end of the trailer away from the road. Stand there until "Hold Triangle: Enter" appears. To leave, stand where you came in.
+
+**Your bed.** Stand right beside the bed until "Hold Triangle: Sleep and save" appears. Choose the hour with left and right on the D-pad, then press Cross. Sleeping costs $1 of game money, because the payment makes the game save. It saves into the game's autosave, not into one of your own slots.
 
 ## What it changes
 
