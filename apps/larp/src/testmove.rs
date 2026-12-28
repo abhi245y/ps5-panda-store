@@ -69,13 +69,18 @@ fn read(text: &str) -> Option<Move> {
     (v.len() == 3 || v.len() == 4).then(|| Move { to: [v[0], v[1], v[2]], heading: v.get(3).copied(), at_ms })
 }
 
+#[cfg(feature = "split")]
 /// What stands in the file `go`, if it is another text than the last one; the one from before the run counts as done.
 fn told(go: &mut (Option<String>, u64), now: u64) -> Option<String> {
     if now < go.1 {
         return None;
     }
     go.1 = now + 2_000;
-    let text = std::fs::read_to_string(std::path::Path::new(crate::ps5::FOLDER_HERE.get()?).join("go")).unwrap_or_default();
+    let text = match std::fs::read_to_string(std::path::Path::new(crate::ps5::FOLDER_HERE.get()?).join("go")) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return None,
+    };
     // A line that is not whole yet is on its way.
     let new = text.is_empty() || text.ends_with('\n');
     let before = if new { go.0.replace(text.clone()) } else { return None };
@@ -151,6 +156,7 @@ pub(crate) fn tick(image: usize, handler: usize) {
     unsafe {
         match s.stage {
             Stage::Idle => {
+                #[cfg(feature = "split")]
                 if let Some(text) = told(&mut s.go, now) {
                     match read(&format!("{}@0", text.trim())) {
                         Some(m) => s.moves.push(m),

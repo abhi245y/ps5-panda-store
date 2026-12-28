@@ -177,6 +177,9 @@ impl Keys {
         let home = home.filter(|&h| owned(h));
         let request = image + REQUEST_DOOR_FLAGS;
         let mut all = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        // Asked with the lock held, as unlock::end looks at the list: nothing is opened after the mod has found nothing open.
+        #[cfg(feature = "split")]
+        let home = home.filter(|_| !crate::ps5::unlock::ending());
         if home.is_none() && all.is_empty() || request == 0 {
             return;
         }
