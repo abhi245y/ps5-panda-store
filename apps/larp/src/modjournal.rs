@@ -159,6 +159,13 @@ pub(crate) fn another_world(was: i64, now: i64, gone: u64, minute: i64, same_pla
     now < was || !same_player && now > was + (gone as i64 + 500) * 60 / minute.max(1)
 }
 
+/// The game sets its clock a little back now and then while the world goes on: some seconds after a load, and after the player
+/// was put somewhere (run 22: 2 to 22 of its seconds, between two looks 0.1 s apart). No load is that short, and each one
+/// makes the player anew. Taken for one, a payment on its way would be forgotten.
+pub(crate) fn only_the_clock(was: i64, now: i64, gone: u64, same_player: bool) -> bool {
+    same_player && gone < 1_000 && (was - LEAD..was).contains(&now)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,6 +280,12 @@ mod tests {
             (5_000, 5_360, 30_000, false, false), // the other of the two played on
         ] {
             assert_eq!(another_world(was, now, gone, 5_000, same), is, "{was} {now} {gone} {same}");
+        }
+        for (was, now, gone, same, is) in [
+            (1_572_535_906, 1_572_535_884, 104, true, true), (1_572_534_733, 1_572_534_727, 101, true, true), // run 22
+            (5_000, 4_978, 104, false, false), (5_000, 4_978, 12_000, true, false), (5_000, 4_000, 100, true, false), (5_000, 5_000, 100, true, false), (5_000, 5_001, 100, true, false),
+        ] {
+            assert_eq!(only_the_clock(was, now, gone, same), is, "{was} {now} {gone} {same}");
         }
     }
 }

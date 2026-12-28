@@ -1083,7 +1083,7 @@ fn work(original: usize) {
         crate::shopphone::tick(IMAGE.load(Ordering::Relaxed), original);
     }
     // Houses and garages in the world: test switches (shopgoto.rs).
-    if part(&"shopgoto") {
+    if cfg!(any(not(feature = "ps5"), feature = "testing")) && part(&"shopgoto") {
         crate::shopgoto::tick(IMAGE.load(Ordering::Relaxed), original);
     }
     // With the shop on: a way into the properties the player owns
@@ -1119,6 +1119,7 @@ fn work(original: usize) {
             if part(&"menu") {
                 crate::ps5::menu::tick(image);
             }
+            #[cfg(feature = "testing")]
             if part(&"testmove") {
                 crate::testmove::tick(image, original);
             }
@@ -1149,7 +1150,7 @@ fn work(original: usize) {
             unsafe { crate::shopclock::tick(image, now) };
         }
         // Photos for the sales pages (shopphotos.rs): LARP_SHOP_PHOTOS only.
-        if part(&"shopphotos") {
+        if cfg!(any(not(feature = "ps5"), feature = "testing")) && part(&"shopphotos") {
             crate::shopphotos::tick(image, original);
         }
         // The mod's lines in the title's own prompts and notices (shophud.rs).
@@ -1157,7 +1158,7 @@ fn work(original: usize) {
             crate::shophud::tick(image, original);
         }
         // Test probes, each behind its own switch (shopprobe.rs).
-        if part(&"shopprobe") {
+        if cfg!(any(not(feature = "ps5"), feature = "testing")) && part(&"shopprobe") {
             // A test payment too: the player looked at is the one who pays.
             in_one_go(|| crate::shopprobe::tick(image, original));
         }
@@ -3235,7 +3236,7 @@ unsafe fn prepay_tick(image: usize) -> bool {
             }
         } else {
             // A test of the way back: the price is paid and nothing is asked for, as if the game had refused.
-            let refused = cfg!(feature = "ps5") && larp_core::given::var("LARP_TEST_REFUSE").as_deref() == Some("1");
+            let refused = cfg!(feature = "testing") && larp_core::given::var("LARP_TEST_REFUSE").as_deref() == Some("1");
             match if refused { Err("Refused for a test.".into()) } else { buy_start(image, key, Some(payer)) } {
                 Ok(mut b) => {
                     b.bid = bid;

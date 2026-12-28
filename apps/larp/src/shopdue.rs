@@ -459,7 +459,9 @@ mod tests {
         let f = folder("steps");
         let file = f.join("journal.txt");
         let mut backs = 0;
-        for (way, steps) in &ways {
+        // And once more with the game's clock set a little back before each of the steps (`only_the_clock`): the same world goes on.
+        let ways: Vec<_> = ways.iter().flat_map(|(way, steps)| std::iter::once(usize::MAX).chain(0..steps.len()).map(move |hitch| (way, steps, hitch))).collect();
+        for (way, steps, hitch) in &ways {
             let _ = std::fs::remove_file(&file);
             let mut j = Journal::new(&f);
             j.loaded(1_000, 10_000, |_| Ok(())).unwrap();
@@ -468,8 +470,8 @@ mod tests {
             let mut w = World { clock: 5_000, cash: 10_000, cars: 1, others: 0 };
             // After each step: the world that a save would hold, and the file.
             let mut seen = vec![(w, std::fs::read_to_string(&file).unwrap())];
-            for step in steps {
-                w.clock += 5;
+            for (i, step) in steps.iter().enumerate() {
+                w.clock += if i == *hitch { -22 } else { 5 };
                 match *step {
                     Begin(key, price) => begin_at(w.clock, w.cash, key, price, w.of(key)).unwrap(),
                     Cash(by) => w.cash += by,
@@ -493,12 +495,12 @@ mod tests {
                     for late in [0, 25_000] {
                         std::fs::write(&file, text).unwrap();
                         for again in 0..3 {
-                            let at = format!("{way}: saved after step {saved}, ended after {ended}, {late} later, load {again}");
+                            let at = format!("{way}, clock back before step {hitch}: saved after step {saved}, ended after {ended}, {late} later, load {again}");
                             let mut w = World { clock: world.clock + 2, ..*world };
                             let (back, told) = w.load(&f, late);
                             // Known: a part of a refund had come and the game ended in that very moment. Never too much, and it is said.
                             if told {
-                                assert!(*way == "refunded in two parts" && saved == 5 && ended == 5 && back == 0, "{at}: only told");
+                                assert!(**way == "refunded in two parts" && saved == 5 && ended == 5 && back == 0, "{at}: only told");
                                 continue;
                             }
                             assert_eq!(w.worth() + i64::from(back), 10_000, "{at}: {}", std::fs::read_to_string(&file).unwrap());

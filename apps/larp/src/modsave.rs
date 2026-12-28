@@ -102,7 +102,12 @@ unsafe fn worlds(image: usize, inventory: u32, me: [u64; 2]) -> u64 {
     if things {
         tracing::info!("mod state: another save's things: {before:x?} -> {top:x?}, the player {}", if them == me { "the same" } else { "another" });
     }
-    let other = things || journal::another_world(was, clock, gone, minute, them == me);
+    // Only once this world's state is known: before that nothing is bought, and a second look at a new world does no harm.
+    let only_clock = !things && READY.load(Ordering::Acquire) && journal::only_the_clock(was, clock, gone, them == me);
+    if only_clock {
+        tracing::info!("mod state: the game set its clock back from {was} to {clock}: the same world goes on");
+    }
+    let other = things || !only_clock && journal::another_world(was, clock, gone, minute, them == me);
     if other || journal::another_world(was, clock, gone, minute, false) {
         tracing::info!("mod state: the clock went from {was} to {clock} in {gone} ms, the player {}: {}", if them == me { "the same" } else { "another" }, if other { "another world" } else { "the same world" });
     }

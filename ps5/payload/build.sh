@@ -40,4 +40,10 @@ program() { out=$1; shift; sdk -Wl,--gc-sections -Wl,--eh-frame-hdr -I../helper 
 program ps5-panda-store-selftest.elf -DSELFTEST -DSECONDS=12
 program ps5-panda-store.elf -DSECONDS="${3:-60}"
 llvm-strip --strip-debug target/*store*.elf
+# Nothing of our tests in what players get, and all of it in a build for tests: else these words prove nothing.
+for word in LARP_TEST_MOVE LARP_TEST_KEYS LARP_TEST_REFUSE LARP_TEST_CAR LARP_SHOP_GOTO "test move:" "TEST PRICES"; do
+    found=no; ! grep -aqF "$word" target/ps5-panda-store.elf || found=yes
+    case "$name,$found" in *-testing,yes) ;; *-testing,no) echo "a build for tests without \"$word\""; exit 1 ;;
+    *,yes) echo "STOP: \"$word\" of our tests is in the player's build"; exit 1 ;; esac
+done
 ls -l target/*.elf; sha256sum target/ps5-panda-store-selftest.elf target/ps5-panda-store.elf
