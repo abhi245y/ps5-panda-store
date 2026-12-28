@@ -11,7 +11,7 @@ static void version_in(const char *text, char out[16]) {
     const char *v = strstr(text, "\"contentVersion\"");
     size_t n = 0;
     if (v) { v += 16; v += strspn(v, " \t\r\n:"); if (*v == '"') n = strspn(++v, "0123456789."); }
-    if (n > 15) n = 0;
+    if (n > 15 || (n && v[n] != '"')) n = 0; /* too long, or cut off */
     if (n) memcpy(out, v, n);
     out[n] = 0;
 }

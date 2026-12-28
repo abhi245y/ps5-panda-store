@@ -18,6 +18,7 @@ int main(int c, char **v) {
     version_in("{\"contentVersion\":", v_); assert(!*v_);
     version_in("{\"contentVersion\":\"1234567890123456789\"}", v_); assert(!*v_);
     version_in("{}", v_); assert(!*v_);
+    version_in("{\"contentVersion\":\"01.003", v_); assert(!*v_);
     assert(!title_in(app)); memcpy(app + 20, "PPSA01547", 9); assert(!strcmp(title_in(app), "PPSA01547"));
 
     assert(c == 2);

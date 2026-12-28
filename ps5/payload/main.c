@@ -218,7 +218,10 @@ static bool watch(void) {
             /* A game that is being closed stops answering a little before it is gone: that is no error. */
             for (int i = 0; i < 30 && alive(); ++i) usleep(100000);
             if (alive()) return false;
-            continue; /* and the line above says that it was closed */
+            show_log();
+            game_closed = true;
+            say("the game was closed");
+            return began && !missing;
         }
         if (state == FAILED) { tell("refused: the game did not get the memory it shares with the mod: %s (%u)", error ? strerror((int)error) : "another address", error); return false; }
 #ifndef SELFTEST
