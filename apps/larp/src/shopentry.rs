@@ -661,6 +661,11 @@ pub(crate) fn upper_room(key: u32, [x, y, z]: [f32; 3]) -> Option<([f32; 3], f32
     ((x - gym[0]).hypot(y - gym[1]) <= 10.0).then_some((gym, 10.0))
 }
 
+/// Rooms so small that the street door is within reach of the bed: only the room tells inside from outside.
+fn beside_the_door(key: u32) -> bool {
+    !matches!(key, VICE_SEVEN_CONDO | SKY_LOFT | EAST_GRACE | MOTOR_LODGE | CUBA_UPSTAIRS | STAR_POINT | STARFISH_MANSION | TALLALOKO_BUNGALOW)
+}
+
 // A save load or character change discards the previous visit. If the new
 // owner is already inside, restore the Leave action without moving anyone.
 // Resolve the shell at the current way's actual landing each time. The
@@ -684,6 +689,9 @@ fn resumed_visit(
             STAR_POINT => 26.0,
             STARFISH_MANSION => 30.0,
             TALLALOKO_BUNGALOW => 12.0,
+            // PS5: a save by the bed is loaded in the bedroom, and the mod is started after that. Without the visit there is no
+            // line to leave by. The room itself is compared below, so this is only not to ask at every step in the street.
+            _ if cfg!(feature = "ps5") && w.made.is_some() => 25.0,
             _ => return false,
         };
         // Check the furnished rooms as well as the foyer of a large home.
@@ -693,7 +701,7 @@ fn resumed_visit(
             [w.interior[0], w.interior[1], w.interior[2], 0.0]
         } else { w.inside() };
         owned.get(*i) == Some(&true) && (pos[2] - w.interior[2]).abs() < floors
-            && flat(pos, center) < radius && w.approach(pos).1.is_none()
+            && flat(pos, center) < radius && (w.approach(pos).1.is_none() || (cfg!(feature = "ps5") && beside_the_door(w.key)))
     })?;
     let anchor = upper_room(w.key, pos).map_or_else(|| w.shell_anchor(), |([x, y, z], _)| [x, y, z, 0.0]);
     let (interior, here, on_foot_and_loaded) = inspect(anchor);
@@ -1421,6 +1429,26 @@ mod resume_tests {
         for pos in [[-7437.55, 668.68, 3.70], [-7444.58, 670.58, 7.70]] {
             let visit = resumed_visit(pos, &owned, true, 0, |_| (0x38701, 0x38701, true));
             assert!(matches!(visit, Some(Where::Inside { i, .. }) if WAYS[i].key == STAR_POINT));
+        }
+    }
+
+    #[cfg(feature = "ps5")]
+    #[test]
+    fn a_start_beside_the_bed_of_any_home_finds_the_way_out() {
+        let owned = vec![true; WAYS.len()];
+        let trailer = WAYS.iter().find(|w| w.key == 0x3bbf_01dd).unwrap();
+        // Beside its bed, two metres from the door outside (run 20).
+        let bed = [-2678.6, -6052.6, 3.9];
+        assert!(trailer.approach(bed).1.is_some());
+        let visit = resumed_visit(bed, &owned, true, 7, |_| (0x5b501, 0x5b501, true));
+        assert!(matches!(visit, Some(Where::Inside { i, from, .. }) if WAYS[i].key == trailer.key && from == trailer.street()));
+        // Outside at the door, or in another room: no visit.
+        assert!(resumed_visit(bed, &owned, true, 7, |_| (0x5b501, 0, true)).is_none());
+        assert!(resumed_visit(bed, &owned, true, 7, |_| (0x5b501, 0x77, true)).is_none());
+        for w in WAYS.iter().filter(|w| w.made.is_some() && !needs_ready_room(w.key) && w.key != PENTHOUSE) {
+            let [x, y, z, _] = w.inside();
+            let visit = resumed_visit([x, y, z], &owned, true, 7, |_| (5, 5, true));
+            assert!(matches!(visit, Some(Where::Inside { i, .. }) if WAYS[i].key == w.key), "{}", w.name);
         }
     }
 
