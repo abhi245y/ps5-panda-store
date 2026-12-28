@@ -6,19 +6,45 @@ You earn money in the story, buy cars, garages, homes and businesses, get income
 
 No release exists yet. An alpha is being prepared.
 
-## State
+## What works and what does not
 
-Tests were on a PS5 with system software 13.00 and GTA VI 01.002.001 (PPSA38500). No other version of the game or of the system has been tried.
+This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and nothing else has been tried.
 
-| Works in tests on a PS5 | Written, not yet tried in the game | Not there |
-|---|---|---|
-| Buying cars, garages, one home and one business share at the exact price, still there after a restart | 26 homes in all, nine of which open by their own real doors | The app on the game's own phone |
-| The bought car comes by the game's own phone (Scooter Bros, My Vehicles, Request) | Upgrades of a business | A bought car standing in its garage |
-| Money from the business | Most of the 17 garages and 14 businesses, one by one | Furniture, staff, pets, guards, services |
-| In and out of two homes and one garage | | Boats and aircraft, building a house |
-| The menu with prices, details and photographs | | Buying PandaMart itself, a waypoint button |
+| Works (seen on the PS5) |
+| --- |
+| You can buy cars at the exact price. Three models were tried, and two of them were still in their garage after a restart. |
+| You can call a bought car with the game's own phone (Scooter Bros, My Vehicles, Request) and drive it. Two cars were tried. |
+| You can buy a garage. It is still owned after a restart. |
+| You can go in and out of McClane Garage. |
+| You can buy homes at the exact price. 13 of 26 were tried. |
+| You can go into these homes: Leonida Keys Trailer, Port Gellhorn Motel Room, Pegassi Penthouse, East Grace House and RASPUTIN's vacation home (hold Triangle). |
+| You can go into 10th Ave Apartment and 9th Ave House. Their real doors open. |
+| You can sleep and save at the bed. This was tried in one home. |
+| You can buy one share of one business (Salon Belle). The money comes in and can be collected at the place. |
+| A save that does not own a home keeps its door locked. This was tried with two homes. |
+| The menu shows prices, details and photographs. The markers show on the map. |
 
-The mod has its own menu, opened with R3 (press the right stick) and down. The markers on the map show the places.
+| Not tried yet |
+| --- |
+| The other homes, garages and businesses. |
+| Business upgrades. |
+| Motorbikes and service vehicles. |
+| A real controller. The tests pressed the buttons with a program. |
+| Other system software. |
+| Sessions of many hours. |
+| These newest changes since the last run: going into a home without an 8 second wait, keeping the game's idle camera away while the menu is open, and the green purchase message. |
+
+| Does not work or is missing |
+| --- |
+| The app on the game's own phone. |
+| A bought car does not stand in its garage. Call it by phone. |
+| Furniture, staff, pets, guards and services. |
+| Boats and aircraft. |
+| Building a house. |
+| Buying PandaMart itself. |
+| A waypoint button. |
+| Nine homes have no photograph. |
+| Other versions of the game are refused. |
 
 ## Known problem
 
@@ -30,27 +56,72 @@ On 28 December 2026, the test PS5 (system software 13.00) crashed once, about tw
 - GTA VI 01.002.001. The mod refuses other versions of the game.
 - [ps5debug-NG](https://github.com/Pharaoh2k/ps5debug-NG) running on the console. It is not included.
 
-## How to start
+## Build
 
-1. Start ps5debug-NG.
-2. Start GTA VI and load your story until you can walk.
-3. Send `ps5-panda-store.elf`.
+You need Docker (or Podman), git, and the [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk). The first build takes longer because it makes the images.
 
-Before its first start the mod copies your saves. Keep a backup of your own too. Details are in [docs/PLAYERS.md](docs/PLAYERS.md).
+```sh
+git clone https://github.com/abhi245y/ps5-panda-store.git
+cd ps5-panda-store
+export PS5_PAYLOAD_SDK=/path/to/sdk
+ps5/docker/local.sh player   # the payload for players
+ps5/docker/local.sh testing  # the same with test tools in it, never for players
+ps5/docker/local.sh tests    # the tests, for a 64-bit PC with Linux
+```
+
+With Podman, put `DOCKER=podman` in front of the command.
+
+The results are `ps5/mod/build/ps5-panda-store.elf` and `ps5/mod/build/tests/`. The `player` and `testing` builds write the same file, so the last build counts.
+
+## Test without a PS5
+
+```sh
+ps5/mod/build/tests/unit
+ps5/mod/build/tests/unit shopentry   # only tests with this in their name
+ps5/mod/build/tests/lists
+ps5/mod/build/tests/fakesplit
+```
+
+`unit` has about 1,790 tests and can take half an hour.
+
+`fakesplit` is a stand-in game. It shows that the mod starts and its parts run. It does not show that something works in the real game.
+
+How to send a change: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Run it on a PS5
+
+1. Make your own backup of your saves. Use a spare save for tests. Load no other mod.
+2. The PS5 needs an ELF loader that listens on port 9021. It also needs [ps5debug-NG](https://github.com/Pharaoh2k/ps5debug-NG) running.
+3. Start GTA VI 01.002.001 and load the story until you can walk.
+4. Send the payload:
+
+   ```sh
+   python3 ps5/tools/send.py ps5/mod/build/ps5-panda-store.elf IP-OF-YOUR-PS5
+   ```
+
+   The log appears in the terminal. It is also in `/data/pandamart/ps5-panda-store.log` on the console.
+5. Wait for the message at the left of the screen. On foot, press R3 (the right stick) and D-pad down together to open the menu.
+6. To stop, close the game. You can also create an empty file `/data/pandamart/stop`. Delete that file before the next start.
+
+### A good first test
+
+1. Buy a cheap car.
+2. Request it with the phone.
+3. Buy one home, and go in and out.
+4. Save into a spare slot.
+5. Restart the game and load.
+6. Send the mod again.
+7. Look whether everything is still there.
+
+Report the build's commit, the system software, the game version, what you did, what you saw, and the log. Remove names and account numbers from the log first.
+
+Photographs in the menu are optional. [docs/PLAYERS.md](docs/PLAYERS.md) says how to add them.
+
+Before its first start the mod copies your saves. Keep a backup of your own too.
 
 ## How it works
 
 A payload (a program sent to the console), `ps5-panda-store.elf`, runs beside the game and holds the whole mod. A small helper inside the game passes its calls on. The mod's own notes are in `/data/pandamart` on the console. See [docs/DESIGN.md](docs/DESIGN.md).
-
-## Build
-
-You need Docker and the [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk). Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
-
-```sh
-export PS5_PAYLOAD_SDK=/path/to/sdk
-ps5/docker/local.sh player   # the payload for players
-ps5/docker/local.sh tests    # the tests
-```
 
 ## Folders
 

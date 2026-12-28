@@ -17,9 +17,9 @@ This is an early test version, so errors can happen. Please keep your own backup
 
 ## What has been tried
 
-On a PS5 these have worked: buying cars, garages, one home and one business share at the exact price, still there after a restart; calling the bought car with the phone; money from the business; going in and out of two homes and one garage; the menu.
+On a PS5 these have worked: buying cars, garages, 13 homes and one business share at the exact price; cars and garages still there after a restart; calling the bought car with the phone; money from the business; going into seven homes and one garage; the menu.
 
-Written but not yet tried in the game: most of the homes, garages and businesses, one by one; the nine doors of their own; upgrades of a business. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
+Written but not yet tried in the game: the other homes, most garages and businesses; most of the nine homes that open by their own doors; upgrades of a business. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
 
 ## Known problem
 
