@@ -191,11 +191,13 @@ fn dll_dir(module: usize) -> Option<PathBuf> {
 }
 
 /// The settings read through [`larp_core::given`].
-#[cfg(target_os = "linux")]
-const SETTINGS: [&str; 11] = [
+#[cfg(not(windows))]
+const SETTINGS: &[&str] = &[
     "LARP_SHOP", "LARP_SHOP_PICTURES", "LARP_PANDAMART_INI", "PHONEMOD_CRUISE_DECKS",
     "PHONEMOD_CRUISE_WALKWAYS", "PHONEMOD_CRUISE_CAR", "PHONEMOD_CRUISE_FORE",
     "PHONEMOD_CRUISE_NATIVE_WALK", "LARP_PANDAMART_LANG", "PHONEMOD_LANG", "LARP_GAME_LANGUAGE",
+    #[cfg(feature = "ps5")] "LARP_PARTS", #[cfg(feature = "testing")] "LARP_TEST_MOVE", #[cfg(feature = "testing")] "LARP_TEST_KEYS",
+    #[cfg(feature = "ps5")] "LARP_PAD", #[cfg(feature = "ps5")] "LARP_PAD_OPEN",
 ];
 
 /// `phonemod.ini` beside the DLL: `NAME=value` lines for the mod's
@@ -234,11 +236,14 @@ fn apply_settings(dir: &Path) {
         }
     }
     // PengVIn's threads already run: the environment stays as it is.
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     {
         for (k, _) in pairs.iter().filter(|(k, _)| !SETTINGS.contains(&k.as_str())) {
             tracing::warn!("phonemod.ini: {k} has no effect here; a test switch is read from the environment");
         }
+        // And so it is in what players get: among the others are switches that buy by themselves.
+        #[cfg(all(feature = "ps5", not(feature = "testing")))]
+        pairs.retain(|(k, _)| SETTINGS.contains(&k.as_str()));
         larp_core::given::set(pairs.into_iter().collect());
     }
 }
@@ -277,7 +282,7 @@ fn os_locale() -> Option<String> {
     (n > 1).then(|| String::from_utf16_lossy(&buf[..(n as usize - 1).min(buf.len())]))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 fn os_locale() -> Option<String> {
     ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(|key|
         std::env::var(key).ok().filter(|value| !value.trim().is_empty()))
@@ -494,7 +499,7 @@ fn run(dir: &Path) {
 /// The mod started for the title mapped at `base`, before any of its code
 /// runs. `dir` is the mod's folder, `data` the one the host keeps its files
 /// in. False: it stays off, and the log says why.
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub fn start(dir: &Path, data: &Path, base: usize) -> bool {
     let started = Instant::now();
     apply_settings(dir);
@@ -505,7 +510,11 @@ pub fn start(dir: &Path, data: &Path, base: usize) -> bool {
         return true;
     }
     crate::modaddr::set_in_dll(crate::world::tick);
-    if let Err(e) = crate::modaddr::init(base, larp_hle::runtime::image_path(base).as_deref(), true) {
+    #[cfg(feature = "ps5")]
+    let found = crate::modaddr::init_ps5();
+    #[cfg(not(feature = "ps5"))]
+    let found = crate::modaddr::init(base, larp_hle::runtime::image_path(base).as_deref(), true);
+    if let Err(e) = found {
         tracing::error!("phonemod: off: {e}");
         return false;
     }
@@ -516,10 +525,16 @@ pub fn start(dir: &Path, data: &Path, base: usize) -> bool {
         larp_hle::overlay::dump_to(home(data).join(d));
     }
     crate::shopmoney::buckme::compat::detect(dir, &home(data));
+    // The PS5's title has no XGameSave to watch.
+    #[cfg(not(feature = "ps5"))]
     if let Err(e) = larp_hle::modules::xgamesave::install(base, home(data).join("phonemod-saves")) {
         tracing::warn!("phonemod: saves: {e}; businesses and the empire are not kept per save");
     }
-    if !crate::shop::install(base, None) {
+    #[cfg(feature = "ps5")]
+    let player = Some(crate::ps5::player as fn() -> [u64; 2]);
+    #[cfg(not(feature = "ps5"))]
+    let player = None;
+    if !crate::shop::install(base, player) {
         tracing::error!("phonemod: off: the shop did not start");
         return false;
     }

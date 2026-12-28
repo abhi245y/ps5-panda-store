@@ -133,7 +133,7 @@ static POINTS: [Point; 41] = [
     Point { name: "Southside Trap House", key: 0, at: [-1719.91, -2156.68, 7.54] },
 ];
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -735,7 +735,7 @@ unsafe fn homes(s: &mut State, me: [u64; 2]) {
                 s.homes.step = 1;
             }
             1 => {
-                let base = *((s.image + ITEM_DB) as *const usize);
+                let base = crate::shop::look::<usize>(crate::modaddr::data(s.image + ITEM_DB));
                 let Some(head) = read(base, 0x28) else {
                     s.homes.step = 9;
                     return;
@@ -744,7 +744,7 @@ unsafe fn homes(s: &mut State, me: [u64; 2]) {
                 let count = usize::from(u32_at(&head, 0x20) as u16);
                 let end = (s.homes.cursor + 3000).min(count);
                 for i in s.homes.cursor..end {
-                    let key = *((table + i * 0x40) as *const u32);
+                    let key = crate::shop::look::<u32>(table + i * 0x40);
                     let (cat, _) = info(s, key);
                     let e = s.homes.categories.entry(cat).or_default();
                     e.0 += 1;
@@ -769,7 +769,7 @@ unsafe fn homes(s: &mut State, me: [u64; 2]) {
             }
             2 => {
                 if s.names_ok.is_none() {
-                    let check = crate::shopnames::build_check(s.image);
+                    let check = crate::shopnames::can_name(s.image);
                     if let Err(e) = &check {
                         tracing::warn!("shop homes: no names: {e}");
                     }
@@ -838,8 +838,8 @@ unsafe fn blips(s: &mut State, now: u64) {
     let stride = u32_at(&head, 8) as usize;
     let capacity = u32_at(&head, 0xc) as usize;
     let count = u32_at(&head, 0x10);
-    let flags = u64_at(&head, 0x28) as usize;
-    let mask = u32_at(&head, 0x30);
+    let flags = u64_at(&head, crate::modaddr::POOL_FLAGS) as usize;
+    let mask = u32_at(&head, crate::modaddr::POOL_MASK);
     tracing::info!("shop blips: {:.0} s: pool {pool:#x}: base {base:#x} stride {stride:#x} capacity {capacity} count {count} flags {flags:#x} mask {mask:#x}", now as f64 / 1000.0);
     if stride < 0x150 || stride > 0x1000 || capacity == 0 || capacity > 20_000 || mask == 0 {
         tracing::warn!("shop blips: the pool does not look like the one read from the code; nothing read");
@@ -847,7 +847,7 @@ unsafe fn blips(s: &mut State, now: u64) {
     }
     let Some(f) = read(flags, capacity * 4) else { return };
     if s.names_ok.is_none() {
-        s.names_ok = Some(crate::shopnames::build_check(s.image).is_ok());
+        s.names_ok = Some(crate::shopnames::can_name(s.image).is_ok());
     }
     let mut texts: HashMap<u32, String> = HashMap::new();
     let mut live = 0;

@@ -47,6 +47,12 @@ mod shopnames;
 mod shopprobe;
 #[path = "../../larp/src/shopprompt.rs"]
 mod shopprompt;
+#[cfg(feature = "ps5")]
+#[path = "../../larp/src/shophelp.rs"]
+mod shophelp;
+#[cfg(feature = "testing")]
+#[path = "../../larp/src/testmove.rs"]
+mod testmove;
 #[path = "../../larp/src/shophud.rs"]
 mod shophud;
 #[path = "../../larp/src/shophudprobe.rs"]
@@ -86,8 +92,11 @@ mod shopvalet;
 #[cfg(windows)]
 mod folders;
 mod front;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 mod pengvin;
+#[cfg(feature = "ps5")]
+#[path = "../../../ps5/mod/src/host.rs"]
+pub mod ps5;
 #[cfg(windows)]
 mod vicehook;
 #[cfg(windows)]

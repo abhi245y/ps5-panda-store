@@ -29,6 +29,12 @@ pub(crate) fn is_ours(key: u32) -> bool {
     (ROOT..=CONFIRM).contains(&key) || request_spec(key).is_some()
 }
 
+/// Only lists what is parked, or goes through that list.
+#[cfg(feature = "ps5")]
+pub(crate) fn only_looks(key: u32) -> bool {
+    matches!(key, ROOT | NEXT | PREV)
+}
+
 pub(crate) fn rows() -> Vec<menu::Entry> {
     BUTTONS.iter().map(|&(key, name)| menu::Entry { key, name: name.into() }).collect()
 }

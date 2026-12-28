@@ -65,6 +65,101 @@ fn on_tab(groups: &[Group], tab: usize) -> Vec<usize> {
     (0..groups.len()).filter(|&i| tab_of(&groups[i].name) == tab).collect()
 }
 
+/// Set by a host that offers only a part of the shop (the PS5's): a tab without a listing is left out, and so are the price
+/// switch and the text list, which leads to all of it.
+static PART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn only_a_part() {
+    PART.store(true, std::sync::atomic::Ordering::Release);
+}
+fn part() -> bool {
+    PART.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// The tabs shown. The first always is: the app opens on it.
+fn tabs(groups: &[Group], part: bool) -> Vec<usize> {
+    (0..TABS.len()).filter(|&t| !part || t == 0 || !on_tab(groups, t).is_empty()).collect()
+}
+
+/// The tab `by` places after `tab` among those shown, round the end.
+fn next_tab(tabs: &[usize], tab: usize, by: usize) -> usize {
+    let at = tabs.iter().position(|&t| t == tab).unwrap_or(0);
+    tabs[(at + by) % tabs.len()]
+}
+
+/// Whether the home page's cursor is on a group, not on the price switch or the text list below them.
+pub fn on_a_group() -> bool {
+    let groups = groups(with(|a| a.by_price));
+    with(|a| a.level == Level::Home && a.home_at < on_tab(&groups, a.tab).len())
+}
+
+/// A page of its own lies over the shop's: its presses mean something else.
+pub fn special() -> bool {
+    with(|a| a.pandakea.is_some() || a.plot.open || a.lot.open)
+}
+
+/// The open entry's buttons as its page lists them, by what each asks the shop for or which page it opens (none: another
+/// listing or an editor), and the one under the cursor: for a host that lets only some of them through (the PS5's).
+pub fn buttons_here() -> (Vec<Option<u32>>, usize) {
+    if special() || with(|a| !a.open || a.level != Level::Item) {
+        return (Vec::new(), 0);
+    }
+    let (item, at) = with(|a| (a.item, a.item_at));
+    let keys: Vec<_> = actions(item).iter().filter(|x| x.enabled)
+        .map(|x| (x.target == Target::Item).then_some(x.key)).collect();
+    let last = keys.len().saturating_sub(1);
+    (keys, at.min(last))
+}
+
+/// The entry under a list's cursor, or the one whose page is open: for a host with room beside the page (the PS5's
+/// menu on the television).
+#[derive(Clone, PartialEq, Debug)]
+pub struct Chosen {
+    pub key: u32,
+    pub name: String,
+    pub group: String,
+    pub price: String,
+    /// "Yours" or a count, when it is owned.
+    pub owned: Option<String>,
+    pub about: String,
+    /// What the shop knows of it now: sentences, and "Label: value." ones.
+    pub lines: Vec<String>,
+    pub picture: Option<std::path::PathBuf>,
+    /// Its own page is open, which says price and text already.
+    pub page: bool,
+}
+
+pub fn at_cursor() -> Option<Chosen> {
+    // Pages of their own, over the entry they were opened from.
+    if with(|a| !a.open || a.pandakea.is_some() || a.plot.open || a.lot.open) {
+        return None;
+    }
+    let groups = groups(with(|a| a.by_price));
+    with(|a| a.follow(&groups));
+    let (key, page) = with(|a| match a.level {
+        Level::Home => None,
+        Level::List => {
+            let items = &groups.get(a.group)?.items;
+            items.get(a.list_at.min(items.len()).checked_sub(1)?).map(|i| (i.0, false))
+        }
+        Level::Item => Some((a.item, true)),
+    })?;
+    let d = shop::details().into_iter().find(|d| d.key == key);
+    let live = shop::live(key);
+    let price = price_text(key);
+    let owned = live.tag.or_else(|| price.starts_with("Owned").then(|| price.clone())).map(|t| voice_word(&t));
+    Some(Chosen {
+        key,
+        name: tr(&groups.iter().flat_map(|g| &g.items).find(|i| i.0 == key).map_or_else(|| title_of(key), |i| i.1.clone())),
+        group: d.as_ref().map_or(String::new(), |d| d.group.clone()),
+        price: price_word(&price),
+        owned,
+        about: d.as_ref().map_or(String::new(), |d| tr(&d.about)),
+        lines: live.lines.iter().map(|l| tr(l)).collect(),
+        picture: d.and_then(|d| d.picture),
+        page,
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 enum Level {
     #[default]
@@ -86,6 +181,8 @@ struct App {
     home_at: usize,
     /// On a group's list: 0 the sort row, then the items.
     list_at: usize,
+    /// The entry there; none on the sort row.
+    list_key: Option<u32>,
     item_at: usize,
     group: usize,
     item: u32,
@@ -153,6 +250,7 @@ pub(super) fn is_open() -> bool {
 }
 
 /// A group of the shop: its name, symbol and listed entries (key, name).
+#[derive(Default)]
 struct Group {
     name: String,
     icon: char,
@@ -191,10 +289,19 @@ fn groups(by_price: bool) -> Vec<Group> {
         if by_price {
             g.items.sort_by_key(|i| (shop::price(i.0).unwrap_or(u64::MAX), i.1.to_lowercase()));
         } else {
-            g.items.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+            g.items.sort_by_cached_key(|i| sort_name(&i.1));
         }
     }
     groups
+}
+
+/// A name's place in a list: "'97 Benson" stands under B, and by its year after others of that name.
+fn sort_name(name: &str) -> String {
+    let low = name.to_lowercase();
+    match low.strip_prefix('\'').and_then(|r| r.split_once(' ')) {
+        Some((year, rest)) if year.len() == 2 && year.bytes().all(|b| b.is_ascii_digit()) => format!("{rest} {year}"),
+        _ => low,
+    }
 }
 
 /// The buttons of entry `key`'s page: its own, then its actions'.
@@ -876,11 +983,37 @@ pub(super) fn poll(_phone: bool) -> Option<bool> {
     changed
 }
 
+/// For a host without the phone's screen: the open page again, when what it shows was changed from outside (names,
+/// prices, what is owned).
+pub fn freshen() {
+    if with(|a| a.open) && DIRTY.swap(false, std::sync::atomic::Ordering::AcqRel) {
+        redraw();
+        if let Some(c) = at_cursor() {
+            *AT.lock().unwrap_or_else(|e| e.into_inner()) = c.name; // it may have a new name
+        }
+    }
+}
+
 /// The panel was asked for from the app (its "Text list" row): taken by
 /// [`input`]'s caller.
 static PANEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 impl App {
+    /// Names and prices found later change a list's order: the cursor stays on its entry, not on its number.
+    fn follow(&mut self, groups: &[Group]) {
+        let at = self.list_key.and_then(|k| groups.get(self.group)?.items.iter().position(|i| i.0 == k));
+        if let Some(at) = at.filter(|_| self.level != Level::Home) {
+            self.list_at = at + 1;
+        }
+    }
+
+    /// After a press: the entry the cursor is on now. On an entry's own page it is still the one it was opened from.
+    fn mark(&mut self, groups: &[Group]) {
+        if self.level == Level::List {
+            self.list_key = self.list_at.checked_sub(1).and_then(|i| groups.get(self.group)?.items.get(i)).map(|i| i.0);
+        }
+    }
+
     fn pressed(&mut self, held: u32) -> u32 {
         held & !std::mem::replace(&mut self.held, held)
     }
@@ -936,6 +1069,44 @@ impl App {
 #[cfg(test)]
 mod navigation_tests {
     use super::*;
+
+    #[test]
+    fn a_year_before_a_name_does_not_move_it() {
+        let mut names = ["Comet S2", "'97 Benson", "'95 Cheetah", "Cheetah", "BMX", "Baller"];
+        names.sort_by_cached_key(|n| sort_name(n));
+        assert_eq!(names, ["Baller", "'97 Benson", "BMX", "Cheetah", "'95 Cheetah", "Comet S2"]);
+    }
+
+    #[test]
+    fn the_cursor_stays_on_its_entry_when_the_order_changes() {
+        let list = |keys: [u32; 3]| vec![Group { items: keys.map(|k| (k, String::new())).to_vec(), ..Default::default() }];
+        let mut a = App { level: Level::List, list_at: 2, ..Default::default() };
+        a.mark(&list([1, 2, 3]));
+        a.follow(&list([2, 3, 1]));
+        assert_eq!((a.list_key, a.list_at), (Some(2), 1));
+        // From its own page back to the list as well.
+        a.level = Level::Item;
+        a.follow(&list([1, 3, 2]));
+        a.mark(&list([1, 3, 2]));
+        assert_eq!((a.list_key, a.list_at), (Some(2), 3));
+        // The sort row is no entry, and one that is gone leaves the cursor where it was.
+        (a.level, a.list_at) = (Level::List, 0);
+        a.mark(&list([1, 2, 3]));
+        a.follow(&list([3, 2, 1]));
+        assert_eq!(a.list_at, 0);
+        (a.list_key, a.list_at) = (Some(9), 2);
+        a.follow(&list([1, 2, 3]));
+        assert_eq!(a.list_at, 2);
+    }
+
+    #[test]
+    fn a_name_found_late_reaches_the_open_page() {
+        with(|a| a.open = true);
+        DIRTY.store(false, std::sync::atomic::Ordering::Release);
+        shop::rename(vec![(0xffff_fff1, "Comet S2".to_owned())]);
+        assert!(DIRTY.swap(false, std::sync::atomic::Ordering::AcqRel));
+        with(|a| a.open = false);
+    }
 
     #[test]
     fn layout_editor_is_an_explicit_non_purchase_action_on_the_owned_page() {
@@ -1028,6 +1199,15 @@ mod navigation_tests {
     }
 
     #[test]
+    fn a_part_of_the_shop_shows_no_empty_tab() {
+        let group = |name: &str| Group { name: name.into(), icon: ' ', items: Vec::new() };
+        let some = [group("Cars"), group("Homes"), group("Businesses")];
+        assert_eq!((tabs(&some, true), tabs(&some, false).len()), (vec![0, 1, 2], TABS.len()));
+        assert_eq!(tabs(&some[2..], true), [0, 2]);
+        assert_eq!([next_tab(&[0, 1, 2], 2, 1), next_tab(&[0, 1, 2], 0, 2), next_tab(&[0, 2], 1, 1), next_tab(&[0], 0, 0)], [0, 2, 2, 0]);
+    }
+
+    #[test]
     fn one_move_per_tab_or_home_choice_even_if_held() {
         let mut app = App::default();
         let now = Instant::now();
@@ -1112,6 +1292,7 @@ fn act_on(act: u32) {
     let mut close_now = false;
     let moves = UP | DOWN | LEFT | RIGHT | PREV_PAGE | NEXT_PAGE;
     with(|a| {
+        a.follow(&groups);
         // Ownership can change between reading the pad and building the list.
         if !a.open || shop::vise_blocked() || plotpage::act(a, act) || lotpage::act(a, act) { return; }
         let at_text;
@@ -1119,16 +1300,17 @@ fn act_on(act: u32) {
             Level::Home => {
                 // The tab's groups, then the price row, then the old text list.
                 // Left/right and the bumpers change tab.
+                let tabs = tabs(&groups, part());
                 if act & (LEFT | PREV_PAGE) != 0 {
-                    a.tab = (a.tab + TABS.len() - 1) % TABS.len();
+                    a.tab = next_tab(&tabs, a.tab, tabs.len() - 1);
                     a.home_at = 0;
                 } else if act & (RIGHT | NEXT_PAGE) != 0 {
-                    a.tab = (a.tab + 1) % TABS.len();
+                    a.tab = next_tab(&tabs, a.tab, 1);
                     a.home_at = 0;
                 }
                 let shown = on_tab(&groups, a.tab);
                 // (The price switch and the text list: on the Vehicles tab only.)
-                let extra = if a.tab == 0 { 2 } else { 0 };
+                let extra = if a.tab == 0 && !part() { 2 } else { 0 };
                 let n = (shown.len() + extra).max(1);
                 a.home_at = a.home_at.min(n - 1);
                 if act & (UP | DOWN) != 0 {
@@ -1231,6 +1413,7 @@ fn act_on(act: u32) {
         }
         // Report the selection after changing levels. A newly opened list
         // already has its first item selected, even if no arrow was pressed.
+        a.mark(&groups);
         let at_text = if a.level == Level::List && a.list_at > 0 {
             groups.get(a.group).and_then(|g| g.items.get(a.list_at - 1)).map_or(at_text, |i| i.1.clone())
         } else {
@@ -1294,6 +1477,7 @@ fn redraw() {
     }
     let by_price = with(|a| a.by_price);
     let groups = groups(by_price);
+    with(|a| a.follow(&groups));
     let details = shop::details();
     let cash = shop::money_now().map(|m| money(m.max(0) as u64));
     let page = with(|a| {
@@ -1356,7 +1540,7 @@ fn redraw() {
                         rows.push(Row { detail: Some(tr(line)), ..Row::of(RowKind::Note, None, "") });
                     }
                 }
-                if a.tab == 0 {
+                if a.tab == 0 && !part() {
                     rows.push(Row {
                         detail: Some(tr("Press A to switch")),
                         value: Some(if shop::free() { tr("Free") } else { tr("Game's price") }),
@@ -1365,6 +1549,7 @@ fn redraw() {
                     rows.push(Row { detail: Some(tr("Every listing on one plain page")), more: true, ..Row::item(None, tr("The full list")) });
                 }
                 let chosen = a.home_at + usize::from(empty);
+                let tabs = tabs(&groups, part());
                 Page {
                     title: "PandaMart".into(),
                     title_mark: true,
@@ -1381,8 +1566,8 @@ fn redraw() {
                     notice,
                     notice_refused,
                     money: cash,
-                    tabs: TABS.iter().map(|t| tr(t.0)).collect(),
-                    tab: a.tab,
+                    tab: tabs.iter().position(|&t| t == a.tab).unwrap_or(0),
+                    tabs: tabs.iter().map(|&t| tr(TABS[t].0)).collect(),
                     picture: hero,
                     ..Page::default()
                 }

@@ -162,6 +162,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "phonemod-ps5"
+version = "0.1.0"
+dependencies = [
+ "larp-core",
+ "larp-i18n",
+ "modsig",
+ "phonemod-gpu",
+ "phonemod-hle",
+ "phonemod-loader",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"

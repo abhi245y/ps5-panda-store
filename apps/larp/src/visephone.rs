@@ -95,7 +95,7 @@ impl GameUi {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{FreeLibrary, GetModuleHandleExA, GetProcAddress};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -107,7 +107,7 @@ unsafe extern "system" {
 
 struct Module(usize);
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 impl Module {
     // Never write into a VISE installation on PengVIn. Legacy hosts use
     // their stock picture if the memory upload isn't available.
@@ -299,7 +299,7 @@ impl Session {
 
     fn screen(&self, observed: Screen) -> Screen {
         // The Apps folder may hide the normal home event while still open.
-        #[cfg(target_os = "linux")]
+        #[cfg(not(windows))]
         if self.observer && self.home && self.id.is_some() && observed == Screen::Away {
             return Screen::Home;
         }
@@ -313,7 +313,7 @@ impl Session {
     }
 
     fn load_picture(&mut self, api: &GameUi, app: App, prepare: impl FnOnce() -> io::Result<()>) {
-        #[cfg(target_os = "linux")]
+        #[cfg(not(windows))]
         if api.size as usize >= std::mem::offset_of!(GameUi, after_rgba_through_text_clear)
             && let (Some(upload), Some(_)) = (api.picture_rgba, api.picture_release)
             && let Some((w, h, rgba)) = larp_gpu::phonescreen::icon_rgba((app.png)())
@@ -487,9 +487,9 @@ struct Apps {
     mart: Session,
     kea: Session,
     control: lifecycle::Control,
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     observed: Screen,
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     pending: Option<u32>,
 }
 
@@ -573,7 +573,7 @@ pub(super) fn tick(now: u64, observed: Screen) -> (Screen, Option<u32>) {
     let Ok(mut apps) = session.try_lock() else {
         return (menu::screen(), None);
     };
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     {
         let _ = now;
         apps.observed = observed;
@@ -587,7 +587,7 @@ pub(super) fn tick(now: u64, observed: Screen) -> (Screen, Option<u32>) {
 
 // PengVIn only accepts VISE calls on the mod tick. Hand a launch to the
 // title's script thread exactly once, while its original tile remains live.
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub(super) fn host_tick(now: u64) {
     let Some(Ok(mut apps)) = SESSION.get().map(|s| s.try_lock()) else { return };
     let observed = apps.observed;

@@ -176,7 +176,7 @@ fn hangar_links_only_to_owned_aircraft_that_fit() {
 /// The class of a vehicle model (the catalogue's model names, vehicles.tsv).
 fn class_of(model: &str) -> usize {
     const BIKES: &[&str] = &[
-        "akane", "avarus", "blazer4", "bmx", "carbonrs", "cliffhanger", "cruiser", "double", "esskey", "fcr", "manchez", "sanchez",
+        "avarus", "blazer4", "bmx", "carbonrs", "cliffhanger", "cruiser", "double", "esskey", "fcr", "manchez", "sanchez",
         "scorcher", "tribike", "verus", "zombieb",
     ];
     const SERVICE: &[&str] = &[
@@ -283,6 +283,21 @@ fn exact_photo_keys_and_subpage_fallbacks() {
     assert_eq!(expected(0xe3e0_0001, Some(0xe3e0_0000)), front);
     assert_eq!(expected(0x5550_80ff, Some(0xe3e0_0000)), front);
     assert_eq!(photo(dir, "pets", 0x5054_ff0c, true), Some(dir.join("pets/5054ff0c.png")));
+}
+
+/// PS5: what to say of the homes whose own text speaks of things that are not there yet.
+fn ps5_home(key: u32) -> Option<&'static str> {
+    use crate::shopentry::{BELVILLE, MOTOR_LODGE, STARFISH_MANSION, TALLALOKO_BUNGALOW};
+    if !cfg!(feature = "ps5") {
+        return None;
+    }
+    Some(match key {
+        BELVILLE => "A furnished home with a pool and a fenced yard. Hold Y at the front door, or walk in by its own doors. No garage spaces included.",
+        MOTOR_LODGE => "A motel room in Port Gellhorn. Hold Y at the door to enter.",
+        STARFISH_MANSION => "Hold Y at the driveway gate or the front door to go in.",
+        TALLALOKO_BUNGALOW => "Hold Y at the double doors on the porch to go in.",
+        _ => return None,
+    })
 }
 
 /// Gives every catalogue row its group, line and picture (once, after the
@@ -457,6 +472,8 @@ pub(crate) fn install() {
                 ),
                 "buildings",
             )
+        } else if let Some(about) = ps5_home(e.key) {
+            (7, about.to_owned(), "buildings")
         } else if e.key == crate::shopentry::BELVILLE {
             (7, "A furnished home with a pool and a fenced yard. Hold Y at the front door to enter. Customize it or make it your main home. No garage spaces included.".to_owned(), "buildings")
         } else if e.key == crate::shopentry::EAST_GRACE {
@@ -473,6 +490,8 @@ pub(crate) fn install() {
             (7, "Hold Y at the double doors on the porch. Make this your main home or keep it for weekends. Cats and dogs welcome.".to_owned(), "buildings")
         } else if e.key == crate::shopentry::SKY_LOFT {
             (7, "An upper-floor lounge converted into a home. Hold Y at the street pickup west of the tower to go up.".to_owned(), "buildings")
+        } else if crate::shopentry::OWN_DOORS.iter().any(|h| h.key == e.key) {
+            (7, "The map shows where it is. Walk up to its doors and they open for you. No garage spaces included.".to_owned(), "buildings")
         } else if homes.iter().any(|h| h.0 == e.key) {
             (7, "A home with its own map blip. Hold Y at its door to go in.".to_owned(), "buildings")
         } else if let Some((_, number)) = numbered {
@@ -492,10 +511,12 @@ pub(crate) fn install() {
                     "This aircraft is too large for the hangar.".to_owned()
                 }
             } else {
-                format!(
-                    "{}. It parks in a free spot in one of your garages and shows in My Vehicles at once.",
-                    ["A car", "A motorcycle or bicycle", "A truck, van or service vehicle", "A boat"][class]
-                )
+                let what = ["A car", "A motorcycle or bicycle", "A truck, van or service vehicle", "A boat"][class];
+                if cfg!(feature = "ps5") {
+                    format!("{what}. It takes a free spot in one of your garages. To get it, open Scooter Bros on the phone, pick it and choose Request. A delivery fee applies.")
+                } else {
+                    format!("{what}. It parks in a free spot in one of your garages and shows in My Vehicles at once.")
+                }
             };
             (class, about, "vehicles")
         };
@@ -545,6 +566,9 @@ pub(crate) fn install() {
     menu::set_hidden_part("pets", pet_hidden);
     menu::set_hidden_part("vehicle_manager", hidden);
     menu::set_live(initial, menu::money_now());
+    // What is not on the PS5 yet is not listed there.
+    #[cfg(feature = "ps5")]
+    menu::set_hidden_part("ps5", menu::catalog().iter().map(|e| e.key).chain(details.iter().map(|(_, d)| d.key)).filter(|k| !crate::shop::works(*k)).collect());
     menu::describe(details.into_iter().map(|(_, d)| d).collect());
     drive();
 }
@@ -552,7 +576,7 @@ pub(crate) fn install() {
 static PRICED: AtomicBool = AtomicBool::new(false);
 static NEXT_MS: AtomicU64 = AtomicU64::new(0);
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -584,7 +608,7 @@ fn u64_at(b: &[u8], at: usize) -> u64 {
 /// 0x30 bytes: +0 cost key, +0x10 currency entries {currency, amount},
 /// +0x18 their count; phone-mod\FINDINGS.md 2026-12-11 07:10): the cash
 /// record the shop pays with (vehicles' COST_KEY) if there is one, else the
-/// largest cash amount of any record.
+/// first with cash, as `shop::price_of` takes it.
 fn price_in(rows: &[u8], key: u32) -> Option<u64> {
     let n = rows.len() / 0x28;
     let (mut lo, mut hi) = (0usize, n);
@@ -607,14 +631,14 @@ fn price_in(rows: &[u8], key: u32) -> Option<u64> {
     for r in records.chunks_exact(0x30) {
         let entries = (u32_at(r, 0x18) & 0xffff) as usize;
         let Some(list) = read(u64_at(r, 0x10) as usize, entries.min(8) * 8) else { continue };
-        let cash: u64 = list.chunks_exact(8).filter(|e| u32_at(e, 0) == CASH).map(|e| u64::from(u32_at(e, 4))).sum();
+        let cash = list.chunks_exact(8).find(|e| u32_at(e, 0) == CASH).map_or(0, |e| u64::from(u32_at(e, 4)));
         if cash == 0 {
             continue;
         }
         if u32_at(r, 0) == crate::shop::COST_KEY {
             return Some(cash);
         }
-        best = Some(best.map_or(cash, |b| b.max(cash)));
+        best = best.or(Some(cash));
     }
     best
 }
@@ -638,8 +662,9 @@ pub(crate) fn tick(image: usize, handler: usize) {
     }
     NEXT_MS.store(now + 3000, Ordering::Relaxed);
     let Some(base) = read(image + internal::ITEM_DB, 8).map(|b| u64_at(&b, 0) as usize).filter(|&b| b != 0) else { return };
-    let Some(head) = read(base + 0x30, 0x10) else { return };
-    let (table, count) = (u64_at(&head, 0) as usize, (u32_at(&head, 8) & 0xffff) as usize);
+    // SAFETY: the item database, on a script thread.
+    let Some((table, counts)) = (unsafe { crate::shop::cost_table(base) }) else { return };
+    let count = (counts & 0xffff) as usize;
     let Some(rows) = read(table, count * 0x28) else { return };
     // A row the title does not sell is lent the Sultan's or the donor
     // house's cost when it is bought (shop.rs `lend_costs`): that price.
@@ -741,6 +766,19 @@ pub(crate) fn tick(image: usize, handler: usize) {
     // Each house's own cash price, or none (then the donor's: free).
     let houses: Vec<String> = crate::shop::HOUSES.iter().map(|k| format!("{k:08x}={}", price_in(&rows, *k).map_or("none".to_owned(), |p| p.to_string()))).collect();
     tracing::info!("shop phone: house prices (own cash cost): {}; donor house {:?}", houses.join(" "), house);
+    // PS5: every vehicle's price as the menu shows it, for the buying lists. Few to a line: the log cuts long ones.
+    #[cfg(feature = "ps5")]
+    {
+        let cars: Vec<String> = include_str!("vehicles.tsv").lines().filter_map(|l| {
+            let (key, name) = l.split_once('\t')?;
+            let key = u32::from_str_radix(key.trim_start_matches("0x"), 16).ok()?;
+            let price = prices.iter().find(|p| p.0 == key)?.1;
+            Some(format!("{}/{}={price}", class_of(name.trim()), name.trim()))
+        }).collect();
+        for part in cars.chunks(12) {
+            tracing::info!("shop phone: vehicle prices: {}", part.join(" "));
+        }
+    }
     if !prices.is_empty() {
         PRICED.store(true, Ordering::Relaxed);
     }
@@ -1029,14 +1067,20 @@ static LIVE_NEXT_MS: AtomicU64 = AtomicU64::new(0);
 /// stock), on the script thread: twice a second while the phone's vehicle
 /// app or the shop app shows, else every five seconds.
 fn live_tick(image: usize, handler: usize, now: u64) {
-    if now < LIVE_NEXT_MS.load(Ordering::Relaxed) || menu::catalog().is_empty() {
-        return;
-    }
+    // Another save: what the rows show is that one's at once.
+    // So it is when the menu opens and when the shop has said something new, as after a purchase.
+    static SEEN: std::sync::Mutex<(u64, u64, bool)> = std::sync::Mutex::new((0, 0, false));
+    let world = crate::modsave::generation();
     let busy = menu::phone() || menu::phone_app().0;
-    LIVE_NEXT_MS.store(now + if busy { 500 } else { 5000 }, Ordering::Relaxed);
-    if !crate::modsave::ready() {
+    let of = (world, menu::status_number(), busy);
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    seen.2 &= busy;
+    if now < LIVE_NEXT_MS.load(Ordering::Relaxed) && (!cfg!(feature = "ps5") || of == *seen) || menu::catalog().is_empty() || !crate::modsave::ready() {
         return;
     }
+    *seen = of;
+    drop(seen);
+    LIVE_NEXT_MS.store(now + if busy { 500 } else { 5000 }, Ordering::Relaxed);
     let money = crate::shopmoney::money;
     // SAFETY: on the hook's script thread, inside a native call; the
     // natives are this image's and only read.
@@ -1051,8 +1095,17 @@ fn live_tick(image: usize, handler: usize, now: u64) {
         }
         (inventory, crate::shopempire::phone_view(), crate::business::phone_accounts(image))
     };
+    // How many he has of each listing: some two hundred questions to the game, so on the PS5 not twice a second while the
+    // menu is open, but every 5 s, and at once after a purchase (the shop's status line changes) or a load.
+    static COUNTS: std::sync::Mutex<(u64, [u64; 2], std::collections::BTreeMap<u32, i64>)> = std::sync::Mutex::new((0, [0; 2], std::collections::BTreeMap::new()));
+    let mut counts = COUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    let of = [world, menu::status_number()];
+    if !cfg!(feature = "ps5") || counts.1 != of || now >= counts.0 + 5000 {
+        *counts = (now, of, std::collections::BTreeMap::new());
+    }
     let mut live: Vec<(u32, menu::Live)> = Vec::new();
-    let homes: Vec<u32> = crate::shopentry::WAYS.iter().filter(|w| crate::shopentry::is_home(w)).map(|w| w.key).collect();
+    let homes: Vec<u32> = crate::shopentry::WAYS.iter().filter(|w| crate::shopentry::is_home(w)).map(|w| w.key)
+        .chain(crate::shopentry::OWN_DOORS.iter().map(|h| h.key)).collect();
     let mut owned = Vec::new();
     let mut valet_hidden = Vec::new();
     let airfield = hangar::owned();
@@ -1098,7 +1151,7 @@ fn live_tick(image: usize, handler: usize, now: u64) {
         let n = if crate::shopentry::is_deed(e.key) {
             i64::from(crate::shopentry::owned(e.key))
         } else {
-            unsafe { crate::shop::call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(e.key), 0])[0] as i64 }
+            *counts.2.entry(e.key).or_insert_with(|| unsafe { crate::shop::call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(e.key), 0])[0] as i64 })
         };
         if n <= 0 {
             if let Some(k) = crate::shopvalet::action_key(e.key) { valet_hidden.push(k); }
@@ -1119,7 +1172,7 @@ fn live_tick(image: usize, handler: usize, now: u64) {
                 lines.push(format!("Garage spots: {spots}."));
                 lines.push(format!("Vehicles parked: {parked}."));
             }
-            menu::Live { edit_furniture: homes.contains(&e.key), tag: Some("Owned".into()), lines, button: Some("Owned".into()), disabled: true, price: Some("Owned".into()), ..Default::default() }
+            menu::Live { edit_furniture: cfg!(not(feature = "ps5")) && homes.contains(&e.key), tag: Some("Owned".into()), lines, button: Some("Owned".into()), disabled: true, price: Some("Owned".into()), ..Default::default() }
         } else {
             // (A yacht's text says how to have it brought: not twice, run 1091.)
             let mut lines = vec![if n > 1 { format!("You own {n} of these.") } else { "You own one of these.".to_owned() }];
@@ -1137,6 +1190,15 @@ fn live_tick(image: usize, handler: usize, now: u64) {
         };
         live.push((e.key, l));
     }
+    drop(counts);
+    // What the game counts as his: the pages' "Owned" and "Call valet" hang on it.
+    static OWNED_SEEN: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+    if let Ok(mut seen) = OWNED_SEEN.lock()
+        && *seen != owned
+    {
+        tracing::info!("shop phone: the game counts {} listings as owned: {:08x?}", owned.len(), &owned[..owned.len().min(20)]);
+        seen.clone_from(&owned);
+    }
     menu::set_hidden_part("valet", valet_hidden);
     live.extend(crate::shoprooms::rides::live());
     live.push((crate::shoprooms::dealer::KEY, crate::shoprooms::dealer_truck::live()));
@@ -1153,8 +1215,21 @@ fn live_tick(image: usize, handler: usize, now: u64) {
     static BALANCE_SAVE: AtomicU64 = AtomicU64::new(u64::MAX);
     let save = crate::modsave::generation();
     let status = menu::status_number();
-    if BALANCE_SAVE.swap(save, Ordering::Relaxed) != save || now >= MONEY_AT.load(Ordering::Relaxed) || STATUS_SEEN.swap(status, Ordering::Relaxed) != status {
+    // On the PS5 every 3 s only a glance at the money, and all stacks when that has changed or after 10 s.
+    static GLANCE: std::sync::Mutex<(u64, Option<[i64; 3]>)> = std::sync::Mutex::new((0, None));
+    let mut look = BALANCE_SAVE.swap(save, Ordering::Relaxed) != save;
+    look |= STATUS_SEEN.swap(status, Ordering::Relaxed) != status;
+    if look || now >= MONEY_AT.load(Ordering::Relaxed) {
         MONEY_AT.store(now + 3000, Ordering::Relaxed);
+        // SAFETY: as above.
+        let seen = if cfg!(feature = "ps5") { unsafe { crate::shopmoney::glance(image, inventory) } } else { None };
+        let mut last = GLANCE.lock().unwrap_or_else(|e| e.into_inner());
+        look |= seen.is_none() || seen != last.1 || now >= last.0 + 10_000;
+        if look {
+            *last = (now, seen);
+        }
+    }
+    if look {
         // SAFETY: as above.
         let (mine, payable) = unsafe { crate::shopmoney::phone_money(image, inventory) };
         if MONEY.swap(mine as u64, Ordering::Relaxed) != mine as u64 {
@@ -1333,13 +1408,17 @@ pub(crate) unsafe fn garage_info(image: usize, inventory: u32, key: u32, home: b
 
 /// `garage_info` read again at most every 5 s per property.
 fn garage_cached(now: u64, key: u32, read: impl FnOnce() -> Option<(usize, usize)>) -> Option<(usize, usize)> {
-    static CACHE: std::sync::Mutex<Vec<(u32, u64, Option<(usize, usize)>)>> = std::sync::Mutex::new(Vec::new());
+    static CACHE: std::sync::Mutex<(u64, Vec<(u32, u64, Option<(usize, usize)>)>)> = std::sync::Mutex::new((0, Vec::new()));
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(c) = cache.iter().find(|c| c.0 == key && now < c.1 + 5000) {
+    let world = crate::modsave::generation();
+    if cache.0 != world {
+        *cache = (world, Vec::new());
+    }
+    if let Some(c) = cache.1.iter().find(|c| c.0 == key && now < c.1 + 5000) {
         return c.2;
     }
     let v = read();
-    cache.retain(|c| c.0 != key);
-    cache.push((key, now, v));
+    cache.1.retain(|c| c.0 != key);
+    cache.1.push((key, now, v));
     v
 }

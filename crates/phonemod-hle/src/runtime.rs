@@ -14,7 +14,7 @@ pub fn image_path(base: usize) -> Option<PathBuf> {
 }
 
 /// The file mapped at `base`, when the title's image is one.
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub fn image_path(base: usize) -> Option<PathBuf> {
     let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
     let line = maps.lines().find(|l| l.split('-').next().is_some_and(|from| usize::from_str_radix(from, 16) == Ok(base)))?;

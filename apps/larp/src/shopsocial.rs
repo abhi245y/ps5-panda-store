@@ -586,10 +586,7 @@ impl Guest {
         let [a, b] = self.handle;
         unsafe {
             call(image + SET_ENTITY_AS_MISSION_ENTITY, &[a, b, 1, 1]);
-            call(
-                image + yacht::DELETE_PED,
-                &[self.handle.as_mut_ptr() as u64],
-            );
+            crate::shop::call_on(image + yacht::DELETE_PED, &mut self.handle);
         }
     }
 }
@@ -840,8 +837,7 @@ impl Visit {
         unsafe {
             // staff::ask checked the unpin address. The slot has been taken
             // on the creating maker, so each completion is unpinned once.
-            let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + super::TASK_UNPIN);
-            unpin(req.holder.as_mut_ptr());
+            crate::shop::unpin(image + super::TASK_UNPIN, &mut req.holder);
             if ped[0] == 0 || ped == me || !staff::our_ped(image, ped, g.model) {
                 self.ask_after = now + 4000;
                 tracing::warn!(

@@ -159,14 +159,14 @@ fn text8(b: &[u8; 8]) -> String {
 pub(super) unsafe fn parts(image: usize, v: [u64; 2]) -> Option<(usize, usize, usize)> {
     // SAFETY: the title's own lookups (no writes), by contract.
     unsafe {
-        let of_handle: extern "win64" fn(*const u64) -> usize = std::mem::transmute(image + VEHICLE_OF_HANDLE);
+        let of_handle: extern "C" fn(*const u64) -> usize = std::mem::transmute(crate::modaddr::function(image + VEHICLE_OF_HANDLE));
         let veh = of_handle(v.as_ptr());
         if veh == 0 {
             return None;
         }
         let id = u32_at(&read(veh + 0x9c, 4)?, 0);
-        let modc: extern "win64" fn(u32) -> usize = std::mem::transmute(image + MOD_COMPONENT);
-        let shc: extern "win64" fn(u32) -> usize = std::mem::transmute(image + SHADER_COMPONENT);
+        let modc: extern "C" fn(u32) -> usize = std::mem::transmute(crate::modaddr::function(image + MOD_COMPONENT));
+        let shc: extern "C" fn(u32) -> usize = std::mem::transmute(crate::modaddr::function(image + SHADER_COMPONENT));
         Some((veh, modc(id), shc(id)))
     }
 }
@@ -181,7 +181,7 @@ unsafe fn plate_data(image: usize, shader: usize) -> Option<(usize, usize)> {
     }
     let owner = u64_at(&read(shader + 8, 8)?, 0) as usize;
     // SAFETY: the title's lookup (masks the owner, reads its +0x28).
-    let data: extern "win64" fn(usize) -> usize = unsafe { std::mem::transmute(image + PLATE_DATA) };
+    let data: extern "C" fn(usize) -> usize = unsafe { std::mem::transmute(crate::modaddr::function(image + PLATE_DATA)) };
     let d = data(owner);
     (d != 0).then_some((owner, d))
 }
@@ -195,7 +195,7 @@ unsafe fn plate_shown(image: usize, shader: usize) -> [u8; 8] {
     // SAFETY: by contract.
     unsafe {
         let Some((_, d)) = plate_data(image, shader) else { return [0; 8] };
-        let get: extern "win64" fn(usize) -> usize = std::mem::transmute(image + PLATE_GET);
+        let get: extern "C" fn(usize) -> usize = std::mem::transmute(crate::modaddr::function(image + PLATE_GET));
         let s = get(d);
         if s == 0 {
             return [0; 8];
@@ -224,17 +224,17 @@ pub(super) unsafe fn plate_put(image: usize, v: [u64; 2], text: &[u8; 8]) -> boo
     unsafe {
         let Some((_, modc, shader)) = parts(image, v) else { return false };
         let Some((owner, d)) = plate_data(image, shader) else { return false };
-        let lock: extern "win64" fn(usize) = std::mem::transmute(image + LOCK);
-        let unlock: extern "win64" fn(usize) = std::mem::transmute(image + UNLOCK);
-        let set: extern "win64" fn(usize, *const u8, i32, i32) -> i32 = std::mem::transmute(image + PLATE_SET);
-        let apply: extern "win64" fn(usize, usize) = std::mem::transmute(image + PLATE_APPLY);
+        let lock: extern "C" fn(usize) = std::mem::transmute(crate::modaddr::function(image + LOCK));
+        let unlock: extern "C" fn(usize) = std::mem::transmute(crate::modaddr::function(image + UNLOCK));
+        let set: extern "C" fn(usize, *const u8, i32, i32) -> i32 = std::mem::transmute(crate::modaddr::function(image + PLATE_SET));
+        let apply: extern "C" fn(usize, usize) = std::mem::transmute(crate::modaddr::function(image + PLATE_APPLY));
         let mut buf = [0u8; 16];
         buf[..8].copy_from_slice(text);
         lock(image + VEHICLE_LOCK);
         set(d, buf.as_ptr(), 0, 8);
         apply(owner, d);
         if modc != 0 {
-            std::ptr::copy_nonoverlapping(text.as_ptr(), (modc + 0x508) as *mut u8, 8);
+            crate::shop::put::<[u8; 8]>(modc + 0x508, buf[..8].try_into().unwrap());
         }
         unlock(image + VEHICLE_LOCK);
         true
@@ -721,7 +721,7 @@ unsafe fn finish(image: usize, v: [u64; 2], rec: &Record) -> bool {
         // The vehicle's random seed (+0xf8, a u16 the title keeps in its stored
         // state and draws random choices from), written back.
         if let Some((veh, _, _)) = parts(image, v) {
-            std::ptr::write_unaligned((veh + 0xf8) as *mut u16, rec.vf8);
+            crate::shop::put::<u16>(veh + 0xf8, rec.vf8);
         }
         plate
     }
@@ -1043,7 +1043,7 @@ pub(super) unsafe fn tick(image: usize, native: usize, me: [u64; 2], now: u64, w
                 let e = j.source;
                 call(image + MISSION_ENTITY, &[e[0], e[1], 1, 1]);
                 let mut h = e;
-                call(image + DELETE_VEHICLE, &[h.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_VEHICLE, &mut h);
                 j.step = Step::Gone;
                 j.next = now + 1500;
             }
@@ -1223,7 +1223,7 @@ pub(super) unsafe fn tie_of(image: usize, v: [u64; 2]) -> (u32, [u32; 4]) {
     unsafe {
         let Some((veh, _, _)) = parts(image, v) else { return (0, [0; 4]) };
         let Some(id) = read(veh + 0x9c, 4).map(|b| u32_at(&b, 0)) else { return (0, [0; 4]) };
-        let ext: extern "win64" fn(u32) -> usize = std::mem::transmute(image + VEHICLE_EXTENSION);
+        let ext: extern "C" fn(u32) -> usize = std::mem::transmute(crate::modaddr::function(image + VEHICLE_EXTENSION));
         let e = ext(id);
         if e == 0 {
             return (0, [0; 4]);
@@ -1297,7 +1297,7 @@ pub(super) unsafe fn own_step(image: usize, me: [u64; 2], now: u64, parts_: &[&s
                 let e = o.car;
                 call(image + MISSION_ENTITY, &[e[0], e[1], 1, 1]);
                 let mut h = e;
-                call(image + DELETE_VEHICLE, &[h.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_VEHICLE, &mut h);
                 tracing::info!("lot own {label}: the player out, the car deleted");
             }
             ["owned", key] => {
@@ -1432,7 +1432,7 @@ unsafe fn reg_tick(image: usize, now: u64) {
                 };
                 r.new = new.guid;
                 // (Leaked: the request may read it after this call.)
-                let data: &mut [u64; 14] = Box::leak(Box::new([0u64; 14]));
+                let data = crate::shop::cells(14);
                 if let Some(d) = r.o.data {
                     data.copy_from_slice(&d);
                 }

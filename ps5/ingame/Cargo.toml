@@ -1,0 +1,20 @@
+[package]
+name = "ingame"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[features]
+# src/calls.rs instead of the memory test.
+calls = []
+
+[profile.release]
+# A panic must unwind to our own catch, never into the game.
+panic = "unwind"
+debug = false
+
+[workspace]

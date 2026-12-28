@@ -56,7 +56,7 @@ const RING_INDEX: Addr = internal::SAVE_RING_INDEX;
 const SLOTS: [Addr; 4] = [internal::SAVE_SLOT0, internal::SAVE_SLOT1, internal::SAVE_SLOT2, internal::SAVE_SLOT3];
 const SLOT_POINTERS: [Addr; 2] = [internal::SAVE_SLOT_POINTER0, internal::SAVE_SLOT_POINTER1];
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -80,7 +80,7 @@ fn read_u32(at: usize) -> Option<u32> {
 }
 
 fn switch(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
+    larp_core::given::var(name).filter(|v| !v.trim().is_empty())
 }
 
 #[derive(Default)]
@@ -390,6 +390,11 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) -> bool {
         }
         if s.census_at.first().is_some_and(|t| crate::shopgoto::due(*t, now)) && crate::shopmoney::inventory_ready(image, inventory) {
             s.census_at.remove(0);
+            // PS5, LARP_SHOP_VEHICLE_AUDIT=1: at the same moments what the player owns and every vehicle's record (read only).
+            #[cfg(feature = "ps5")]
+            if switch("LARP_SHOP_VEHICLE_AUDIT").is_some_and(|v| v == "1") {
+                crate::shop::audit(image, inventory);
+            }
             let all = census(image, inventory);
             let mut by: Vec<(u32, usize, i64)> = Vec::new();
             for (c, acc) in &all {

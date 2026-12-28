@@ -377,6 +377,14 @@ pub(crate) const TALLALOKO_BUNGALOW: u32 = 0x504d_4808;
 pub(crate) const DEED_KEYS: [u32; 8] = [
     BELVILLE, EAST_GRACE, MOTOR_LODGE, SKY_LOFT, STAR_POINT, CUBA_UPSTAIRS, STARFISH_MANSION, TALLALOKO_BUNGALOW,
 ];
+/// PS5: homes that are entered by their own doors (shopowndoors.rs). They have no way in of the mod's, so no `Way`.
+#[cfg(feature = "ps5")]
+pub(crate) const OWN_DOORS: &[doors::own::Home] = doors::own::HOMES;
+#[cfg(not(feature = "ps5"))]
+pub(crate) const OWN_DOORS: &[OwnDoors] = &[];
+#[cfg(not(feature = "ps5"))]
+pub(crate) struct OwnDoors { pub(crate) key: u32, pub(crate) name: &'static str, pub(crate) at: [f32; 3], pub(crate) price: crate::shopconfig::K }
+
 static DEEDS: AtomicU32 = AtomicU32::new(0);
 
 // Keep the existing land bit at 31. Append upgrades below it without moving older saves.
@@ -388,6 +396,8 @@ const ISLAND_DEEDS: [u32; 6] = [
 fn deed_bit(key: u32) -> Option<u32> {
     if key == crate::shoprooms::gallery::KEY { return Some(1 << 16); }
     if let Some(i) = ISLAND_DEEDS.iter().position(|k| *k == key) { return Some(1 << (31 - i)); }
+    // From 8 on, past the gallery's 16.
+    if let Some(i) = OWN_DOORS.iter().position(|h| h.key == key) { return Some(1 << (DEED_KEYS.len() + i + usize::from(DEED_KEYS.len() + i >= 16))); }
     DEED_KEYS.iter().position(|k| *k == key).map(|i| 1 << i)
 }
 
@@ -402,7 +412,7 @@ pub(crate) fn needs_ready_room(key: u32) -> bool {
 }
 
 fn deed_lines(bits: u32) -> Vec<String> {
-    DEED_KEYS.iter().copied().chain([crate::shoprooms::gallery::KEY]).chain(ISLAND_DEEDS)
+    DEED_KEYS.iter().copied().chain(OWN_DOORS.iter().map(|h| h.key)).chain([crate::shoprooms::gallery::KEY]).chain(ISLAND_DEEDS)
         .filter(|&key| deed_bit(key).is_some_and(|bit| bits & bit != 0))
         .map(|key| format!("h {key:08x}")).collect()
 }
@@ -434,8 +444,8 @@ pub(crate) fn buy_deed(key: u32, price: u32) {
     } else if island {
         if crate::shopisland::refusal(key).is_some() { return; }
         crate::shopisland::upgrade(key).map_or(crate::shopisland::NAME, |(name, _)| name)
-    } else if let Some(w) = WAYS.iter().find(|w| w.key == key) {
-        w.name
+    } else if let Some(name) = WAYS.iter().find(|w| w.key == key).map(|w| w.name).or_else(|| OWN_DOORS.iter().find(|h| h.key == key).map(|h| h.name)) {
+        name
     } else {
         return;
     };
@@ -444,7 +454,7 @@ pub(crate) fn buy_deed(key: u32, price: u32) {
             // A purchased row leaves the enabled list. Keep a repeat press
             // on the free marker instead of the next unpaid improvement.
             larp_hle::settings::shop::focus_first_action(crate::shopisland::KEY);
-        } else if key == crate::shoprooms::gallery::KEY {
+        } else if key == crate::shoprooms::gallery::KEY || OWN_DOORS.iter().any(|h| h.key == key) {
             NEW_DEED.store(true, Ordering::Release);
             crate::shopmap::refresh();
         } else {
@@ -452,7 +462,8 @@ pub(crate) fn buy_deed(key: u32, price: u32) {
         }
         let paid = crate::shopmoney::money(i64::from(price));
         tracing::info!("shop house: done: {}: bought for {paid}, mod deed {key:08x}", name);
-        larp_hle::settings::shop::status(format!("{} is now yours, for {paid}.", name));
+        let how = if OWN_DOORS.iter().any(|h| h.key == key) { " Its doors open when you walk up to them." } else { "" };
+        larp_hle::settings::shop::status(format!("{name} is now yours, for {paid}.{how}"));
     }
 }
 
@@ -573,6 +584,28 @@ unsafe fn find_door(image: usize, w: &Way) -> Option<[f32; 4]> {
 
 /// How near (metres, flat) the door or the place inside must be.
 const NEAR: f32 = 2.5;
+
+/// Inside, near the way out, while the game offers an action of its own there.
+pub(crate) fn stand_closer(name: &str) -> String {
+    format!("To leave {name}, stand right where you came in.")
+}
+
+/// The homes whose way in was told, and since when.
+static HINT: Mutex<Vec<(usize, u64)>> = Mutex::new(Vec::new());
+
+/// Where the mod lets him in is not always the door he sees (the trailer's is at its other end, run 20): told for 8 s when he
+/// comes within 15 m of it on foot, and again only after he was 25 m away from that home, however he went there. `near`: his
+/// homes and how far the way into each is.
+fn way_hint(told: &mut Vec<(usize, u64)>, near: &[(usize, f32)], on_foot: bool, now: u64) -> Option<usize> {
+    told.retain(|t| near.iter().any(|n| n.0 == t.0 && n.1 < 25.0));
+    let &(i, _) = near.iter().filter(|n| on_foot && n.1 < 15.0).min_by(|a, b| a.1.total_cmp(&b.1))?;
+    if !told.iter().any(|t| t.0 == i) {
+        told.push((i, now));
+    }
+    let since = told.iter().find(|t| t.0 == i)?.1;
+    (now < since + 8_000).then_some(i)
+}
+
 /// How long the interior may take to be ready before the move anyway (run
 /// 97: 3 s was too short for the Keys house; the player stood on its patio).
 const READY_WAIT_MS: u64 = 8000;
@@ -583,7 +616,7 @@ enum Where {
     Entering { i: usize, since: u64, interior: i32, from: [f32; 4] },
     Inside { i: usize, interior: i32, from: [f32; 4], since: u64 },
     /// Y was held to leave way `i`: the door area loads, then he is put there.
-    Leaving { i: usize, since: u64, from: [f32; 4], scene: bool },
+    Leaving { i: usize, interior: i32, since: u64, from: [f32; 4], scene: bool },
 }
 
 struct State {
@@ -603,6 +636,8 @@ struct State {
     probed: Vec<usize>,
     session: (u64, [u64; 2]),
     access: doors::Access,
+    #[cfg(feature = "ps5")]
+    keys: doors::own::Keys,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -656,6 +691,11 @@ pub(crate) fn upper_room(key: u32, [x, y, z]: [f32; 3]) -> Option<([f32; 3], f32
     ((x - gym[0]).hypot(y - gym[1]) <= 10.0).then_some((gym, 10.0))
 }
 
+/// Rooms so small that the street door is within reach of the bed: only the room tells inside from outside.
+fn beside_the_door(key: u32) -> bool {
+    !matches!(key, VICE_SEVEN_CONDO | SKY_LOFT | EAST_GRACE | MOTOR_LODGE | CUBA_UPSTAIRS | STAR_POINT | STARFISH_MANSION | TALLALOKO_BUNGALOW)
+}
+
 // A save load or character change discards the previous visit. If the new
 // owner is already inside, restore the Leave action without moving anyone.
 // Resolve the shell at the current way's actual landing each time. The
@@ -665,12 +705,15 @@ fn resumed_visit(
     owned: &[bool],
     ready: bool,
     now: u64,
-    inspect: impl FnOnce([f32; 4]) -> (i32, i32, bool),
+    mut inspect: impl FnMut([f32; 4]) -> (i32, i32, bool),
 ) -> Option<Where> {
     if !ready {
         return None;
     }
-    let (i, w) = WAYS.iter().enumerate().find(|(i, w)| {
+    let center = |w: &Way| if matches!(w.key, STARFISH_MANSION | TALLALOKO_BUNGALOW) {
+        [w.interior[0], w.interior[1], w.interior[2], 0.0]
+    } else { w.inside() };
+    let mut near: Vec<_> = WAYS.iter().enumerate().filter(|(i, w)| {
         let radius = match w.key {
             VICE_SEVEN_CONDO => 10.0,
             SKY_LOFT => 22.0,
@@ -679,21 +722,26 @@ fn resumed_visit(
             STAR_POINT => 26.0,
             STARFISH_MANSION => 30.0,
             TALLALOKO_BUNGALOW => 12.0,
+            // PS5: a save by the bed is loaded in the bedroom, and the mod is started after that. Without the visit there is no
+            // line to leave by. The room itself is compared below, so this is only not to ask at every step in the street.
+            // Not a business: it has a way in of its own, by which he may have come.
+            _ if cfg!(feature = "ps5") && is_home(w) => 25.0,
             _ => return false,
         };
         // Check the furnished rooms as well as the foyer of a large home.
         // The native interior must still match the entrance below.
         let floors = if matches!(w.key, STAR_POINT | STARFISH_MANSION | TALLALOKO_BUNGALOW) { 6.0 } else { 3.0 };
-        let center = if matches!(w.key, STARFISH_MANSION | TALLALOKO_BUNGALOW) {
-            [w.interior[0], w.interior[1], w.interior[2], 0.0]
-        } else { w.inside() };
-        owned.get(*i) == Some(&true) && (pos[2] - w.interior[2]).abs() < floors
-            && flat(pos, center) < radius && w.approach(pos).1.is_none()
-    })?;
-    let anchor = upper_room(w.key, pos).map_or_else(|| w.shell_anchor(), |([x, y, z], _)| [x, y, z, 0.0]);
-    let (interior, here, on_foot_and_loaded) = inspect(anchor);
-    (on_foot_and_loaded && interior != 0 && here == interior)
-        .then(|| Where::Inside { i, interior, from: w.street(), since: now })
+        owned.get(*i) == Some(&true) && (pos[2] - w.interior[2]).abs().min((pos[2] - center(w)[2]).abs()) < floors
+            && flat(pos, center(w)) < radius && (w.approach(pos).1.is_none() || (cfg!(feature = "ps5") && beside_the_door(w.key)))
+    }).collect();
+    // Two homes can be that close together: the room decides, the nearest is asked first.
+    near.sort_by(|a, b| flat(pos, center(a.1)).total_cmp(&flat(pos, center(b.1))));
+    near.into_iter().find_map(|(i, w)| {
+        let anchor = upper_room(w.key, pos).map_or_else(|| w.shell_anchor(), |([x, y, z], _)| [x, y, z, 0.0]);
+        let (interior, here, on_foot_and_loaded) = inspect(anchor);
+        (on_foot_and_loaded && interior != 0 && here == interior)
+            .then(|| Where::Inside { i, interior, from: w.street(), since: now })
+    })
 }
 
 // GuardDrive: the lawn at the blip is a full storey below the veranda.
@@ -809,6 +857,8 @@ pub(crate) fn tick(image: usize, handler: usize) {
         *guard = Some(State {
             at: Where::Outside, shots: Vec::new(), owned: vec![false; WAYS.len()], owned_at: 0, pinned: None, gym_pin: None, doors_found: false, probing: None, probed: Vec::new(),
             session: (0, [0; 2]), access: doors::Access::default(),
+            #[cfg(feature = "ps5")]
+            keys: doors::own::Keys::default(),
         });
     }
     if let Some(s) = guard.as_mut() {
@@ -860,6 +910,59 @@ unsafe fn put(image: usize, me: [u64; 2], to: [f32; 4]) {
     crate::shophud::note_jump();
 }
 
+/// While the place loads (8 s at most) a cutscene may begin, he may die or get into a car, another player or save may come: then
+/// nobody is put anywhere. Asked on each tick, and once more in one go with [`put`]: the game may go on between two calls.
+///
+/// # Safety
+/// As `call`.
+#[cfg(all(feature = "ps5", feature = "split"))]
+unsafe fn called_off(image: usize, me: [u64; 2], s: &mut State, now: u64) -> bool {
+    // SAFETY: by contract, throughout.
+    unsafe {
+        if !matches!(s.at, Where::Entering { .. } | Where::Leaving { .. }) {
+            return false;
+        }
+        let same = s.session == (crate::modsave::generation(), me) && crate::shop::who(image)[..2] == me;
+        if same && crate::ps5::hands::at_leisure(image) {
+            return false;
+        }
+        s.at = match s.at {
+            Where::Leaving { i, interior, from, scene, .. } => {
+                if scene {
+                    call(image + LOAD_SCENE_STOP, &[]);
+                }
+                if same { Where::Inside { i, interior, from, since: now } } else { Where::Outside }
+            }
+            Where::Entering { i, .. } => {
+                crate::shoprooms::cancel_prepare(WAYS[i].key);
+                Where::Outside
+            }
+            _ => Where::Outside,
+        };
+    }
+    crate::shopprompt::offer(Source::Door, None);
+    tracing::info!("shop entry: called off while the place loaded: the player is needed, or it is another one");
+    true
+}
+
+/// [`put`] at the end of the loading. False: it was called off at the last moment.
+///
+/// # Safety
+/// As `call`.
+unsafe fn put_loaded(image: usize, me: [u64; 2], to: [f32; 4], s: &mut State, now: u64) -> bool {
+    #[cfg(not(all(feature = "ps5", feature = "split")))]
+    let _ = (s, now);
+    // SAFETY: by contract.
+    crate::shop::in_one_go(|| unsafe {
+        #[cfg(all(feature = "ps5", feature = "split"))]
+        if called_off(image, me, s, now) {
+            return false;
+        }
+        put(image, me, to);
+        true
+    })
+}
+
 /// # Safety
 /// As `call`.
 unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
@@ -867,6 +970,8 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
     unsafe {
         let me = call(handler, &[]);
         if me[0] == 0 && me[1] == 0 {
+            #[cfg(feature = "ps5")]
+            doors::own::give_back(image);
             return;
         }
         let me = [me[0], me[1]];
@@ -921,12 +1026,23 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
             }
         }
         let generation = crate::modsave::generation();
+        #[cfg(all(feature = "ps5", feature = "split"))]
+        if called_off(image, me, s, now) {
+            return;
+        }
         if s.session != (generation, me) {
             // Never reuse a panel handle or an in-progress terrace move in
             // another world, or a character's deed on the next character.
             if s.session.0 != generation {
                 s.gym_pin = None; // An interior handle belongs to the old world.
+                s.pinned = None;
+                HINT.lock().unwrap_or_else(|e| e.into_inner()).clear();
                 s.access = doors::Access::default();
+                // So does a visit. One that goes on in the new world is found again below, if the home is his there.
+                #[cfg(feature = "ps5")]
+                {
+                    s.at = Where::Outside;
+                }
             } else {
                 s.access.reset_player();
             }
@@ -998,8 +1114,21 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
             tracing::info!("shop entry: Starfish gym {gym:#x} released");
         }
         let owner = nearby_owner(pos, &s.owned, ready);
+        // PS5: the doors in the list of homes are looked after there, all the others here.
+        #[cfg(feature = "ps5")]
+        {
+            #[cfg(feature = "split")]
+            let free = crate::ps5::hands::at_leisure(image);
+            #[cfg(not(feature = "split"))]
+            let free = call(image + IN_ANY_VEHICLE, &[me[0], me[1], 0, 0, 0])[0] & 0xff == 0;
+            let has = &s.owned;
+            s.keys.tick(image, now, generation, pos, free, |key| {
+                ready && if is_deed(key) { owned(key) } else { WAYS.iter().position(|w| w.key == key).is_some_and(|i| has[i]) }
+            });
+        }
+        let owner_of_doors = owner.filter(|&i| !cfg!(feature = "ps5") || !matches!(WAYS[i].key, BELVILLE));
         if ready {
-            s.access.tick(image, now, owner.map(|i| WAYS[i].key), pos);
+            s.access.tick(image, now, owner_of_doors.map(|i| WAYS[i].key), pos);
         } else {
             s.access = doors::Access::default();
         }
@@ -1100,6 +1229,12 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                 match at_door {
                     Some((i, distance, heading)) => {
                         crate::shopprompt::offer(Source::Door, Some((distance, format!("Hold Y   Enter {}", WAYS[i].name))));
+                        {
+                            // He knows this one now.
+                            let mut told = HINT.lock().unwrap_or_else(|e| e.into_inner());
+                            told.retain(|t| t.0 != i);
+                            told.push((i, 0));
+                        }
                         if pressed || medical {
                             let mut interior = s.pinned.filter(|p| p.0 == i).map_or(0, |p| p.1);
                             if interior == 0 {
@@ -1119,7 +1254,14 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                             s.at = Where::Entering { i, since: now, interior, from };
                         }
                     }
-                    None => crate::shopprompt::offer(Source::Door, None),
+                    None => {
+                        let near: Vec<_> = approaches(pos, &s.owned, ready)
+                            .filter(|(i, ..)| is_home(&WAYS[*i]) && (pos[2] - WAYS[*i].street()[2]).abs() < 6.0)
+                            .map(|(i, d, _)| (i, d)).collect();
+                        let hint = way_hint(&mut HINT.lock().unwrap_or_else(|e| e.into_inner()), &near, !in_vehicle, now).filter(|_| cfg!(feature = "ps5"));
+                        // As if far away: a line with something to hold a button for always goes before it.
+                        crate::shopprompt::offer(Source::Door, hint.map(|i| (f32::MAX, format!("To enter {}, go to its house icon on the map.", WAYS[i].name))));
+                    }
                 }
             }
             Where::Entering { i, since, mut interior, from } => {
@@ -1148,7 +1290,9 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                     larp_hle::settings::shop::status("Property still loading. Try the door again.");
                     tracing::warn!("shop entry: {} not ready, stayed outside", WAYS[i].name);
                 } else if ready && furnished || now >= since + READY_WAIT_MS {
-                    put(image, me, WAYS[i].inside());
+                    if !put_loaded(image, me, WAYS[i].inside(), s, now) {
+                        return;
+                    }
                     tracing::info!("shop entry: {} entered after {} ms (interior ready {ready})", WAYS[i].name, now - since);
                     s.shots.extend([now + 3000, now + 8000]);
                     crate::shopprompt::offer(Source::Door, Some((0.0, format!("Hold Y   Leave {}", WAYS[i].name))));
@@ -1175,10 +1319,13 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                         let scene = call(image + LOAD_SCENE_SPHERE, &[p[0], p[1], u64::from(50f32.to_bits()), 0])[0] & 0xff != 0;
                         tracing::info!("shop entry: Y inside {}: the door area is loaded first (load scene started {scene})", w.name);
                         crate::shopprompt::offer(Source::Door, Some((0.0, format!("Leaving {}.", w.name))));
-                        s.at = Where::Leaving { i, since: now, from, scene };
+                        s.at = Where::Leaving { i, interior, since: now, from, scene };
                     }
                 } else {
-                    crate::shopprompt::offer(Source::Door, None);
+                    // PS5: the line said "Leave" a step ago; it says where to stand instead of going without a word.
+                    // It has no "Hold Y", so the button stays the game's.
+                    let near = cfg!(feature = "ps5") && flat(pos, w.inside()) < NEAR && (pos[2] - w.inside()[2]).abs() < vertical;
+                    crate::shopprompt::offer(Source::Door, near.then(|| (flat(pos, w.inside()), stand_closer(w.name))));
                     // Out another way: 60 m off, or outdoors at another owned
                     // home's door (run 177: the motel suite's door, 12 m from
                     // the motel room, offered nothing while he still counted
@@ -1196,10 +1343,12 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                     }
                 }
             }
-            Where::Leaving { i, since, from, scene } => {
+            Where::Leaving { i, since, from, scene, .. } => {
                 let loaded = scene && call(image + IS_LOAD_SCENE_LOADED, &[])[0] & 0xff != 0;
                 if loaded || !scene || now >= since + LEAVE_WAIT_MS {
-                    put(image, me, from);
+                    if !put_loaded(image, me, from, s, now) {
+                        return;
+                    }
                     if scene {
                         call(image + LOAD_SCENE_STOP, &[]);
                     }
@@ -1356,6 +1505,48 @@ mod resume_tests {
     }
 
     #[test]
+    fn the_way_in_is_told_once_for_each_visit() {
+        let mut t = Vec::new();
+        let one = |t: &mut Vec<_>, d: f32, now| way_hint(t, &[(3, d)], true, now);
+        assert_eq!(one(&mut t, 20.0, 50_000), None);
+        assert_eq!(one(&mut t, 14.0, 51_000), Some(3));
+        assert_eq!(one(&mut t, 9.0, 58_000), Some(3));
+        assert_eq!(one(&mut t, 9.0, 59_000), None, "8 s are enough");
+        assert_eq!(one(&mut t, 24.0, 60_000), None);
+        assert_eq!(one(&mut t, 14.0, 61_000), None, "he did not go away");
+        assert_eq!(way_hint(&mut t, &[(3, 40.0)], false, 62_000), None);
+        assert_eq!(way_hint(&mut t, &[(3, 14.0)], false, 63_000), None, "in a car nothing is told");
+        assert_eq!(one(&mut t, 14.0, 64_000), Some(3), "he was away, by car");
+        // At the way in itself, or just out of the home: nothing to tell.
+        t = vec![(3, 0)];
+        assert_eq!(way_hint(&mut t, &[(3, 5.0), (4, 9.0)], true, 70_000), None);
+        assert_eq!(way_hint(&mut t, &[(3, 9.0), (4, 5.0)], true, 71_000), Some(4), "another home");
+        assert_eq!(way_hint(&mut t, &[(3, 5.0), (4, 9.0)], true, 72_000), None);
+        assert_eq!(way_hint(&mut t, &[(3, 9.0), (4, 5.0)], true, 300_000), None, "not in turn, however long he stays");
+    }
+
+    #[cfg(feature = "ps5")]
+    #[test]
+    fn a_start_beside_the_bed_of_any_home_finds_the_way_out() {
+        let owned = vec![true; WAYS.len()];
+        let trailer = WAYS.iter().find(|w| w.key == 0x3bbf_01dd).unwrap();
+        // The room is so small that all of it is beside the door outside (run 20).
+        let [x, y, ..] = trailer.street();
+        let bed = [x, y, trailer.interior[2]];
+        assert!(trailer.approach(bed).1.is_some());
+        let visit = resumed_visit(bed, &owned, true, 7, |_| (0x5b501, 0x5b501, true));
+        assert!(matches!(visit, Some(Where::Inside { i, from, .. }) if WAYS[i].key == trailer.key && from == trailer.street()));
+        // Outside at the door, or in another room: no visit.
+        assert!(resumed_visit(bed, &owned, true, 7, |_| (0x5b501, 0, true)).is_none());
+        assert!(resumed_visit(bed, &owned, true, 7, |_| (0x5b501, 0x77, true)).is_none());
+        for w in WAYS.iter().filter(|w| is_home(w) && !needs_ready_room(w.key) && w.key != PENTHOUSE) {
+            let [x, y, z, _] = w.inside();
+            let visit = resumed_visit([x, y, z], &owned, true, 7, |_| (5, 5, true));
+            assert!(matches!(visit, Some(Where::Inside { i, .. }) if WAYS[i].key == w.key), "{}", w.name);
+        }
+    }
+
+    #[test]
     fn restored_owners_leave_through_their_own_exterior() {
         // NewHomes 080957: both Vice Seven properties are owned.
         let mut owned = vec![true; WAYS.len()];
@@ -1376,9 +1567,10 @@ mod resume_tests {
             assert_eq!((which, interior, from, since), (i, shell, door, 1234));
             assert!(flat(pos, WAYS[which].inside()) < NEAR);
             assert!(resumed_visit(pos, &owned, false, 0, |_| unreachable!()).is_none());
-            assert!(resumed_visit([door[0], door[1], door[2]], &owned, true, 0, |_| unreachable!()).is_none());
+            assert!(resumed_visit([door[0], door[1], door[2]], &owned, true, 0, |_| (7, 0, true)).is_none());
             owned[i] = false;
-            assert!(resumed_visit(pos, &owned, true, 0, |_| unreachable!()).is_none());
+            // A home next door may be asked; it is another room.
+            assert!(resumed_visit(pos, &owned, true, 0, |_| (7, shell, true)).is_none());
             owned[i] = true;
         }
     }
@@ -1515,6 +1707,13 @@ mod belville_tests {
         assert_eq!(read_deeds(&["f 504d4801 1".into(), "h 398a64a7".into(), "h 504d4801 invalid".into(), "h 504d48ff".into()]), 0);
         assert_eq!(read_deeds(&["h 504d4801".into(), "h 504d4801".into()]), 1);
         assert!(DEED_KEYS.len() + ISLAND_DEEDS.len() <= u32::BITS as usize);
+        // Every deed has a bit of its own.
+        let all: Vec<u32> = DEED_KEYS.iter().copied().chain(OWN_DOORS.iter().map(|h| h.key)).chain([crate::shoprooms::gallery::KEY]).chain(ISLAND_DEEDS).collect();
+        assert_eq!(all.iter().filter_map(|&k| deed_bit(k)).fold(0, |b, bit| b | bit).count_ones() as usize, all.len());
+        for &key in &all {
+            let bits = deed_bit(key).unwrap() | 1 << 31;
+            assert_eq!(read_deeds(&deed_lines(bits)), bits, "{key:08x}");
+        }
         assert!(!needs_ready_room(crate::shopisland::KEY));
         for bits in (0..(1u32 << DEED_KEYS.len())).flat_map(|b| [b, b | (1 << 31)]) {
             let lines = deed_lines(bits);

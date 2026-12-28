@@ -46,13 +46,17 @@ const MAKE: Addr = internal::TEXT_MAKE;
 const GET_TEXT: Addr = internal::TEXT_GET;
 const RELEASE: Addr = internal::TEXT_RELEASE;
 const LABEL_VTABLE: Addr = internal::LABEL_VTABLE;
+/// The longest text taken, with its closing 0.
+const TEXT: usize = 192;
 /// A text-block hint that names no block: every loaded block is searched.
 const NO_HINT: u64 = 0xffff_ffff_0000_0000;
 /// The PE time stamp of build 1794606036.
+#[cfg(not(feature = "ps5"))]
 const BUILD: u32 = 0x6af7_83d4;
 
 /// The first bytes of the functions called directly (not natives): this
 /// build's, checked before the first call.
+#[cfg(not(feature = "ps5"))]
 const PROLOGUES: [(Addr, &[u8]); 5] = [
     (LOCK, &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28]),
     (UNLOCK, &[0x48, 0x8b, 0x01, 0xff, 0x49, 0x10]),
@@ -78,7 +82,9 @@ const _: () = assert!(ALT_NAME == joaat(b"label_type_alt_name") && LABEL == joaa
 /// strings while the script thread waits.)
 const START_MS: u64 = 20_000;
 const PERIOD_MS: u64 = 2_000;
-const PER_TICK: usize = 16;
+const PER_TICK: usize = 8;
+/// Between steps of the first pass: the lists show the found names only after it.
+const FIRST_PERIOD_MS: u64 = 250;
 const MAX_PASSES: u32 = 20;
 /// Longest name the menu's row shows (its value column starts 32 on).
 const MAX_SHOWN: usize = 31;
@@ -97,7 +103,7 @@ const fn joaat(name: &[u8]) -> u32 {
     h.wrapping_add(h << 15)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -118,6 +124,7 @@ fn read(at: usize, len: usize) -> Option<Vec<u8>> {
     (ok != 0 && got == len).then_some(to)
 }
 
+#[cfg(not(feature = "ps5"))]
 fn read_u32(at: usize) -> Option<u32> {
     read(at, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
@@ -149,6 +156,26 @@ fn c_string(at: usize, cap: usize) -> Option<Vec<u8>> {
 
 /// Why this build is not the one the offsets are for, if it is not.
 pub(crate) fn build_check(image: usize) -> Result<(), String> {
+    // The loader has checked the version. What only names and labels need is
+    // asked by `can_name`.
+    #[cfg(feature = "ps5")]
+    return if image != 0 && crate::modaddr::resolving() { Ok(()) } else { Err("no PS5 addresses".into()) };
+    #[cfg(not(feature = "ps5"))]
+    build_check_pc(image)
+}
+
+/// Whether the text functions may be called.
+pub(crate) fn can_name(image: usize) -> Result<(), String> {
+    build_check(image)?;
+    #[cfg(feature = "ps5")]
+    if !crate::modaddr::present(&[LOCK, UNLOCK, COMMAND_LOCK, MAKE, GET_TEXT, RELEASE, LABEL_VTABLE]) {
+        return Err("the game's text functions have no PS5 address yet".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "ps5"))]
+fn build_check_pc(image: usize) -> Result<(), String> {
     if read(image, 2).as_deref() != Some(b"MZ") {
         return Err("no image header".into());
     }
@@ -201,15 +228,6 @@ fn the_build_check_takes_a_hook_on_the_lock_only() {
     assert!(build_check(t.0).is_err());
 }
 
-/// What a native handler is given (as in `shop.rs`).
-#[repr(C)]
-struct Context {
-    args: *mut u64,
-    results: *mut u64,
-    argc: i32,
-    reserved: u32,
-}
-
 /// The first result cell of the native handler at `at` called with `args`
 /// (at most 8).
 ///
@@ -217,17 +235,8 @@ struct Context {
 /// On a script thread of the title, inside a native call; `at` is a native
 /// handler of this build and `args` are what it takes.
 unsafe fn native(at: usize, args: &[u64]) -> u64 {
-    if at < 0x1_0000 {
-        return 0;
-    }
-    let mut cells = [0u64; 8];
-    cells[..args.len()].copy_from_slice(args);
-    let mut results = [0u64; 4];
-    let mut context = Context { args: cells.as_mut_ptr(), results: results.as_mut_ptr(), argc: args.len() as i32, reserved: 0 };
     // SAFETY: by contract.
-    let handler: extern "win64" fn(*mut Context) = unsafe { std::mem::transmute(at) };
-    handler(&mut context);
-    results[0]
+    unsafe { crate::shop::call(at, args)[0] }
 }
 
 /// Set when a label string was not what this build makes: no more calls.
@@ -242,30 +251,38 @@ pub(crate) unsafe fn text_of(image: usize, label: u32) -> Option<Vec<u8>> {
     if label == 0 || WRONG.load(Ordering::Relaxed) {
         return None;
     }
-    type Lock = unsafe extern "win64" fn(usize);
-    type Make = unsafe extern "win64" fn(*mut u64, u64, u32, *const u8, u8, i32, *const u8) -> u8;
-    type GetText = unsafe extern "win64" fn(usize, u8) -> usize;
-    type Release = unsafe extern "win64" fn(usize);
+    #[cfg(feature = "ps5")]
+    can_name(image).ok()?;
+    type Lock = unsafe extern "C" fn(usize);
+    type Make = unsafe extern "C" fn(*mut u64, u64, u32, *const u8, u8, i32, *const u8) -> u8;
+    #[cfg(not(feature = "ps5"))]
+    type GetText = unsafe extern "C" fn(usize, u8) -> usize;
+    /// The PS5's copies the text (string, to, room, 0) and writes "" when there is none.
+    #[cfg(feature = "ps5")]
+    type GetText = unsafe extern "C" fn(usize, *mut u8, i32, u8);
+    type Release = unsafe extern "C" fn(usize);
     // SAFETY: functions of this build with these shapes (build_check).
     let (lock, unlock, make, get_text, release) = unsafe {
         (
-            std::mem::transmute::<usize, Lock>(image + LOCK),
-            std::mem::transmute::<usize, Lock>(image + UNLOCK),
-            std::mem::transmute::<usize, Make>(image + MAKE),
-            std::mem::transmute::<usize, GetText>(image + GET_TEXT),
-            std::mem::transmute::<usize, Release>(image + RELEASE),
+            std::mem::transmute::<usize, Lock>(crate::modaddr::function(image + LOCK)),
+            std::mem::transmute::<usize, Lock>(crate::modaddr::function(image + UNLOCK)),
+            std::mem::transmute::<usize, Make>(crate::modaddr::function(image + MAKE)),
+            std::mem::transmute::<usize, GetText>(crate::modaddr::function(image + GET_TEXT)),
+            std::mem::transmute::<usize, Release>(crate::modaddr::function(image + RELEASE)),
         )
     };
+    /// The holder's cell with the string: a counted pointer is just that pointer on the PS5.
+    const STRING: usize = if cfg!(feature = "ps5") { 0 } else { 1 };
     let mut holder = [0u64; 2];
     // SAFETY: what native 0x37589b0 does on a script thread: the command
-    // lock, the pooled label string made into holder+8 (only that cell is
+    // lock, the pooled label string made into holder+8 (on the PS5 holder+0; only that cell is
     // read and written), the lock given back.
     unsafe {
         lock(image + COMMAND_LOCK);
         make(holder.as_mut_ptr(), NO_HINT, label, std::ptr::null(), 0, 0, std::ptr::null());
         unlock(image + COMMAND_LOCK);
     }
-    let string = holder[1] as usize;
+    let string = holder[STRING] as usize;
     if string == 0 {
         return None;
     }
@@ -278,8 +295,17 @@ pub(crate) unsafe fn text_of(image: usize, label: u32) -> Option<Vec<u8>> {
     // SAFETY: a label string of this build, counted for us: its text (null
     // when there is none), then our count given back.
     unsafe {
-        let text = get_text(string, 0);
-        let bytes = if text == 0 { None } else { c_string(text, 192) };
+        #[cfg(not(feature = "ps5"))]
+        let bytes = match get_text(string, 0) {
+            0 => None,
+            text => c_string(text, TEXT),
+        };
+        #[cfg(feature = "ps5")]
+        let bytes = {
+            let mut text = [0u8; TEXT];
+            get_text(string, text.as_mut_ptr(), TEXT as i32, 0);
+            text.split(|&b| b == 0).next().map(<[u8]>::to_vec)
+        };
         release(string);
         bytes.filter(|b| !b.is_empty())
     }
@@ -496,6 +522,8 @@ struct State {
     finished: bool,
     /// The names last given to the menu.
     given: Vec<(u32, String)>,
+    /// Found in this pass, not given yet.
+    fresh: Vec<(u32, String)>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -519,7 +547,7 @@ pub(crate) fn tick(image: usize) {
         // First call: the list, the switches, the build.
         let list = menu::catalog();
         let off = std::env::var("LARP_SHOP_NAMES").as_deref() == Ok("0");
-        let check = build_check(image);
+        let check = can_name(image);
         if list.is_empty() || off || check.is_err() {
             if let Err(why) = check {
                 tracing::warn!("shop names summary: off: {why}");
@@ -537,7 +565,7 @@ pub(crate) fn tick(image: usize) {
         if !first.is_empty() {
             menu::rename(first.clone());
         }
-        *state = Some(State { wants, cursor: 0, passes: 0, typed: false, finished: false, given: first });
+        *state = Some(State { wants, cursor: 0, passes: 0, typed: false, finished: false, given: first, fresh: Vec::new() });
         NEXT_MS.store(now + START_MS, Ordering::Relaxed);
         tracing::info!("shop names summary: looking up the title's names for {} rows from {} s on", list.len(), START_MS / 1000);
         drop(state);
@@ -552,6 +580,9 @@ pub(crate) fn tick(image: usize) {
         }
         // SAFETY: as above.
         unsafe { step(image, s) };
+        if s.passes == 0 {
+            NEXT_MS.store(now + FIRST_PERIOD_MS, Ordering::Relaxed);
+        }
         if s.finished {
             OFF.store(true, Ordering::Relaxed);
         }
@@ -586,6 +617,7 @@ unsafe fn probe(image: usize) {
 /// As [`text_of`].
 unsafe fn step(image: usize, s: &mut State) {
     let mut done = 0;
+    let had = s.fresh.len();
     while done < PER_TICK && s.cursor < s.wants.len() {
         let w = &mut s.wants[s.cursor];
         s.cursor += 1;
@@ -627,12 +659,19 @@ unsafe fn step(image: usize, s: &mut State) {
         }
         w.why = why;
         w.name = name;
+        s.fresh.extend(w.name.as_deref().map(|n| (w.key, cut(n, MAX_SHOWN))));
+    }
+    // The PS5's pages do not wait for all 722 rows, which takes about 90 s there: the vehicles come first, and when no
+    // more names follow, those found are given in one go. Two with one name are told apart after the pass, below.
+    if cfg!(feature = "ps5") && s.fresh.len() == had && had != 0 {
+        menu::rename(std::mem::take(&mut s.fresh));
     }
     if s.cursor < s.wants.len() {
         return;
     }
     // A whole pass: names to the menu, one line per row.
     s.cursor = 0;
+    s.fresh.clear(); // given below with their tags
     s.passes += 1;
     let mut renames = Vec::new();
     for w in &s.wants {

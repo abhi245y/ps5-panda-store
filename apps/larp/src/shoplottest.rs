@@ -376,13 +376,13 @@ unsafe fn plate_bytes(image: usize, v: [u64; 2]) -> Option<[u8; 8]> {
     // SAFETY: the title's own lookups, read only (no writes in either: their
     // disassembly), on a script thread with a live handle.
     unsafe {
-        let of_handle: extern "win64" fn(*const u64) -> usize = std::mem::transmute(at);
+        let of_handle: extern "C" fn(*const u64) -> usize = std::mem::transmute(at);
         let veh = of_handle(v.as_ptr());
         if veh == 0 {
             return None;
         }
         let id = u32_at(&read(veh + 0x9c, 4)?, 0);
-        let component: extern "win64" fn(u32) -> usize = std::mem::transmute(comp);
+        let component: extern "C" fn(u32) -> usize = std::mem::transmute(comp);
         let mc = component(id);
         if mc == 0 {
             return None;
@@ -446,7 +446,7 @@ pub(super) unsafe fn start_vehicle(image: usize, native: usize, key: u64, at: [f
             let r = call(image + CREATE_VEHICLE, &cells);
             let task = r[0] as usize;
             if task != 0 {
-                let pin: extern "win64" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
+                let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
                 pin(holder.as_mut_ptr(), task as u64);
             }
             task
@@ -471,8 +471,7 @@ pub(super) unsafe fn poll(image: usize, task: usize, holder: &mut [u64; 4], sinc
     let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
     // SAFETY: by contract.
     unsafe {
-        let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
-        unpin(holder.as_mut_ptr());
+        crate::shop::unpin(image + TASK_UNPIN, holder);
         let exists = entity[0] != 0 && call(image + DOES_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
         Some((if exists { entity } else { [0; 2] }, status))
     }
@@ -706,7 +705,7 @@ pub(super) unsafe fn tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64, w
                         let e = c.entity;
                         call(image + MISSION_ENTITY, &[e[0], e[1], 1, 1]);
                         let mut h = e;
-                        call(image + DELETE_VEHICLE, &[h.as_mut_ptr() as u64]);
+                        crate::shop::call_on(image + DELETE_VEHICLE, &mut h);
                         c.stage = Stage::Deleted;
                         asked += 1;
                     }

@@ -32,6 +32,15 @@ static VEHICLES: LazyLock<Vec<(u32, u64)>> = LazyLock::new(|| {
         .collect()
 });
 
+/// The name of a spec item's model ("comet7").
+#[cfg(feature = "ps5")]
+pub(crate) fn model_name(key: u32) -> Option<&'static str> {
+    include_str!("vehicles.tsv").lines().find_map(|line| {
+        let (item, name) = line.split_once('\t')?;
+        (u32::from_str_radix(item.trim_start_matches("0x"), 16).ok()? == key).then(|| name.trim())
+    })
+}
+
 /// The full model key for matching a physical vehicle with its spec item.
 pub(crate) fn vehicle_model(key: u32) -> Option<u64> {
     VEHICLES.iter().find(|v| v.0 == key).map(|v| v.1)

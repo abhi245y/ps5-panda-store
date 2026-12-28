@@ -15,7 +15,7 @@ const FUNCTION: [u8; 9] = [0x48, 0x8d, 0x04, 0x11, 0x48, 0x83, 0xc0, 0x01, 0xc3]
 /// The whole instructions a five-byte jump covers.
 const MOVED: usize = 8;
 
-type Function = extern "win64" fn(u64, u64) -> u64;
+type Function = extern "C" fn(u64, u64) -> u64;
 
 /// A detour is written with every other thread stopped, so two tests at once
 /// could stop each other.
@@ -97,7 +97,7 @@ fn theirs(target: usize) -> usize {
 }
 
 fn refused(target: usize) {
-    extern "win64" fn never(_: u64, _: u64) -> u64 {
+    extern "C" fn never(_: u64, _: u64) -> u64 {
         panic!("a refused hook ran")
     }
     let before = bytes(target, 16);
@@ -112,7 +112,7 @@ fn refused(target: usize) {
 #[test]
 fn a_clean_function_is_detoured_as_before() {
     static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
-    extern "win64" fn ours(a: u64, b: u64) -> u64 {
+    extern "C" fn ours(a: u64, b: u64) -> u64 {
         // SAFETY: the trampoline, stored before the hook could run.
         let then = unsafe { std::mem::transmute::<usize, Function>(ORIGINAL.load(Ordering::Acquire)) };
         then(a, b) * 2
@@ -135,7 +135,7 @@ fn a_clean_function_is_detoured_as_before() {
 #[test]
 fn another_modules_detour_is_chained_ours_first() {
     static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
-    extern "win64" fn ours(a: u64, b: u64) -> u64 {
+    extern "C" fn ours(a: u64, b: u64) -> u64 {
         // SAFETY: the other module's relay, stored before the hook could run.
         let then = unsafe { std::mem::transmute::<usize, Function>(ORIGINAL.load(Ordering::Acquire)) };
         then(a, b) * 2

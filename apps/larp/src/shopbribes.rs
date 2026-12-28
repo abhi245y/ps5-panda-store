@@ -467,6 +467,10 @@ pub(crate) fn detail(key: u32) -> Option<(String, String)> {
 pub(crate) fn live() -> Vec<(u32, menu::Live)> {
     let Ok(g) = STATE.try_lock() else { return Vec::new() };
     let Some(s) = g.as_ref() else {
+        #[cfg(feature = "ps5")]
+        if !crate::shop::named("shopbribes") {
+            return Vec::new(); // the part that would load it is not there: "Loading" for ever
+        }
         return vec![(CLEAR, menu::Live { button: Some("Clear wanted level".into()), disabled: true, tag: Some("Loading".into()), ..Default::default() })];
     };
     // A row that cannot be bought now: its button disabled with a short tag
@@ -1589,14 +1593,14 @@ pub(super) unsafe fn makers(image: usize, s: &mut Rooms, now: u64, pos: Point) {
                 if occupied(car) { let_go(car); return; }
                 call(image + SET_MISSION_ENTITY, &[car[0], car[1], 1, 1]);
                 let mut v = car;
-                call(image + DELETE_VEHICLE, &[v.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_VEHICLE, &mut v);
             }
         };
         let dismiss = |officer: Handle| {
             if exists(officer) {
                 call(image + SET_MISSION_ENTITY, &[officer[0], officer[1], 1, 1]);
                 let mut v = officer;
-                call(image + DELETE_PED, &[v.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_PED, &mut v);
             }
         };
         let ground = |[a, b]: Handle| {
@@ -1645,7 +1649,7 @@ pub(super) unsafe fn makers(image: usize, s: &mut Rooms, now: u64, pos: Point) {
                 if !occupied(car) {
                     call(image + SIREN, &[car[0], car[1], 0]);
                     call(image + SPECIAL_LIGHTS, &[car[0], car[1], 0]);
-                    call(image + super::lot::VEHICLE_RELEASE, &[car.as_mut_ptr() as u64]);
+                    crate::shop::call_on(image + super::lot::VEHICLE_RELEASE, &mut car);
                 }
             }
             if foot.is_some() {
@@ -1768,9 +1772,8 @@ pub(super) unsafe fn makers(image: usize, s: &mut Rooms, now: u64, pos: Point) {
                 return;
             }
             let e = [u64_at(&r, 0x28), u64_at(&r, 0x30)];
-            let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
             let mut h = holder;
-            unpin(h.as_mut_ptr());
+            crate::shop::unpin(image + TASK_UNPIN, &mut h);
             b.task = None;
             let post = b.posts.iter().position(|p| p.spot == spot && p.car == [0; 2]);
             let made = e[0] != 0 && call(image + DOES_EXIST, &[e[0], e[1]])[0] & 0xff != 0;
@@ -1811,9 +1814,8 @@ pub(super) unsafe fn makers(image: usize, s: &mut Rooms, now: u64, pos: Point) {
                 return;
             }
             let e = [u64_at(&r, 0x28), u64_at(&r, 0x30)];
-            let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
             let mut h = holder;
-            unpin(h.as_mut_ptr());
+            crate::shop::unpin(image + TASK_UNPIN, &mut h);
             b.otask = None;
             let post = b.posts.iter().position(|p| p.spot == spot && exists(p.car) && p.officer == [0; 2]);
             let made = e[0] != 0 && call(image + DOES_EXIST, &[e[0], e[1]])[0] & 0xff != 0;
@@ -1852,7 +1854,7 @@ pub(super) unsafe fn makers(image: usize, s: &mut Rooms, now: u64, pos: Point) {
             let task = with_program(image, maker.native, || {
                 let t = call(image + CREATE_PED, &cells)[0] as usize;
                 if t != 0 {
-                    let pin: extern "win64" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
+                    let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
                     pin(holder.as_mut_ptr(), t as u64);
                 }
                 t
@@ -1890,7 +1892,7 @@ pub(super) unsafe fn makers(image: usize, s: &mut Rooms, now: u64, pos: Point) {
             for mut p in seats {
                 if p != [0; 2] {
                     call(image + SET_MISSION_ENTITY, &[p[0], p[1], 1, 1]);
-                    call(image + DELETE_PED, &[p.as_mut_ptr() as u64]);
+                    crate::shop::call_on(image + DELETE_PED, &mut p);
                 }
             }
             view.guarding(spot);
@@ -1941,7 +1943,7 @@ pub(super) unsafe fn makers(image: usize, s: &mut Rooms, now: u64, pos: Point) {
         let task = with_program(image, maker.native, || {
             let t = call(image + CREATE_VEHICLE, &cells)[0] as usize;
             if t != 0 {
-                let pin: extern "win64" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
+                let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
                 pin(holder.as_mut_ptr(), t as u64);
             }
             t
@@ -1977,7 +1979,7 @@ unsafe fn patrol_cars_near(image: usize, pos: [f32; 3]) -> Vec<[u64; 2]> {
     let mut found: Vec<([u64; 2], f32)> = Vec::new();
     // SAFETY: by contract, throughout.
     unsafe {
-        let handle: extern "win64" fn(usize, *mut u64, i32) = std::mem::transmute(image + ENTITY_HANDLE);
+        let handle: extern "C" fn(usize, *mut u64, i32) = std::mem::transmute(crate::modaddr::function(image + ENTITY_HANDLE));
         for (model, at, entry) in vehicles_near(image, pos, 800.0) {
             let mut v = [0u64; 2];
             handle(entry, v.as_mut_ptr(), 2);
@@ -2026,7 +2028,7 @@ unsafe fn learn_police_items(image: usize, pos: [f32; 3]) {
     }
     // SAFETY: by contract, throughout.
     unsafe {
-        let handle: extern "win64" fn(usize, *mut u64, i32) = std::mem::transmute(image + ENTITY_HANDLE);
+        let handle: extern "C" fn(usize, *mut u64, i32) = std::mem::transmute(crate::modaddr::function(image + ENTITY_HANDLE));
         for (model, at, entry) in vehicles_near(image, pos, 400.0) {
             let mut v = [0u64; 2];
             handle(entry, v.as_mut_ptr(), 2);
@@ -2154,7 +2156,7 @@ unsafe fn sweep(image: usize, me: [u64; 2], pos: Point, to: Point, previous: Opt
             [0; 2]
         };
         let plan = side_roads(image, pos, to, previous, mine, reserve_phase, recent_road);
-        let handle: extern "win64" fn(usize, *mut u64, i32) = std::mem::transmute(image + ENTITY_HANDLE);
+        let handle: extern "C" fn(usize, *mut u64, i32) = std::mem::transmute(crate::modaddr::function(image + ENTITY_HANDLE));
         for (_, at, entry) in vehicles_near(image, pos, 90.0) {
             if !plan.in_traffic(at) {
                 continue;
@@ -2170,9 +2172,9 @@ unsafe fn sweep(image: usize, me: [u64; 2], pos: Point, to: Point, previous: Opt
                 continue;
             }
             call(image + SET_MISSION_ENTITY, &[driver[0], driver[1], 1, 1]);
-            call(image + DELETE_PED, &[driver.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + DELETE_PED, &mut driver);
             call(image + SET_MISSION_ENTITY, &[v[0], v[1], 1, 1]);
-            call(image + DELETE_VEHICLE, &[v.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + DELETE_VEHICLE, &mut v);
             n += 1;
         }
         BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).plan = Some(plan);
@@ -2233,7 +2235,7 @@ unsafe fn probe(image: usize, pos: [f32; 3], marker: Option<[f32; 3]>) {
             }
             tracing::info!("bribes probe: point {i} ({:.0} {:.0}): properties {props} density {} flags {:#x}; {}", p[0], p[1], density[0], flags[0], sides.join("; "));
         }
-        let handle: extern "win64" fn(usize, *mut u64, i32) = std::mem::transmute(image + ENTITY_HANDLE);
+        let handle: extern "C" fn(usize, *mut u64, i32) = std::mem::transmute(crate::modaddr::function(image + ENTITY_HANDLE));
         let near: Vec<String> = vehicles_near(image, pos, 60.0)
             .iter()
             .map(|(m, at, entry)| {
@@ -2309,7 +2311,7 @@ fn take_grace_ceiling(s: &mut State) -> Option<i32> {
 unsafe fn to_patrol_car(image: usize, me: [u64; 2], pos: [f32; 3]) -> bool {
     // SAFETY: by contract, throughout.
     unsafe {
-        let handle: extern "win64" fn(usize, *mut u64, i32) = std::mem::transmute(image + ENTITY_HANDLE);
+        let handle: extern "C" fn(usize, *mut u64, i32) = std::mem::transmute(crate::modaddr::function(image + ENTITY_HANDLE));
         let mut best: Option<([u64; 2], [f32; 3], f32)> = None;
         for (_, at, entry) in vehicles_near(image, pos, 300.0) {
             let mut v = [0u64; 2];

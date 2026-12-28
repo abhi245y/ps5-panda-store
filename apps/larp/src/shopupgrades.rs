@@ -209,6 +209,24 @@ pub(crate) fn is_ours(key: u32) -> bool {
     row_of(key).is_some()
 }
 
+/// Whether `key` is one upgrade of a business.
+#[cfg(feature = "ps5")]
+pub(crate) fn of_business(key: u32) -> bool {
+    matches!(row_of(key), Some(Row::Biz(_, Some(_))))
+}
+
+/// Whether the upgrade `key` is installed.
+#[cfg(feature = "ps5")]
+pub(crate) fn has(key: u32) -> bool {
+    row_of(key).and_then(|r| Some(bits(r) & upgrade(r)?.3 != 0)).unwrap_or(false)
+}
+
+/// An upgrade is being paid for, or that cannot be seen now.
+#[cfg(feature = "ps5")]
+pub(crate) fn paying() -> bool {
+    STATE.try_lock().map_or(true, |s| s.job.is_some())
+}
+
 /// Business `i`'s table row.
 fn biz_ups(i: usize) -> Option<&'static BizUps> {
     let key = super::BUSINESSES.get(i)?.key;
@@ -436,8 +454,10 @@ pub(crate) fn op_line(i: usize) -> Option<String> {
 // Buying.
 
 struct State {
-    asked: Option<u32>,
-    job: Option<(u64, u32, u32)>,
+    /// The upgrade, and who pressed Buy (`shop::who`).
+    asked: Option<(u32, [u64; 3])>,
+    /// The payment's ticket, the upgrade, its price, and who pays (`shop::who`).
+    job: Option<(u64, u32, u32, [u64; 3])>,
     /// LARP_UPGRADES_BUY: (key, moment, done); read once.
     tests: Option<Vec<(u32, u64, bool)>>,
 }
@@ -465,8 +485,8 @@ fn test_buys() -> Vec<(u32, u64, bool)> {
         .collect()
 }
 
-/// The menu asked for row `key`: checked, then charged on the next tick.
-pub(crate) fn ask(key: u32) {
+/// The menu asked for row `key`: checked, then `who` is charged on the next tick.
+pub(crate) fn ask(key: u32, who: [u64; 3]) {
     let Some(row) = row_of(key) else { return };
     let (_, place) = place(row);
     let Some((name, _, price, bit)) = upgrade(row) else {
@@ -499,7 +519,7 @@ pub(crate) fn ask(key: u32) {
         menu::status("Another purchase is in progress. Try again in a moment.");
         return;
     }
-    s.asked = Some(key);
+    s.asked = Some((key, who));
     menu::status_args("Paying {0} for the {1} at {2}.", &[&money(i64::from(price)), &lower(&name), &place]);
 }
 
@@ -528,35 +548,78 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
     if s.asked.is_none() && s.job.is_none() {
         return;
     }
-    if let (Some(key), None) = (s.asked, s.job) {
+    if let (Some((key, asker)), None) = (s.asked, s.job) {
         s.asked = None;
         let Some(row) = row_of(key) else { return };
         let Some((name, _, price, _)) = upgrade(row) else { return };
+        // This tick may be another moment of the game than the press. What is asked from here on is asked for this player;
+        // shopmoney::start refuses if the game has changed the player since.
+        // SAFETY: by contract; reads.
+        let who = unsafe { crate::shop::who(image) };
+        if cfg!(feature = "ps5") && (!crate::shop::may_pay(Some(asker), who) || !crate::modsave::ready()) {
+            tracing::warn!("upgrades: {name} not started: another player or another save than at the press");
+            menu::status_args("The {0} not bought. {1}", &[&lower(&name), &"The game changed the player."]);
+            return;
+        }
         if menu::free() {
             set(row, true);
             menu::status_args("Added the {0} for free.", &[&lower(&name)]);
             return;
         }
+        #[cfg(feature = "ps5")]
+        let inventory = who[2] as u32;
         // SAFETY: by contract; a native with no argument, then one with the ped.
+        #[cfg(not(feature = "ps5"))]
         let inventory = unsafe {
             let me = crate::shop::call(original, &[]);
             crate::shop::call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32
         };
+        // On the PS5 as a business (business::buy): on the disk before the first dollar, and what cannot be charged in full
+        // goes back.
         // SAFETY: by contract.
-        match unsafe { crate::shopmoney::start(image, inventory, Ask::Charge(price), "an upgrade") } {
-            Ok(t) => s.job = Some((t, key, price)),
+        #[cfg(all(feature = "ps5", feature = "split"))]
+        if let Err(why) = unsafe { crate::modsave::due::begin(image, inventory, key, price, 0) } {
+            menu::status_args("The {0} not bought. {1}", &[&lower(&name), &why]);
+            return;
+        }
+        // The disk took its time: still the same player, not only the same inventory's number.
+        // SAFETY: by contract; reads.
+        if cfg!(feature = "ps5") && unsafe { crate::shop::who(image) } != who {
+            menu::status_args("The {0} not bought. {1}", &[&lower(&name), &"The game changed the player."]);
+            return;
+        }
+        let purpose = if cfg!(feature = "ps5") { "a shop purchase" } else { "an upgrade" };
+        // SAFETY: by contract.
+        match unsafe { crate::shopmoney::start(image, inventory, Ask::Charge(price), purpose) } {
+            Ok(t) => s.job = Some((t, key, price, who)),
             Err(e) => menu::status_args("The {0} not bought. {1}", &[&lower(&name), &e]),
         }
         return;
     }
-    let Some((ticket, key, price)) = s.job else { return };
+    let Some((ticket, key, price, who)) = s.job else { return };
     let Some(o) = crate::shopmoney::take(ticket) else { return };
     s.job = None;
+    settle(key, price, who, &o);
+}
+
+/// The payment for `key` has ended.
+fn settle(key: u32, price: u32, who: [u64; 3], o: &crate::shopmoney::Outcome) {
     let Some(row) = row_of(key) else { return };
     let Some((name, text, _, _)) = upgrade(row) else { return };
     let (_, place) = place(row);
-    if !o.charged() {
+    if !o.charged() || cfg!(feature = "ps5") && o.delta() != -i64::from(price) {
         tracing::warn!("upgrades: {name} for {place} not charged: {o:?}");
+        // As for a business: a part was taken and could not all be put back.
+        if cfg!(feature = "ps5") && o.charged_some() {
+            let left = (-o.delta()).min(i64::from(price)) as u32;
+            crate::shop::owe(key, left, who);
+            menu::status(format!("The {} not bought: {}. Your {} is coming back.", lower(&name), o.why(), money(i64::from(left))));
+            return;
+        }
+        if cfg!(feature = "ps5") && o.code == crate::shopmoney::NOT_SEEN {
+            menu::status(format!("The {} was not bought. We asked the game to return your money but could not see if it did. Please check your balance.", lower(&name)));
+            return;
+        }
         menu::status_args("The {0} not bought. {1}.", &[&lower(&name), &o.why()]);
         return;
     }
@@ -609,7 +672,11 @@ pub(crate) fn restore(lines: &[String]) {
     {
         let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
         state.asked = None;
-        state.job = None;
+        let job = state.job.take();
+        // Another world came before the payment's end was seen.
+        if cfg!(feature = "ps5") && let Some((_, key, price, _)) = job && let Some((name, ..)) = row_of(key).and_then(upgrade) {
+            menu::status(crate::shop::cancelled_name(&format!("the {}", lower(&name)), price));
+        }
     }
     OWNED.lock().unwrap_or_else(|e| e.into_inner()).clear();
     for a in BIZ.iter().chain(OPF.iter()) {
@@ -638,6 +705,29 @@ pub(crate) fn restore(lines: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The money's ways out of a payment on the PS5: installed only for the exact price, what stays away is owed.
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    #[test]
+    fn an_upgrade_is_installed_only_for_its_whole_price() {
+        use crate::shopmoney::{Ask, Outcome};
+        let key = key_of(Row::Biz(super::super::BUSINESSES.iter().position(|b| b.key == super::super::SALON).unwrap(), Some(0)));
+        let (price, who) = (4_000, [1, 2, 3]);
+        let end = |after, state, code| Outcome { ask: Ask::Charge(price), state, code, before: 10_000, after };
+        for (after, state, code, installed, owed) in [
+            (6_000, Some(5), 0, true, None),
+            (10_000, None, 1, false, None),
+            (10_000, None, crate::shopmoney::NOT_SEEN, false, None),
+            (9_000, None, 1, false, Some(1_000)),
+            (6_000, Some(6), 1, false, Some(4_000)),
+        ] {
+            set(row_of(key).unwrap(), false);
+            settle(key, price, who, &end(after, state, code));
+            assert_eq!(has(key), installed, "{after} {state:?}");
+            assert_eq!(crate::shop::owed_now(), owed.map(|left| (key, left, who)), "{after} {state:?}");
+        }
+        set(row_of(key).unwrap(), false);
+    }
 
     #[test]
     fn business_figures_match_the_design() {

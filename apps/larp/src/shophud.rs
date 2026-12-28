@@ -34,6 +34,7 @@ use crate::shop::call;
 use crate::shopprompt::Source;
 
 /// The PE time stamp of build 1794606036.
+#[cfg(not(feature = "ps5"))]
 const BUILD: u32 = 0x6af7_83d4;
 
 /// Natives (offsets from the image start) with their ids, which each
@@ -61,7 +62,7 @@ const GET_ENTITY_COORDS: Addr = vise::ENTITY::GET_ENTITY_COORDS;
 const CAMERA_COORD: Addr = vise::CAMERA::GET_GAMEPLAY_CAM_COORD;
 const NATIVES: [(Addr, u64); 10] = [CREATE_PROMPT, ADD_PROMPT_FLAG, ADD_ACTION_FLAG, PROGRESS, GET_ACTION, SET_ACTION_TEXT, REMOVE_PROMPT, SHOW_OBJECTIVE, PRINT_OBJECTIVE, CLEAR_OBJECTIVE];
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -82,11 +83,20 @@ pub(crate) fn read(at: usize, len: usize) -> Option<Vec<u8>> {
     (ok != 0 && got == len).then_some(to)
 }
 
+#[cfg(not(feature = "ps5"))]
 fn read_u32(at: usize) -> Option<u32> {
     read(at, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
 /// Why this image is not the one the offsets are for, if it is not.
+#[cfg(feature = "ps5")]
+fn build_check(_image: usize) -> Result<(), String> {
+    // The loader has checked the version; the table holds each native by its id.
+    if crate::modaddr::present(&NATIVES.map(|n| n.0)) { Ok(()) } else { Err("a text native has no PS5 address".into()) }
+}
+
+/// Why this image is not the one the offsets are for, if it is not.
+#[cfg(not(feature = "ps5"))]
 fn build_check(image: usize) -> Result<(), String> {
     if read(image, 2).as_deref() != Some(b"MZ") {
         return Err("no image header".into());
@@ -116,15 +126,15 @@ struct TextObject {
     text: [u8; 512],
 }
 
-type TextFn = extern "win64" fn(*const TextObject, u32) -> *const u8;
+type TextFn = extern "C" fn(*const TextObject, u32) -> *const u8;
 
-extern "win64" fn text_of(object: *const TextObject, _flag: u32) -> *const u8 {
+extern "C" fn text_of(object: *const TextObject, _flag: u32) -> *const u8 {
     // SAFETY: only ever called on a TextObject made by `with_text`, while
     // it lives (the title copies the string inside the native call).
     unsafe { (*object).text.as_ptr() }
 }
 
-extern "win64" fn no_text(_object: *const TextObject, _flag: u32) -> *const u8 {
+extern "C" fn no_text(_object: *const TextObject, _flag: u32) -> *const u8 {
     std::ptr::null()
 }
 
@@ -553,7 +563,7 @@ pub(crate) fn object(image: usize, id: u32) -> Option<usize> {
     let head = read(pool, 0x38)?;
     let u64_at = |o: usize| u64::from_le_bytes(head[o..o + 8].try_into().unwrap_or_default()) as usize;
     let u32_at = |o: usize| u32::from_le_bytes(head[o..o + 4].try_into().unwrap_or_default());
-    let (base, stride, flags, mask) = (u64_at(0), u32_at(8) as usize, u64_at(0x28), u32_at(0x30));
+    let (base, stride, flags, mask) = (u64_at(0), u32_at(8) as usize, u64_at(crate::modaddr::POOL_FLAGS), u32_at(crate::modaddr::POOL_MASK));
     let slot = (id >> 8) as usize;
     let word = read(flags + slot * 4, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap_or_default()))?;
     if !word & mask != 0 || (word ^ (id << 24)) & 0x7f00_0000 != 0 || base == 0 {

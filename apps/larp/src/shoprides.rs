@@ -494,12 +494,12 @@ unsafe fn finish(image: usize, t: &mut Trip) {
         if belongs(image, t.driver, driver) {
             if t.rescue { convoy::protect_driver(image, t.driver, false); }
             call(image + BLOCK, &[t.driver[0], t.driver[1], 0]);
-            call(image + RELEASE_PED, &[t.driver.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + RELEASE_PED, &mut t.driver);
         }
         if belongs(image, t.car, model) {
             if t.rescue { convoy::reinforce(image, t.car, false); }
             if t.pickup_home.is_some() { call(image + HANDBRAKE, &[t.car[0], t.car[1], 0]); }
-            call(image + RELEASE_CAR, &[t.car.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + RELEASE_CAR, &mut t.car);
         }
     }
 }

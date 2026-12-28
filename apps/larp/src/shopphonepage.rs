@@ -148,7 +148,7 @@ struct Context {
     reserved: u32,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -168,13 +168,13 @@ fn word(at: u64) -> Option<u64> {
     (ok != 0 && got == 8).then_some(v)
 }
 
-extern "win64" fn open_screen(context: *mut Context) {
+extern "C" fn open_screen(context: *mut Context) {
     // SAFETY: the context a native handler is given: two cells.
     let (hash, view) = unsafe { (*(*context).args as u32, *(*context).args.add(1)) };
     opened(hash, view);
     // SAFETY: the handler as it was (the detour's trampoline).
     unsafe {
-        let handler: extern "win64" fn(*mut Context) = std::mem::transmute(OPEN_ORIGINAL.load(Ordering::Acquire));
+        let handler: extern "C" fn(*mut Context) = std::mem::transmute(OPEN_ORIGINAL.load(Ordering::Acquire));
         handler(context);
     }
 }
@@ -201,13 +201,13 @@ fn opened(hash: u32, view: u64) {
     }
 }
 
-extern "win64" fn close_view(context: *mut Context) {
+extern "C" fn close_view(context: *mut Context) {
     // SAFETY: the context a native handler is given: one cell.
     let view = unsafe { *(*context).args };
     closed(view);
     // SAFETY: as above.
     unsafe {
-        let handler: extern "win64" fn(*mut Context) = std::mem::transmute(CLOSE_ORIGINAL.load(Ordering::Acquire));
+        let handler: extern "C" fn(*mut Context) = std::mem::transmute(CLOSE_ORIGINAL.load(Ordering::Acquire));
         handler(context);
     }
 }
@@ -244,7 +244,7 @@ pub(crate) fn share_with_vise() -> bool {
         Ok("1") => true,
         Ok("0") => false,
         _ => {
-            #[cfg(target_os = "linux")]
+            #[cfg(not(windows))]
             use larp_loader::win::{GetModuleHandleW};
             #[cfg(windows)]
             unsafe extern "system" {
@@ -300,11 +300,11 @@ pub(crate) fn install_shared(image: usize) {
 /// The interpreter still invokes each original game handler exactly once,
 /// including any VISE phone registration or notification processing.
 /// Do not format strings, query the resolver or allocate on unrelated calls.
-extern "win64" fn phone_event(ctx: *mut Context, handler: usize) {
+extern "C" fn phone_event(ctx: *mut Context, handler: usize) {
     // SAFETY: this is the live script call on its original thread. Access
     // arguments only for known phone calls with enough input cells.
     unsafe {
-        let original: extern "win64" fn(*mut Context) = std::mem::transmute(handler);
+        let original: extern "C" fn(*mut Context) = std::mem::transmute(handler);
         let Some(c) = SHARED.get() else {
             let _in_script = crate::shoprooms::enter_script_dispatch();
             return original(ctx);
@@ -422,7 +422,7 @@ mod tests {
 
     #[test]
     fn shared_observer_forwards_unrelated_calls_and_short_frames_once() {
-        extern "win64" fn record(frame: *mut Context) {
+        extern "C" fn record(frame: *mut Context) {
             // SAFETY: this test supplies a live frame with one writable result.
             unsafe { *(*frame).results += 1 };
         }
@@ -458,7 +458,7 @@ pub(crate) fn install(image: usize) {
 }
 
 /// On PengVIn's tick: what VISE takes from a mod only there.
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub(crate) fn host_tick() {
     visephone::host_tick(crate::shop::now_ms());
 }

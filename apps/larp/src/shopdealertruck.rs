@@ -442,11 +442,11 @@ unsafe fn finish(image: usize, t: &mut Visit, me: Entity) {
             {
                 drive(image, t, t.origin, false);
             }
-            call(image + RELEASE_CAR, &[t.truck.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + RELEASE_CAR, &mut t.truck);
         }
         if driver {
             call(image + BLOCK, &[t.driver[0], t.driver[1], 0]);
-            call(image + RELEASE_PED, &[t.driver.as_mut_ptr() as u64]);
+            crate::shop::call_on(image + RELEASE_PED, &mut t.driver);
         }
     }
 }

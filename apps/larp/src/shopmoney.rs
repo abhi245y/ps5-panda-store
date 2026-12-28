@@ -71,7 +71,7 @@ pub(crate) mod daily;
 pub(crate) mod vault;
 use crate::modaddr::{Addr, internal, vise};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use crate::shop::{Item, call, joaat};
@@ -116,7 +116,7 @@ pub(crate) unsafe fn garment_ready(image: usize, item: u32) -> bool {
 }
 static CHARGE_AMOUNT_AT: AtomicUsize = AtomicUsize::new(0);
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -198,7 +198,7 @@ pub(crate) unsafe fn lend_cash(all: &mut Vec<[u8; 0x28]>, car: [u8; 0x28]) {
         return;
     }
     // Our CHARGE record's one currency entry: {currency_cash, amount}.
-    let entry: &'static mut [u32; 2] = Box::leak(Box::new([CASH, 0]));
+    let entry = crate::shop::kept(&[u64::from(CASH)]); // two u32: the item, the amount
     let mut income = [0u8; 0x30];
     income.copy_from_slice(free);
     income[0..4].copy_from_slice(&INCOME_KEY.to_le_bytes());
@@ -217,13 +217,21 @@ pub(crate) unsafe fn lend_cash(all: &mut Vec<[u8; 0x28]>, car: [u8; 0x28]) {
         let at = u64_at(&all[i], 0x18) as usize;
         let n = usize::from(u16_at(&all[i], 0x20));
         if let Some(own) = read(at, n * 0x30) {
+            // The title takes the first it finds, so an old price: no payments rather than that.
+            if own.chunks_exact(0x30).any(|r| [INCOME_KEY, CHARGE_KEY].contains(&u32_at(r, 0))) {
+                tracing::error!("money: costs of an earlier run of the mod are still in the game: no payments until the game is started again");
+                return;
+            }
             list.extend_from_slice(&own);
+        } else if n != 0 {
+            tracing::warn!("money: the game's own costs of currency_cash cannot be read: no payments");
+            return;
         }
     }
     let n = list.len() / 0x30 + 2;
     list.extend_from_slice(&income);
     list.extend_from_slice(&charge);
-    let list: &'static mut [u8] = Box::leak(list.into_boxed_slice());
+    let list = crate::shop::kept_bytes(&list);
     let mut row = existing.map_or(car, |i| all[i]);
     row[0..4].copy_from_slice(&CASH.to_le_bytes());
     row[0x18..0x20].copy_from_slice(&(list.as_ptr() as u64).to_le_bytes());
@@ -261,7 +269,7 @@ pub(crate) unsafe fn lend_cash(all: &mut Vec<[u8; 0x28]>, car: [u8; 0x28]) {
         }
         list.extend_from_slice(&income);
         let n = list.len() / 0x30;
-        let list: &'static mut [u8] = Box::leak(list.into_boxed_slice());
+        let list = crate::shop::kept_bytes(&list);
         let mut row = existing.map_or(car, |i| all[i]);
         row[0..4].copy_from_slice(&item.to_le_bytes());
         row[0x18..0x20].copy_from_slice(&(list.as_ptr() as u64).to_le_bytes());
@@ -283,6 +291,12 @@ pub(crate) unsafe fn lend_cash(all: &mut Vec<[u8; 0x28]>, car: [u8; 0x28]) {
     CHARGE_AMOUNT_AT.store(entry.as_ptr() as usize + 4, Ordering::Relaxed);
     CASH_READY.store(true, Ordering::Release);
     tracing::info!("money: currency_cash has {n} costs now ({} of the title's): income {INCOME_KEY:#x}, charge {CHARGE_KEY:#x}", n - 2);
+}
+
+/// The table with our costs did not get into the title: no payments.
+pub(crate) fn not_lent() {
+    CASH_READY.store(false, Ordering::Release);
+    CHARGE_AMOUNT_AT.store(0, Ordering::Relaxed);
 }
 
 /// # Safety
@@ -338,6 +352,18 @@ pub(crate) fn good(all: &[Item]) -> Vec<Item> {
     g
 }
 
+/// The money he sees: carried, and the two parts of the bank's figure. Two questions instead of one per stack.
+///
+/// # Safety
+/// As `call`.
+pub(crate) unsafe fn glance(image: usize, inventory: u32) -> Option<[i64; 3]> {
+    // SAFETY: by contract.
+    unsafe {
+        let [a, b] = shown_bank(image)?;
+        Some([call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(CASH), 0])[0] as i64, a, b])
+    }
+}
+
 pub(crate) fn total(all: &[Item]) -> i64 {
     all.iter().map(|c| c.count).sum()
 }
@@ -362,6 +388,10 @@ const PAID_SHORT: u32 = 0xab06_03bc;
 const NOT_ENOUGH: u32 = 0x0e0e_0001;
 /// A native payment could not proceed despite enough nominal cash.
 const NO_PAYER: u32 = 0x0e0e_0002;
+/// PS5: money was asked to come in, and nobody saw whether it did. It counts as come.
+pub(crate) const NOT_SEEN: u32 = 0x0e0e_0003;
+/// PS5: another character or save came in between.
+pub(crate) const CHANGED: u32 = 0x0e0e_0004;
 const UNAVAILABLE: &str = "The game cannot charge this balance.";
 const AMBIGUOUS: &str = "Could not verify your bank account.";
 // Inventory refused the destination of the $1 change (shop.rs ROOM_CHECK).
@@ -620,6 +650,7 @@ const BUCKET_COUNT: Addr = internal::BUCKET_COUNT;
 const BANK_FIGURE: Addr = internal::BANK_FIGURE;
 const BUCKETS: [u32; 2] = [0x545a_a73a, 0x3cc9_bcdc];
 /// Their first bytes in this build (our Ghidra listing).
+#[cfg(not(feature = "ps5"))]
 const PROLOGUES: [(Addr, &[u8]); 3] = [
     (BANK_FIGURE, &[0x48, 0x83, 0xec, 0x28, 0x48, 0x8b, 0x05, 0x1d, 0xa5, 0xfd, 0x09, 0x48]),
     (BUCKET_COUNT, &[0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0xa0, 0x00, 0x00, 0x00]),
@@ -631,11 +662,14 @@ const PROLOGUES: [(Addr, &[u8]); 3] = [
 /// # Safety
 /// As `call`.
 pub(crate) unsafe fn shown_bank(image: usize) -> Option<[i64; 2]> {
-    type EntityOf = unsafe extern "win64" fn(u32) -> usize;
-    type BucketCount = unsafe extern "win64" fn(usize, u32, u32) -> i64;
-    type Lock = unsafe extern "win64" fn(usize);
+    type EntityOf = unsafe extern "C" fn(u32) -> usize;
+    type BucketCount = unsafe extern "C" fn(usize, u32, u32) -> i64;
+    type Lock = unsafe extern "C" fn(usize);
     static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let ok = *OK.get_or_init(|| {
+        #[cfg(feature = "ps5")]
+        let bad: Vec<String> = if crate::modaddr::present(&[PLAYER_INFO, ENTITY_OF, BUCKET_COUNT, LOCK, UNLOCK, COMMAND_LOCK]) { Vec::new() } else { vec!["no address".into()] };
+        #[cfg(not(feature = "ps5"))]
         let bad: Vec<String> = PROLOGUES.iter().filter(|(at, b)| read(image + *at, b.len()).as_deref() != Some(*b)).map(|(at, _)| format!("{at:#x}")).collect();
         if !bad.is_empty() {
             tracing::warn!("money: the bank figure is not read: this build differs at {bad:?}");
@@ -653,15 +687,21 @@ pub(crate) unsafe fn shown_bank(image: usize) -> Option<[i64; 2]> {
     // SAFETY: functions of this build with these shapes (checked above);
     // the counts under the command lock, as COUNT_WITH_ITEMID takes them.
     unsafe {
-        let entity_of: EntityOf = std::mem::transmute(image + ENTITY_OF);
-        let count: BucketCount = std::mem::transmute(image + BUCKET_COUNT);
-        let lock: Lock = std::mem::transmute(image + LOCK);
-        let unlock: Lock = std::mem::transmute(image + UNLOCK);
-        lock(image + COMMAND_LOCK);
-        let entity = entity_of(handle);
-        let r = (entity != 0).then(|| [count(entity, CASH, BUCKETS[0]), count(entity, CASH, BUCKETS[1])]);
-        unlock(image + COMMAND_LOCK);
-        r
+        let entity_of: EntityOf = std::mem::transmute(crate::modaddr::function(image + ENTITY_OF));
+        let count: BucketCount = std::mem::transmute(crate::modaddr::function(image + BUCKET_COUNT));
+        let lock: Lock = std::mem::transmute(crate::modaddr::function(image + LOCK));
+        let unlock: Lock = std::mem::transmute(crate::modaddr::function(image + UNLOCK));
+        // The title must not go on with the lock held.
+        crate::shop::in_one_go(|| {
+            lock(image + COMMAND_LOCK);
+            let entity = entity_of(handle);
+            // The PS5's gives the entity's holder (0x3BA9446 onwards: the bank's own sum).
+            #[cfg(feature = "ps5")]
+            let entity = if entity == 0 { 0 } else { read_u64(entity + 0x18).unwrap_or(0) as usize };
+            let r = (entity != 0).then(|| [count(entity, CASH, BUCKETS[0]), count(entity, CASH, BUCKETS[1])]);
+            unlock(image + COMMAND_LOCK);
+            r
+        })
     }
 }
 
@@ -920,6 +960,32 @@ unsafe fn purse(image: usize, inventory: u32, all: &[Item]) -> Purse {
     }
 }
 
+/// Logs what the mod counts as the player's money; false if there is no cash to see yet. Reads only.
+///
+/// # Safety
+/// As `call`.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn tell(image: usize, inventory: u32) -> bool {
+    // SAFETY: by contract.
+    let all = unsafe { stacks(image, inventory) };
+    if all.is_empty() {
+        return false;
+    }
+    // SAFETY: as above.
+    let p = unsafe { purse(image, inventory, &all) };
+    tracing::info!(
+        "money: only looked: {} of {} cash stacks are the player's, {} of {}; confirmed {}; wallet {}; accounts {:08x?}",
+        p.mine.len(),
+        all.len(),
+        money(total(&p.mine)),
+        money(total(&all)),
+        p.confirmed,
+        p.wallet.map_or_else(|| "none".to_owned(), |_| money(p.pocket)),
+        p.ids.iter().filter(|x| p.mine.iter().any(|c| c.parent == x.0)).map(|x| x.1).collect::<Vec<_>>()
+    );
+    true
+}
+
 // The wallet parent and slot were measured independently of stack GUIDs
 // (runs 114 and 129). A balance match alone cannot authorise a debit.
 fn unique_wallet(all: &[Item], pocket: i64) -> Option<Item> {
@@ -1015,16 +1081,22 @@ const CHECK_CASH: &str = "Check your cash before continuing. Reload your save.";
 
 // The title refused an oversized 33894998 payer (0x59cd03f1, run
 // 110519) and the normal split then spent the owner's other accounts.
-// Admit one complete debit before starting any native request.
+// Admit one complete debit before starting any native request. Exactly at
+// its most it cannot take the $1 change either (PS5, 2026-12-27: refused).
 fn primary_candidate(p: &Purse, ask: Ask, who: &str) -> Option<(Item, u32)> {
     let Ask::Charge(price) = ask else { return None };
     if price == 0 || who == "a save after sleeping" || !p.confirmed
         || buckme::account(p).and_then(|c| buckme::change(c.count, ask)) == Some(-i64::from(price)) {
         return None;
     }
-    let c = p.mine.iter().copied().find(|c| c.count > PRIMARY_CAP && c.count > i64::from(price)
+    let c = p.mine.iter().copied().find(|c| (c.count > PRIMARY_CAP || cfg!(feature = "ps5") && c.count == PRIMARY_CAP) && c.count > i64::from(price)
         && p.ids.contains(&(c.parent, PRIMARY)))?;
     Some((c, price))
+}
+
+/// PS5: whether a debit of an account with `before` goes back by the ordinary income request.
+fn back_by_request(before: i64) -> bool {
+    cfg!(feature = "ps5") && before <= PRIMARY_CAP
 }
 
 #[derive(Clone, Copy)]
@@ -1102,6 +1174,19 @@ pub(crate) const DEALER_PURCHASE: &str = "a dealer purchase";
 pub(crate) const DEALER_REFUND: &str = "a dealer refund";
 static DEALER_PRIMARY: Mutex<Option<PrimaryChange>> = Mutex::new(None);
 static DEALER_WALLET: Mutex<Option<WalletChange>> = Mutex::new(None);
+/// Another world is in play: what was paid in the one before cannot be undone in it, and must not stand in the way of a refund.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) fn other_world() {
+    for purchase in ["a shop purchase", DEALER_PURCHASE] {
+        let (_, primary, wallet) = receipts(purchase);
+        *primary.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *wallet.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+    // Which stacks the game refused or took: another save can have the same stack beside others.
+    FROZEN.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    TAKES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
 fn receipts(who: &str) -> (&str, &'static Mutex<Option<PrimaryChange>>, &'static Mutex<Option<WalletChange>>) {
     match who {
         DEALER_PURCHASE => ("a shop purchase", &DEALER_PRIMARY, &DEALER_WALLET),
@@ -1130,6 +1215,11 @@ unsafe fn primary_payment(image: usize, inventory: u32, p: &Purse, all: &[Item],
     unsafe {
         let change = if who == "a refund" {
             let Some(original) = *receipt else { return Ok(None) };
+            // Within its most the account takes the money back by request, whatever was spent since.
+            if original.delta() < 0 && back_by_request(original.cash.count) {
+                *receipt = None;
+                return Ok(None);
+            }
             original.refund(ask, inventory, save).ok_or(AMBIGUOUS)?
         } else {
             let Some((cash, price)) = primary_candidate(p, ask, who) else { return Ok(None) };
@@ -1154,7 +1244,9 @@ unsafe fn primary_payment(image: usize, inventory: u32, p: &Purse, all: &[Item],
             || cell_for_cash(image, inventory, &c, Some(change.after)).is_none() {
             return Err(AMBIGUOUS.into());
         }
-        if !change.verified(image, change.after, after) || !exact_cash(expected, &stacks(image, inventory)) {
+        // The debit is written: one read that fails on the PS5 must not leave it without its purchase.
+        let tries = if cfg!(feature = "ps5") { 5 } else { 1 };
+        if !(0..tries).any(|_| change.verified(image, change.after, after) && exact_cash(expected.clone(), &stacks(image, inventory))) {
             *UNCERTAIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(save);
             tracing::error!("money: primary account readback failed for {who}, payment stopped");
             return Err(CHECK_CASH.into());
@@ -1287,7 +1379,9 @@ unsafe fn charge_request(image: usize, inventory: u32, price: u32, into: Option<
     }
     // SAFETY: our leaked entry; the title reads it while processing this request.
     unsafe {
-        *(at as *mut u32) = price + 1;
+        if !crate::shop::put::<u32>(at, price + 1) {
+            return Err("Payments are not ready yet. Try again in a moment.".into());
+        }
         cash_request(image, inventory, 1, CHARGE_KEY, into, &[payer])
     }
 }
@@ -1310,7 +1404,9 @@ pub(crate) unsafe fn raw_request(image: usize, inventory: u32, count: u32, charg
                 if at == 0 {
                     return Err("no charge record".into());
                 }
-                *(at as *mut u32) = price + 1;
+                if !crate::shop::put::<u32>(at, price + 1) {
+                    return Err("the charge record could not be written".into());
+                }
                 CHARGE_KEY
             }
             None => INCOME_KEY,
@@ -1327,15 +1423,8 @@ pub(crate) unsafe fn raw_request(image: usize, inventory: u32, count: u32, charg
 pub(crate) unsafe fn request_end(image: usize, inventory: u32, id: u64) -> Option<(i32, u32)> {
     // SAFETY: the title's two lookups, which only read; on a script thread.
     unsafe {
-        let inventories = *((image + internal::INVENTORIES) as *const usize);
-        let find_inventory: extern "win64" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_INVENTORY);
-        let find_request: extern "win64" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_REQUEST);
-        let inv = find_inventory(inventories, inventory);
-        if inv == 0 {
-            return None;
-        }
-        let record = find_request(*((inv + 0x10) as *const usize), id as u32);
-        (record != 0).then(|| (*((record + 0xec) as *const i32), *((record + 0xc) as *const u32)))
+        let Ok(record) = crate::shop::request_record(image, inventory, id as u32) else { return crate::shop::NOT_KNOWN.map(|s| (s, 0)) };
+        (record != 0).then(|| (crate::shop::look::<i32>(record + 0xec), crate::shop::look::<u32>(record + 0xc)))
     }
 }
 
@@ -1352,6 +1441,7 @@ pub(crate) unsafe fn request_end(image: usize, inventory: u32, id: u64) -> Optio
 const INVENTORIES: Addr = internal::INVENTORIES;
 const FIND_INVENTORY: Addr = internal::FIND_INVENTORY;
 const FIND_ITEM: Addr = internal::FIND_ITEM;
+#[cfg(not(feature = "ps5"))]
 const FIND_ITEM_PROLOGUE: [u8; 14] = [0x48, 0x83, 0x3a, 0x00, 0x74, 0x18, 0x48, 0x83, 0x7a, 0x08, 0x00, 0x49, 0x89, 0xd0];
 const COMMAND_LOCK: Addr = internal::COMMAND_LOCK;
 const LOCK: Addr = internal::LOCK;
@@ -1367,6 +1457,9 @@ fn checked(image: usize) -> bool {
     static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *OK.get_or_init(|| {
         let names = crate::shopnames::build_check(image);
+        #[cfg(feature = "ps5")]
+        let find = crate::modaddr::present(&[INVENTORIES, FIND_INVENTORY, FIND_ITEM, LOCK, UNLOCK, COMMAND_LOCK]);
+        #[cfg(not(feature = "ps5"))]
         let find = read(image + FIND_ITEM, FIND_ITEM_PROLOGUE.len()).as_deref() == Some(&FIND_ITEM_PROLOGUE[..]);
         if names.is_err() || !find {
             tracing::warn!("money: the count writes are off: build {names:?}, item lookup as expected {find}");
@@ -1387,9 +1480,14 @@ unsafe fn cash_object(image: usize, inventory: u32, s: &Item) -> Option<usize> {
 /// Verify the currency, identity and starting balance under one command
 /// lock. Only verified account and over-limit wallet changes replace a count.
 unsafe fn cell_for_cash(image: usize, inventory: u32, s: &Item, replacement: Option<i64>) -> Option<usize> {
-    type FindInventory = unsafe extern "win64" fn(usize, u32) -> usize;
-    type FindItem = unsafe extern "win64" fn(usize, *const u64) -> usize;
-    type Lock = unsafe extern "win64" fn(usize);
+    type FindInventory = unsafe extern "C" fn(usize, u32) -> usize;
+    // The PS5's takes the two words themselves, as INVENTORY_GET_INVENTORY_ITEM
+    // gives them.
+    #[cfg(feature = "ps5")]
+    type FindItem = unsafe extern "C" fn(usize, u64, u64) -> usize;
+    #[cfg(not(feature = "ps5"))]
+    type FindItem = unsafe extern "C" fn(usize, *const u64) -> usize;
+    type Lock = unsafe extern "C" fn(usize);
     if !checked(image) {
         return None;
     }
@@ -1402,20 +1500,23 @@ unsafe fn cell_for_cash(image: usize, inventory: u32, s: &Item, replacement: Opt
         if inventories == 0 {
             return None;
         }
-        let lock: Lock = std::mem::transmute(image + LOCK);
-        let unlock: Lock = std::mem::transmute(image + UNLOCK);
-        let find_inventory: FindInventory = std::mem::transmute(image + FIND_INVENTORY);
-        let find_item: FindItem = std::mem::transmute(image + FIND_ITEM);
+        let lock: Lock = std::mem::transmute(crate::modaddr::function(image + LOCK));
+        let unlock: Lock = std::mem::transmute(crate::modaddr::function(image + UNLOCK));
+        let find_inventory: FindInventory = std::mem::transmute(crate::modaddr::function(image + FIND_INVENTORY));
+        let find_item: FindItem = std::mem::transmute(crate::modaddr::function(image + FIND_ITEM));
         lock(image + COMMAND_LOCK);
         let inv = find_inventory(inventories, inventory);
         let map = if inv == 0 { 0 } else { read_u64(inv + 0x10).unwrap_or(0) as usize };
+        #[cfg(feature = "ps5")]
+        let obj = if map == 0 { 0 } else { find_item(map, key[0], key[1]) };
+        #[cfg(not(feature = "ps5"))]
         let obj = if map == 0 { 0 } else { find_item(map, key.as_ptr()) };
         let ok = obj != 0 && obj.is_multiple_of(8)
             && read_u64(obj + 0x38).and_then(|p| read((p as usize).checked_add(8)?, 4))
                 .is_some_and(|b| u32_at(&b, 0) == CASH)
             && read_u64(obj + 0x18) == Some(s.count as u64);
         if ok && let Some(value) = replacement {
-            ((obj + 0x18) as *mut i64).write_volatile(value);
+            crate::shop::put::<i64>(obj + 0x18, value);
         }
         unlock(image + COMMAND_LOCK);
         ok.then_some(obj)
@@ -1430,7 +1531,7 @@ unsafe fn cell_for_cash(image: usize, inventory: u32, s: &Item, replacement: Opt
 /// # Safety
 /// As `call`.
 unsafe fn move_value(image: usize, inventory: u32, to: &Item, cap: i64, from: &[Item], amount: i64) -> i64 {
-    type Lock = unsafe extern "win64" fn(usize);
+    type Lock = unsafe extern "C" fn(usize);
     let amount = amount.min(cap - 1 - to.count).max(0);
     // SAFETY: by contract.
     let Some(target) = (unsafe { cash_object(image, inventory, to) }) else {
@@ -1459,21 +1560,16 @@ unsafe fn move_value(image: usize, inventory: u32, to: &Item, cap: i64, from: &[
     if moved == 0 {
         return 0;
     }
-    let mut done = false;
+    let done;
     // SAFETY: each object was found and checked just now on this thread;
     // the count cell is the i64 at +0x18 the read native returns.
     unsafe {
-        let lock: Lock = std::mem::transmute(image + LOCK);
-        let unlock: Lock = std::mem::transmute(image + UNLOCK);
+        let lock: Lock = std::mem::transmute(crate::modaddr::function(image + LOCK));
+        let unlock: Lock = std::mem::transmute(crate::modaddr::function(image + UNLOCK));
         lock(image + COMMAND_LOCK);
-        let cell = (target + 0x18) as *mut i64;
-        if cell.read_volatile() == to.count && plan.iter().all(|p| ((p.0 + 0x18) as *const i64).read_volatile() == p.1) {
-            for &(obj, _, becomes, _) in &plan {
-                ((obj + 0x18) as *mut i64).write_volatile(becomes);
-            }
-            cell.write_volatile(to.count + moved);
-            done = true;
-        }
+        let mut changes = vec![(target + 0x18, to.count, to.count + moved)];
+        changes.extend(plan.iter().map(|p| (p.0 + 0x18, p.1, p.2)));
+        done = crate::shop::put_all(&changes);
         unlock(image + COMMAND_LOCK);
     }
     if !done {
@@ -1575,6 +1671,8 @@ impl Outcome {
         match self.code {
             NOT_ENOUGH => larp_i18n::tr("not enough money"),
             NO_PAYER => "the game cannot charge this balance".into(),
+            NOT_SEEN => "the game did not say whether your money came back".into(),
+            CHANGED => "the character or save changed".into(),
             0 => larp_i18n::tr("the game did not answer"),
             // The code is in the log.
             _ => larp_i18n::tr("the game refused the payment"),
@@ -1622,6 +1720,12 @@ struct Job {
     before_this: i64,
     since: Instant,
     work: Work,
+    /// PS5: whose money it is ([`crate::shop::who`]), since when there is no player, and whether there was a time without.
+    player: [u64; 3],
+    away: Option<Instant>,
+    was_away: bool,
+    /// PS5: the request's end when it came while there was no player: state, code, all cash then.
+    seen: Option<(i32, u32, i64)>,
 }
 
 impl Job {
@@ -1629,10 +1733,16 @@ impl Job {
     // Report only the net debit so a buyer cannot refund it a second time.
     fn outcome(&self, state: Option<i32>, code: u32, sampled: i64, returned: i64) -> Outcome {
         let (ask, state, code) = match &self.work {
+            Work::Income { fail: Some((ask, state, _)), .. } if code == NOT_SEEN => (*ask, *state, NOT_SEEN),
             Work::Income { fail: Some(failure), .. } => *failure,
             _ => (self.ask, state, code),
         };
         Outcome { ask, state, code, before: self.before, after: sampled + returned }
+    }
+
+    /// PS5: the end of a job whose player is gone. Neither charged nor paid in.
+    fn dropped(&self) -> Outcome {
+        Outcome { code: CHANGED, ..self.outcome(Some(6), CHANGED, self.before, 0) }
     }
 }
 
@@ -1645,6 +1755,23 @@ static ENDED: AtomicU64 = AtomicU64::new(0);
 /// edited stacks it did take a part from.
 static FROZEN: Mutex<Vec<[u32; 4]>> = Mutex::new(Vec::new());
 static TAKES: Mutex<Vec<[u32; 4]>> = Mutex::new(Vec::new());
+
+/// The mod is about to end. 1: nothing more is charged, money on its way back still comes. 2: nothing is under way any
+/// more, and nothing new begins.
+static CLOSING: AtomicU8 = AtomicU8::new(0);
+
+pub(crate) fn close(level: u8) {
+    CLOSING.fetch_max(level, Ordering::AcqRel);
+}
+
+pub(crate) fn is_closed() -> bool {
+    CLOSING.load(Ordering::Acquire) != 0
+}
+
+/// Whether the mod's end stands in the way of `ask`.
+fn closed(level: u8, ask: &Ask) -> bool {
+    level > 1 || level == 1 && !matches!(ask, Ask::Income(_))
+}
 
 /// No request out and no outcome waiting for its owner: money and the
 /// owners' state agree now.
@@ -1765,7 +1892,9 @@ unsafe fn next_part(image: usize, inventory: u32, remaining: i64, tries: &mut u3
             if p.pocket - 2 >= remaining && !skip.contains(&p.wallet.unwrap_or_default()) {
                 let w = p.mine.iter().copied().find(|c| Some(c.guid) == p.wallet).expect("the wallet is among his stacks");
                 let at = CHARGE_AMOUNT_AT.load(Ordering::Relaxed);
-                *(at as *mut u32) = remaining as u32 + 1;
+                if !crate::shop::put::<u32>(at, remaining as u32 + 1) {
+                    return Err("Payments are not ready yet. Try again in a moment.".into());
+                }
                 let r = cash_request(image, inventory, 1, CHARGE_KEY, Some(into), &[])?;
                 return Ok((r, w, remaining, place));
             }
@@ -1812,6 +1941,9 @@ pub(crate) unsafe fn buy(image: usize, inventory: u32, slip: larp_hle::settings:
 /// player's.
 pub(crate) unsafe fn start(image: usize, inventory: u32, ask: Ask, who: &'static str) -> Result<u64, String> {
     let mut job = JOB.lock().unwrap_or_else(|e| e.into_inner());
+    if closed(CLOSING.load(Ordering::Acquire), &ask) {
+        return Err("The shop is closing. Nothing was charged.".into());
+    }
     if daily::busy() || vault::busy() || job.is_some() {
         return Err("Another payment is in progress. Try again in a moment.".into());
     }
@@ -1822,6 +1954,10 @@ pub(crate) unsafe fn start(image: usize, inventory: u32, ask: Ask, who: &'static
     // SAFETY: by contract, throughout.
     unsafe {
         if !lent(image) {
+            return Err("Payments are not ready yet. Try again in a moment.".into());
+        }
+        let player = if cfg!(feature = "ps5") { crate::shop::who(image) } else { [0; 3] };
+        if cfg!(feature = "ps5") && (player[2] != u64::from(inventory) || crate::shop::same_player(player, player).is_none()) {
             return Err("Payments are not ready yet. Try again in a moment.".into());
         }
         let all = stacks(image, inventory);
@@ -1904,7 +2040,7 @@ pub(crate) unsafe fn start(image: usize, inventory: u32, ask: Ask, who: &'static
         };
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         tracing::info!("money: #{id} for {who}: {ask:?} asked (request {request:#x}); cash before {}", money(before));
-        *job = Some(Job { id, who, ask, inventory, request, before, before_this: before, since: Instant::now(), work });
+        *job = Some(Job { id, who, ask, inventory, request, before, before_this: before, since: Instant::now(), work, player, away: None, was_away: false, seen: None });
         Ok(id)
     }
 }
@@ -1936,6 +2072,11 @@ enum Next {
     Over(Option<i32>, u32),
 }
 
+/// Whether a request in this state has not ended yet (5: done, 6: refused, none: its record is gone).
+fn still_out(state: Option<i32>) -> bool {
+    state.is_some_and(|s| s != 5 && s != 6)
+}
+
 /// After a charge's part ended: the next part, or the end, or the refund
 /// of what was taken when it cannot be finished.
 ///
@@ -1945,7 +2086,13 @@ unsafe fn charge_next(image: usize, job: &mut Job, this: i64, state: Option<i32>
     let (id, inventory) = (job.id, job.inventory);
     let Work::Charge(plan) = &mut job.work else { return Next::Over(state, code) };
     let (payer, amount, place) = plan.part.take().expect("a part is out");
-    let failed: Option<u32> = if this == -amount {
+    if cfg!(feature = "ps5") && still_out(state) {
+        // The game may still carry it out, at the price that stands then: no other charge before the save is loaded again.
+        tracing::error!("money: #{id}: the game has not ended this charge, no more payments");
+        *UNCERTAIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(crate::modsave::generation());
+    }
+    // PS5: refused or not ended, yet exactly this much is gone: not a payment. It is given back below, and nothing is delivered.
+    let failed: Option<u32> = if this == -amount && !(cfg!(feature = "ps5") && (state == Some(6) || still_out(state))) {
         plan.paid += amount;
         plan.taken.push((payer, amount));
         // Remembered: a stack the title takes (what matters for the owner's
@@ -1973,7 +2120,10 @@ unsafe fn charge_next(image: usize, job: &mut Job, this: i64, state: Option<i32>
         None
     } else {
         tracing::warn!("money: #{id}: the part of {} from {:08x}:{:08x} failed: state {state:?} code {code:#x}, cash moved {}", money(amount), payer.guid[2], payer.guid[3], money(this));
-        plan.paid += (-this).max(0);
+        plan.paid += (-this).clamp(0, if cfg!(feature = "ps5") { amount } else { i64::MAX });
+        if cfg!(feature = "ps5") {
+            job.before += this - this.clamp(-amount, 0); // what else moved, out or in, is not this payment's
+        }
         Some(if code == 0 { PAID_SHORT } else { code })
     };
     let remaining = plan.price - plan.paid;
@@ -2062,18 +2212,85 @@ unsafe fn charge_next(image: usize, job: &mut Job, this: i64, state: Option<i32>
 /// # Safety
 /// As [`start`].
 pub(crate) unsafe fn tick(image: usize) {
+    if JOB.try_lock().is_ok_and(|job| job.is_some()) {
+        // One moment of the game: no other save can come in between.
+        // SAFETY: by contract.
+        crate::shop::in_one_go(|| unsafe { tick_job(image) });
+    }
+}
+
+/// # Safety
+/// As [`start`].
+unsafe fn tick_job(image: usize) {
     let Ok(mut guard) = JOB.try_lock() else { return };
     let Some(job) = guard.as_mut() else { return };
+    if cfg!(feature = "ps5") {
+        // SAFETY: by contract.
+        let same = crate::shop::same_player(unsafe { crate::shop::who(image) }, job.player);
+        if !crate::shop::pause(&mut job.since, &mut job.away, same.is_some()) {
+            job.was_away = true;
+            // The record of a request that ends now may be gone when the player is back.
+            // SAFETY: by contract; reads.
+            unsafe {
+                if job.seen.is_none() && inventory_ready(image, job.inventory)
+                    && let Some((state @ (5 | 6), code)) = request_end(image, job.inventory, job.request) {
+                    job.seen = Some((state, code, total(&stacks(image, job.inventory))));
+                }
+            }
+            return;
+        }
+        match same {
+            None | Some(true) => {}
+            // Another save: its money is not touched, neither taken nor given back.
+            Some(false) => {
+                let job = guard.take().expect("a job is out");
+                drop(guard);
+                tracing::warn!("money: #{} for {}: the player is another one, nothing more is moved", job.id, job.who);
+                remember_outcome(job.id, job.dropped());
+                return;
+            }
+        }
+    }
     // SAFETY: by contract.
     let end = unsafe { request_end(image, job.inventory, job.request) };
     let timed_out = job.since.elapsed().as_secs() >= TIMEOUT_S;
     let (state, code) = match end {
-        Some((st, _)) if st != 5 && st != 6 && !timed_out => return,
+        Some((st, _)) if st != 5 && st != 6 && !timed_out => {
+            // Seen alive (0: not known): its end is still to come.
+            if st != 0 {
+                job.was_away = false;
+            }
+            return;
+        }
         Some((st, code)) => (Some(st), code),
         None => (None, 0),
     };
     // SAFETY: by contract.
-    let after = total(&unsafe { stacks(image, job.inventory) });
+    let mut after = total(&unsafe { stacks(image, job.inventory) });
+    let mut unseen = false;
+    let (state, code) = match job.seen.take() {
+        // What else moved since then is not this request's.
+        Some((state, code, then)) => {
+            job.before += after - then;
+            job.before_this += after - then;
+            (Some(state), code)
+        }
+        None => {
+            unseen = job.was_away && end.is_none();
+            (state, code)
+        }
+    };
+    job.was_away = false;
+    // It ended while nobody looked and other money may have moved too: an income counts as come. Never the same money twice.
+    if unseen && matches!(job.work, Work::Income { .. }) && let Ask::Income(amount) = job.ask {
+        tracing::warn!("money: #{}: its end was not seen, {} counts as given", job.id, money(i64::from(amount)));
+        let from = if matches!(job.work, Work::Income { fail: Some(_), .. }) { job.before - i64::from(amount) } else { job.before };
+        after = from + i64::from(amount);
+        let job = guard.take().expect("a job is out");
+        drop(guard);
+        remember_outcome(job.id, job.outcome(Some(5), NOT_SEEN, after, 0));
+        return;
+    }
     let this = after - job.before_this;
     let mut returned = 0;
     let charging = matches!(job.work, Work::Charge(_));
@@ -2186,6 +2403,11 @@ pub(crate) unsafe fn phone_money(image: usize, inventory: u32) -> (i64, i64) {
 mod payment_tests {
     use super::*;
 
+    #[test]
+    fn a_closing_shop_takes_nothing_and_still_gives_back() {
+        assert!(closed(1, &Ask::Charge(1)) && !closed(1, &Ask::Income(1)) && !closed(0, &Ask::Charge(1)) && closed(2, &Ask::Income(1)));
+    }
+
     fn cash(n: u32, count: i64) -> Item {
         Item { id: CASH, guid: [0x8000_0000, 0, 1, n], parent: [n; 4], count, slot: 1 }
     }
@@ -2202,7 +2424,7 @@ mod payment_tests {
         let mut job = Job {
             id: 1, who: DEALER_PURCHASE, ask: Ask::Charge(1_850), inventory: 1,
             request: 1, before: 10_000, before_this: 9_000, since: Instant::now(),
-            work: Work::Refund { state: Some(6), code: NO_PAYER },
+            work: Work::Refund { state: Some(6), code: NO_PAYER }, player: [0; 3], away: None, was_away: false, seen: None,
         };
         // The first part succeeded and the second was refused. The same
         // tick returned the whole first part to its original stack.
@@ -2228,10 +2450,44 @@ mod payment_tests {
         let job = Job {
             id: 2, who: DEALER_REFUND, ask: Ask::Income(1_850), inventory: 1,
             request: 2, before: 8_150, before_this: 8_150, since: Instant::now(),
-            work: Work::Income { next: vec![], fail: None },
+            work: Work::Income { next: vec![], fail: None }, player: [0; 3], away: None, was_away: false, seen: None,
         };
         assert_eq!(job.outcome(Some(5), 0, 8_500, 0).paid_in(), 350);
         assert_eq!(job.outcome(Some(6), SLOT_FULL, 8_500, 1_500).paid_in(), 1_850);
+    }
+
+    #[test]
+    fn the_time_without_a_player_does_not_count() {
+        let ago = |s| Instant::now() - std::time::Duration::from_secs(s);
+        let (mut since, mut away) = (ago(100), None);
+        assert!(!crate::shop::pause(&mut since, &mut away, false));
+        away = Some(ago(90));
+        assert!(!crate::shop::pause(&mut since, &mut away, false) && crate::shop::pause(&mut since, &mut away, true));
+        assert!((10..12).contains(&since.elapsed().as_secs()) && away.is_none());
+        // A request sent again while away: only from then on.
+        (since, away) = (ago(5), Some(ago(50)));
+        assert!(crate::shop::pause(&mut since, &mut away, true) && since.elapsed().as_secs() == 0);
+    }
+
+    #[test]
+    fn a_job_of_another_player_neither_takes_nor_gives() {
+        let mut job = Job {
+            id: 3, who: "a shop purchase", ask: Ask::Charge(900), inventory: 1,
+            request: 3, before: 5_077, before_this: 4_577, since: Instant::now(),
+            work: Work::Refund { state: Some(6), code: NO_PAYER }, player: [1, 2, 3], away: None, was_away: false, seen: None,
+        };
+        let o = job.dropped();
+        assert!(!o.charged() && !o.charged_some() && o.delta() == 0);
+        job.ask = Ask::Income(900);
+        job.work = Work::Income { next: vec![], fail: None };
+        assert_eq!(job.dropped().paid_in(), 0);
+        // On the way back of a charge that failed: still that charge, not taken.
+        job.work = Work::Income { next: vec![], fail: Some((Ask::Charge(900), Some(6), NO_PAYER)) };
+        let o = job.dropped();
+        assert!(!o.charged() && !o.charged_some());
+        // Nobody saw the money come back: neither charged nor owed, but not called safe either.
+        let o = job.outcome(Some(5), NOT_SEEN, job.before, 0);
+        assert!(!o.charged() && !o.charged_some() && o.code == NOT_SEEN);
     }
 
     // 110519: one oversized primary, a normal BuckMe account, another
@@ -2329,8 +2585,16 @@ mod payment_tests {
         p.mine[1].count = 2_000_000;
         assert!(primary_candidate(&p, Ask::Charge(1_650_000), shop).is_none());
         p.mine[1].count = 5401;
+        // At its most: the whole price from here. A dollar less has room for the change, and the ordinary way.
         p.mine[0].count = PRIMARY_CAP;
-        assert!(primary_candidate(&p, Ask::Charge(1), shop).is_none());
+        assert_eq!(primary_candidate(&p, Ask::Charge(4_400), shop).map(|c| (c.0.count, c.1)), cfg!(feature = "ps5").then_some((PRIMARY_CAP, 4_400)));
+        assert!(!p.can_receive(&p.mine[0]));
+        assert_eq!([None, Some(0), Some(3), Some(5), Some(6)].map(still_out), [false, true, true, false, false]);
+        assert_eq!([PRIMARY_CAP - 1, PRIMARY_CAP, PRIMARY_CAP + 1].map(back_by_request), if cfg!(feature = "ps5") { [true, true, false] } else { [false; 3] });
+        for less in [1, 4_400] {
+            p.mine[0].count = PRIMARY_CAP - less;
+            assert!(primary_candidate(&p, Ask::Charge(4_400), shop).is_none() && p.can_receive(&p.mine[0]), "{less}");
+        }
     }
 
     #[test]

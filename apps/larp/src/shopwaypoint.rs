@@ -42,6 +42,8 @@ fn destination(key: u32) -> Option<[f32; 3]> {
         // Delights collects indoors but has a separate street entrance.
         let [x, y, z, _] = b.spot;
         b.blip.unwrap_or([x, y, z])
+    } else if let Some(h) = shopentry::OWN_DOORS.iter().find(|h| h.key == key) {
+        h.at
     } else {
         // Use the outdoor door at ground level, as in shopmap.
         let [x, y, z, _] = shopentry::WAYS.iter().find(|w| w.key == key)?.street();
@@ -73,6 +75,11 @@ fn attach(details: &mut Vec<(usize, Detail)>) -> Vec<(u32, u32)> {
 }
 
 pub(crate) fn install(details: &mut Vec<(usize, Detail)>) {
+    // Not on the PS5 (decided 2026-12-28): the native was never run there, and another port's notes speak of a kernel panic
+    // (ps5/MISSING.md). The markers of shopmap.rs show where a place is.
+    if cfg!(feature = "ps5") {
+        return;
+    }
     let _ = ROUTES.set(attach(details));
 }
 

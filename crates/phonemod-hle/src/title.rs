@@ -12,7 +12,7 @@ use windows_sys::Win32::System::ProcessStatus::{EnumProcessModules, GetModuleInf
 #[cfg(windows)]
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub use larp_loader::win::readable;
 
 /// Reads `len` bytes at `at` if they are committed and readable.
@@ -231,7 +231,7 @@ unsafe fn swap_after(slot: usize, to: usize, mut publish: impl FnMut(usize)) -> 
 ///
 /// # Safety
 /// `slot` is a method table entry whose callers take `to`'s signature.
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub unsafe fn swap_slot(slot: usize, to: usize) -> Option<usize> {
     // SAFETY: by contract.
     unsafe { swap_after(slot, to, |_| {}) }
@@ -241,7 +241,7 @@ pub unsafe fn swap_slot(slot: usize, to: usize) -> Option<usize> {
 ///
 /// # Safety
 /// As [`swap_slot`].
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 unsafe fn swap_after(slot: usize, to: usize, mut publish: impl FnMut(usize)) -> Option<usize> {
     if !readable(slot, 8) {
         return None;

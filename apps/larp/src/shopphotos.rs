@@ -172,7 +172,7 @@ const VEHICLE_TASK: u64 = 0xb160_382e_3f59_ff92;
 /// The scripts' "Native" module (RSGS.Core).
 const NATIVE_MODULE: u32 = 0x4839_1b87;
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -240,10 +240,13 @@ fn facing(h: f32) -> (f32, f32) {
 // ---------------------------------------------------------------------------
 // The script runtime (the interiors engineer's reads, shoprooms.rs).
 
+#[cfg(feature = "ps5")]
+use crate::modaddr::script_block;
 /// The calling thread's script block: the TLS slot whose +0x1478 holds a
 /// script thread.
+#[cfg(not(feature = "ps5"))]
 fn script_block(image: usize) -> Option<usize> {
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     if !larp_loader::win::title_thread() {
         return None;
     }
@@ -262,7 +265,7 @@ fn script_block(image: usize) -> Option<usize> {
 
 fn script_thread(image: usize) -> Option<usize> {
     let b = script_block(image)?;
-    read_u64(b + 0x1478).map(|t| t as usize).filter(|&t| t != 0)
+    read_u64(b + crate::modaddr::SCRIPT_THREAD).map(|t| t as usize).filter(|&t| t != 0)
 }
 
 /// The program of the calling thread's innermost script frame (reads only).
@@ -325,6 +328,13 @@ fn import_program(prog: usize, name: u32) -> Option<usize> {
 /// # Safety
 /// On a script thread of the title, inside a native call.
 unsafe fn with_program<R>(image: usize, prog: usize, f: impl FnOnce() -> R) -> Option<R> {
+    // SAFETY: by contract. Not in another script than the one meant: what `f` makes would belong to it.
+    crate::shop::in_one_go(|| unsafe { if crate::shop::same_script() { with_program_here(image, prog, f) } else { None } })
+}
+
+/// # Safety
+/// As [`with_program`], which keeps all of it in one call.
+unsafe fn with_program_here<R>(image: usize, prog: usize, f: impl FnOnce() -> R) -> Option<R> {
     let t = script_thread(image)?;
     let h = read(t, 0x98)?;
     let (base, cur, end) = (u64_at(&h, 0x40) as usize, u64_at(&h, 0x48) as usize, u64_at(&h, 0x58) as usize);
@@ -341,18 +351,11 @@ unsafe fn with_program<R>(image: usize, prog: usize, f: impl FnOnce() -> R) -> O
     // in bounds above), unused while this thread is inside a native call;
     // the current frame pointer is put back before returning.
     unsafe {
-        std::ptr::write_bytes(frame as *mut u8, 0, 56);
-        *(frame as *mut usize) = code;
-        *((frame + 0x08) as *mut usize) = prog;
-        *((frame + 0x10) as *mut usize) = stack;
-        *((frame + 0x18) as *mut usize) = locals;
-        *((frame + 0x20) as *mut usize) = locals;
-        *((t + 0x48) as *mut usize) = frame;
+        if !crate::shop::put::<[usize; 7]>(frame, [code, prog, stack, locals, locals, 0, 0]) {
+            return None;
+        }
+        Some(crate::shop::with_cell(t + 0x48, frame, cur, f))
     }
-    let r = f();
-    // SAFETY: as above.
-    unsafe { *((t + 0x48) as *mut usize) = cur };
-    Some(r)
 }
 
 /// MurmurHash3_x64_128 (seed 0), low 64 bits: the title's 64-bit model keys
@@ -747,9 +750,9 @@ unsafe fn step(image: usize, handler: usize, p: &mut Photos, now: u64) -> bool {
             return false;
         }
         let me = [me[0], me[1]];
-        let thread = call(image + THREAD_ID, &[])[0] as u32;
+        let (thread, prog) = crate::shop::in_one_go(|| (call(image + THREAD_ID, &[])[0] as u32, program(image)));
         if p.maker.is_none() && !p.bad_threads.contains(&thread) {
-            if let Some(prog) = program(image) {
+            if let Some(prog) = prog {
                 let native = if program_name(prog) == NATIVE_MODULE { Some(prog) } else { import_program(prog, NATIVE_MODULE) };
                 if let Some((native, token)) = native.and_then(|n| token_of(n, VEHICLE_TASK).map(|t| (n, t))) {
                     let script = call(image + SCRIPT_HASH, &[])[0] as u32;
@@ -926,7 +929,7 @@ unsafe fn camera(image: usize, p: &mut Photos, from: [f32; 3], at: [f32; 3], fov
     unsafe {
         if p.cam == 0 {
             let mut owner = 0u32;
-            let get_owner: extern "win64" fn(*mut u32) = std::mem::transmute(image + SCRIPT_OWNER);
+            let get_owner: extern "C" fn(*mut u32) = std::mem::transmute(crate::modaddr::function(image + SCRIPT_OWNER));
             get_owner(&mut owner);
             if owner == 0 {
                 tracing::warn!("photos: this script may own nothing (owner id 0): no camera made here");
@@ -1078,7 +1081,7 @@ unsafe fn vehicles(image: usize, me: [u64; 2], p: &mut Photos, now: u64, native:
                     let r = call(image + CREATE_VEHICLE, &cells);
                     let task = r[0] as usize;
                     if task != 0 {
-                        let pin: extern "win64" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
+                        let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
                         pin(holder.as_mut_ptr(), task as u64);
                     }
                     task
@@ -1201,8 +1204,7 @@ unsafe fn vehicles(image: usize, me: [u64; 2], p: &mut Photos, now: u64, native:
                     return;
                 }
                 let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
-                let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
-                unpin(holder.as_mut_ptr());
+                crate::shop::unpin(image + TASK_UNPIN, &mut holder);
                 let car = p.cars[item].clone();
                 let exists = entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
                 if !(status == 5 && exists) {
@@ -1259,7 +1261,7 @@ unsafe fn vehicles(image: usize, me: [u64; 2], p: &mut Photos, now: u64, native:
                 p.again = 0;
                 call(image + SET_ENTITY_AS_MISSION_ENTITY, &[entity[0], entity[1], 1, 1]);
                 let mut handle = entity;
-                call(image + DELETE_VEHICLE, &[handle.as_mut_ptr() as u64]);
+                crate::shop::call_on(image + DELETE_VEHICLE, &mut handle);
                 p.step = Step::Gone { item, entity, at: now + 1000 };
             }
             Step::Gone { item, entity, at } => {

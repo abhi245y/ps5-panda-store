@@ -729,7 +729,10 @@ mod tests {
         assert!(third.files().iter().all(|f| !f.ends_with(".tmp")));
         // With the folder and the name of a file 218 bytes are left for the path
         // behind `C:/`.
+        #[cfg(windows)]
         let long = |letter: &str, n: usize| "C:/".to_owned() + &letter.repeat(n);
+        // Paths of Windows: elsewhere "C:/" is not absolute.
+        #[cfg(windows)]
         for (path, fine) in [
             ("saves", false),
             ("C:/A name", true),

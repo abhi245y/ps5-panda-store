@@ -141,6 +141,7 @@ pub fn rename(names: Vec<(u32, String)>) {
         }
     }
     super::menu::refresh();
+    super::phoneapp::refresh();
 }
 
 /// The name the menu shows for `e`.
@@ -158,6 +159,11 @@ pub(super) fn want(key: u32) {
 /// Asks for the vehicle with `key` as the menu would.
 pub fn ask(key: u32) {
     want(key);
+}
+
+/// Something was asked for and nobody has taken it up yet.
+pub fn asked() -> bool {
+    WANT.load(Ordering::Acquire) != 0
 }
 
 /// Return the selection and the version of any timed offer on that row.
@@ -196,7 +202,7 @@ fn set_status(shown: String, english: String) {
 static STATUS_NUMBER: AtomicU64 = AtomicU64::new(0);
 
 /// The status line and its number.
-pub(super) fn status_numbered() -> (u64, String, String) {
+pub fn status_numbered() -> (u64, String, String) {
     let status = STATUS.lock().unwrap_or_else(|e| e.into_inner());
     (STATUS_NUMBER.load(Ordering::Acquire), status.0.clone(), status.1.clone())
 }
@@ -463,7 +469,7 @@ pub fn chooser_on() -> bool {
     true
 }
 
-pub(super) fn note_chooser(pressed: u32) {
+pub fn note_chooser(pressed: u32) {
     if pressed != 0 {
         CHOOSER_PRESSED.fetch_or(pressed, Ordering::AcqRel);
     }

@@ -323,6 +323,8 @@ pub(crate) fn bed_camera() -> Option<([[f32; 3]; 4], [f32; 3])> {
 /// by the load itself).
 pub(crate) fn reset_lie() {
     wardrobe::reset();
+    // The $1 that makes the game save after sleeping belongs to the world he slept in.
+    *NUDGE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     if let Ok(mut g) = LIE.lock() {
         if let Some(l) = g.as_ref() {
             tracing::info!("home: a load ends the lie-down (stage {})", l.stage);
@@ -549,7 +551,9 @@ unsafe fn choose_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bo
             return true;
         }
         let (h, m) = (call(image + CLOCK_HOURS, &[])[0] as u32 % 24, call(image + CLOCK_MINUTES, &[])[0] as u32 % 60);
-        let line = format!("{}   Sleep until {}   Left/Right  Change   A  Sleep   B  Back", clock_text(h, m), clock_text(c.hour, 0));
+        // On the PS5 a changed line is a new text that comes in anew: not at every minute of the game.
+        let clock = if cfg!(feature = "ps5") { String::new() } else { format!("{}   ", clock_text(h, m)) };
+        let line = format!("{clock}Sleep until {}   Left/Right  Change   A  Sleep   B  Back", clock_text(c.hour, 0));
         crate::shopprompt::offer(Source::Home, Some((0.0, line)));
         true
     }
@@ -816,10 +820,23 @@ static BEDS: std::sync::LazyLock<(std::collections::HashSet<u64>, std::collectio
 });
 /// The last bed scan: when the next is due, what it found.
 static SCAN: Mutex<(u64, Option<(u64, [f32; 3], bool)>)> = Mutex::new((0, None));
+/// The pass under way: so many objects in a step, a step each frame or two.
+static SEARCH: Mutex<Option<crate::shoprooms::Search>> = Mutex::new(None);
+const STEP: usize = 150;
+const STEP_MS: u64 = 15;
 
 fn bed_offer(in_home: bool, marked: bool) -> Option<bool> {
     // A native marker stays present while its action prompt flickers.
     (in_home || !marked).then_some(in_home)
+}
+
+/// Of the beds and markers `seen`: the nearest bed within 3.4 m that is offered.
+fn bed_of(pos: [f32; 3], seen: &[(u64, [f32; 3])], beds: &std::collections::HashSet<u64>, marks: &std::collections::HashSet<u64>, in_home: bool) -> Option<(u64, [f32; 3], bool)> {
+    let d = |p: [f32; 3], q: [f32; 3]| (p[0] - q[0]).hypot(p[1] - q[1]);
+    let near = seen.iter().filter(|(m, at)| beds.contains(m) && d(*at, pos) <= 3.4 && bed_height_reachable(pos[2], at[2]));
+    let &(model, at) = near.min_by(|a, b| d(a.1, pos).total_cmp(&d(b.1, pos)))?;
+    let marked = seen.iter().any(|(m, p)| marks.contains(m) && d(*p, at) <= 3.0 && (p[2] - at[2]).abs() <= 3.0);
+    bed_offer(in_home, marked).map(|owned| (model, at, owned))
 }
 
 fn bed_height_reachable(player: f32, bed: f32) -> bool {
@@ -841,20 +858,24 @@ unsafe fn bed_near(image: usize, me: [u64; 2], pos: [f32; 3], now: u64, in_home:
     unsafe {
         let mut scan = SCAN.lock().unwrap_or_else(|e| e.into_inner());
         if now >= scan.0 {
+            let (beds, marks) = &*BEDS;
             let found = if call(image + IS_PED_ON_FOOT, &[me[0], me[1]])[0] & 0xff == 0 {
+                *SEARCH.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 None
             } else {
-                let (beds, marks) = &*BEDS;
-                let near = crate::shoprooms::objects_near(image, pos, 3.4, beds);
-                let best = near.into_iter().filter(|(_, at)| bed_height_reachable(pos[2], at[2])).min_by(|a, b| {
-                    let d = |p: [f32; 3]| (p[0] - pos[0]).powi(2) + (p[1] - pos[1]).powi(2);
-                    d(a.1).total_cmp(&d(b.1))
-                });
-                best.and_then(|(model, at)| {
-                    let marked = !crate::shoprooms::objects_near(image, at, 3.0, marks).is_empty();
-                    bed_offer(in_home, marked).map(|owned| (model, at, owned))
-                })
+                static BOTH: std::sync::LazyLock<std::collections::HashSet<u64>> = std::sync::LazyLock::new(|| &BEDS.0 | &BEDS.1);
+                let mut search = SEARCH.lock().unwrap_or_else(|e| e.into_inner());
+                // He walks on meanwhile: wider than needed, and compared with where he is at the end.
+                let done = search.get_or_insert_default().step(image, pos, 9.0, &BOTH, STEP);
+                match search.take_if(|_| done) {
+                    Some(all) => bed_of(pos, &all.found, beds, marks, in_home),
+                    None => {
+                        scan.0 = now + STEP_MS;
+                        scan.1
+                    }
+                }
             };
+            let under_way = scan.0 > now;
             if found.is_some() != scan.1.is_some() {
                 match found {
                     Some((m, at, owned)) => tracing::info!("home: bed {m:#018x} at ({:.2} {:.2} {:.2}) near (his: {owned})", at[0], at[1], at[2]),
@@ -862,7 +883,9 @@ unsafe fn bed_near(image: usize, me: [u64; 2], pos: [f32; 3], now: u64, in_home:
                 }
             }
             scan.1 = found;
-            scan.0 = now + if found.is_some() { 250 } else { 1000 };
+            if !under_way {
+                scan.0 = now + if found.is_some() { 250 } else { 1000 };
+            }
         }
         let (model, at, owned) = scan.1?;
         let d = ((at[0] - pos[0]).powi(2) + (at[1] - pos[1]).powi(2)).sqrt();
@@ -912,7 +935,13 @@ unsafe fn save_nudge(image: usize, me: [u64; 2], now: u64) {
     unsafe {
         let mut guard = NUDGE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(n) = guard.as_mut() else { return };
-        if now > n.since + 30_000 {
+        // Another save is coming into play: its money is not touched for a sleep in this one.
+        if cfg!(feature = "ps5") && !crate::modsave::ready() {
+            *guard = None;
+            return;
+        }
+        // It starts at once or not at all: a load of another save takes longer than these 10 s (35 s and more on the PS5).
+        if now > n.since + if matches!(n.step, 0 | 2) && cfg!(feature = "ps5") { 10_000 } else { 30_000 } {
             tracing::info!("home: no save seen 30 s after sleeping (step {})", n.step);
             *guard = None;
             return;
@@ -1138,5 +1167,25 @@ mod alarm_tests {
         assert_eq!(minutes_to(7, 0, 7), 1440);
         // 23:30, wake at 06:00: 6 h 30 min, over midnight.
         assert_eq!(minutes_to(23, 30, 6), 390);
+    }
+}
+
+#[cfg(test)]
+mod bed_tests {
+    use super::*;
+
+    #[test]
+    fn of_all_that_a_pass_saw_the_nearest_bed_in_reach_counts() {
+        let (beds, marks) = ([1u64, 2].into(), [9u64].into());
+        let me = [0.0, 0.0, 1.0];
+        let of = |seen: &[(u64, [f32; 3])], home| bed_of(me, seen, &beds, &marks, home).map(|b| (b.0, b.2));
+        assert_eq!(of(&[], true), None);
+        assert_eq!(of(&[(1, [3.0, 0.0, 0.0]), (2, [2.0, 0.0, 0.0]), (7, [0.5, 0.0, 0.0])], true), Some((2, true)));
+        // The pass looks wider than the reach; a floor above.
+        assert_eq!(of(&[(1, [3.5, 0.0, 0.0]), (2, [1.0, 0.0, 3.5])], true), None);
+        // The story's bed has the game's own mark: not ours, but in a home of his.
+        assert_eq!(of(&[(1, [2.0, 0.0, 0.0]), (9, [4.0, 0.0, 0.0])], false), None);
+        assert_eq!(of(&[(1, [2.0, 0.0, 0.0]), (9, [4.0, 0.0, 0.0])], true), Some((1, true)));
+        assert_eq!(of(&[(1, [2.0, 0.0, 0.0]), (9, [6.0, 0.0, 0.0])], false), Some((1, false)));
     }
 }

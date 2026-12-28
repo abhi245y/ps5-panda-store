@@ -370,7 +370,7 @@ unsafe fn find(image: usize, p: &Prop, (at, kind): (usize, u64)) -> Result<Found
     }
     let number = u32_at(&object, NUMBER);
     // SAFETY: The title's own function. It only looks into its tables.
-    let of: extern "win64" fn(u32) -> usize = unsafe { std::mem::transmute(image + BOX_OF) };
+    let of: extern "C" fn(u32) -> usize = unsafe { std::mem::transmute(crate::modaddr::function(image + BOX_OF)) };
     let own = of(number);
     let own_box = read(own, BOX + 0x20).ok_or("no box of its own")?;
     // The four lowest bits hold something else.
@@ -408,7 +408,7 @@ impl Found {
         let flags = unsafe { AtomicU32::from_ptr((self.at + FLAGS) as *mut u32) };
         flags.fetch_or(SCALED, Ordering::AcqRel);
         // SAFETY: The title's own function, on the number of a live object.
-        let ask: extern "win64" fn(u32) = unsafe { std::mem::transmute(image + BOX_ASK) };
+        let ask: extern "C" fn(u32) = unsafe { std::mem::transmute(crate::modaddr::function(image + BOX_ASK)) };
         ask(self.number);
     }
 }

@@ -257,7 +257,7 @@ impl Table for Game {
     fn room(&self) -> Option<[u16; 2]> {
         let at = self.image + VEG_MODIFIERS;
         // SAFETY: two aligned u16 of the image's data, resolved for this build.
-        (at != 0).then(|| unsafe { (at as *const [u16; 2]).read_volatile() })
+        (at != 0).then(|| unsafe { crate::shop::look::<[u16; 2]>(at) })
     }
 
     fn add(&mut self, s: &Sphere) -> i32 {

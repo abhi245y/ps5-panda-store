@@ -102,6 +102,15 @@ tunables! {
     HOME_CUBA_UPSTAIRS: "homes" "little_cuba_upstairs" 65_000 [0, MONEY] 0 "dollars" "Little Cuba Upstairs.";
     HOME_STARFISH_MANSION: "homes" "starfish_island_mansion" 3_250_000 [0, MONEY] 0 "dollars" "Starfish Island Mansion.";
     HOME_TALLALOKO_BUNGALOW: "homes" "lake_tallaloko_bungalow" 325_000 [0, MONEY] 0 "dollars" "Lake Tallaloko Bungalow.";
+    HOME_10TH_AVE: "homes" "10th_ave_apartment" 145_000 [0, MONEY] 0 "dollars" "10th Ave Apartment.";
+    HOME_9TH_AVE: "homes" "9th_ave_house" 290_000 [0, MONEY] 0 "dollars" "9th Ave House.";
+    HOME_CAPRI: "homes" "capri_mansion" 1_950_000 [0, MONEY] 0 "dollars" "Capri Mansion.";
+    HOME_LEAF_LINKS: "homes" "leaf_links_mansion" 2_450_000 [0, MONEY] 0 "dollars" "Leaf Links Mansion.";
+    HOME_LAKE_BONNER: "homes" "lake_bonner_house" 440_000 [0, MONEY] 0 "dollars" "Lake Bonner House.";
+    HOME_SALTON: "homes" "salton_house" 360_000 [0, MONEY] 0 "dollars" "Salton House.";
+    HOME_HAMLET: "homes" "hamlet_cottage" 95_000 [0, MONEY] 0 "dollars" "Hamlet Cottage.";
+    HOME_KELLY_COUNTY: "homes" "kelly_county_house" 185_000 [0, MONEY] 0 "dollars" "Kelly County House.";
+    HOME_SOUTHSIDE: "homes" "southside_house" 195_000 [0, MONEY] 0 "dollars" "Southside House.";
     PRIVATE_ISLAND: "homes" "private_island" 8_500_000 [0, MONEY] 0 "dollars" "Panda Key Private Island.";
     ISLAND_MANSION: "homes" "island_mansion" 3_500_000 [0, MONEY] 0 "dollars" "Panda Key mansion.";
     MANSION_FLOOR: "homes" "mansion_second_floor" 250_000 [1, MONEY] 0 "dollars" "Second floor at the design office. Each further floor costs 50% more.";
@@ -1125,6 +1134,8 @@ pub(crate) fn defaults() -> Vec<f64> {
 #[derive(Debug)]
 pub(crate) struct Read {
     pub(crate) values: Vec<f64>,
+    /// The file says `test_prices = 1`: its prices are for a test. The menu says so on every page (PS5).
+    test: bool,
     vehicle_prices: BTreeMap<u32, u32>,
     dealer_prices: BTreeMap<u32, u32>,
     pub(crate) faults: Vec<String>,
@@ -1172,10 +1183,17 @@ pub(crate) fn vehicle_price(key: u32) -> Option<u32> {
     VALUES.get_or_init(load).vehicle_prices.get(&key).copied()
 }
 
+/// Whether the prices are a test's ([`Read::test`]).
+#[cfg(feature = "ps5")]
+pub(crate) fn test_prices() -> bool {
+    cfg!(feature = "testing") && VALUES.get_or_init(load).test
+}
+
 /// Reads the file's text. Never fails: what it cannot use is a fault and the
 /// built-in number stays.
 pub(crate) fn parse(text: &str) -> Read {
     let mut values = defaults();
+    let mut test = false;
     let mut vehicle_prices = BTreeMap::new();
     let mut vehicle_lines = BTreeMap::new();
     let mut dealer_prices = BTreeMap::new();
@@ -1201,6 +1219,11 @@ pub(crate) fn parse(text: &str) -> Read {
             continue;
         };
         let key = key.trim().to_ascii_lowercase();
+        // Not in the table: the file that players get must not name it.
+        if key == "test_prices" {
+            test = value.trim() == "1";
+            continue;
+        }
         let dealer = key.strip_prefix("dealer_").filter(|s| s.len() == 8)
             .and_then(|s| u32::from_str_radix(s, 16).ok())
             .filter(|id| crate::shoprooms::dealer::catalog().any(|item| item.id == *id));
@@ -1263,7 +1286,7 @@ pub(crate) fn parse(text: &str) -> Read {
         values[i] = v;
     }
     let set: usize = seen.iter().filter(|s| s.is_some()).count();
-    Read { values, faults, set: set + vehicle_lines.len() + dealer_lines.len(), vehicle_prices, dealer_prices }
+    Read { values, test, faults, set: set + vehicle_lines.len() + dealer_lines.len(), vehicle_prices, dealer_prices }
 }
 
 /// The default file: every number with its text, unit, default and range,
@@ -1336,6 +1359,11 @@ fn load() -> Read {
         return parse("");
     }
     let read = parse(&String::from_utf8_lossy(&bytes));
+    // Its low prices are not for players, who would not even be told.
+    if read.test && cfg!(all(feature = "ps5", not(feature = "testing"))) {
+        tracing::warn!("config: {} is a file for a test; not used; PandaMart uses its own numbers", path.display());
+        return parse("");
+    }
     for f in read.faults.iter().take(FAULTS_LOGGED) {
         tracing::warn!("config: {f}");
     }
@@ -1478,6 +1506,20 @@ mod tests {
         // `larp pandamart-ini apps\larp\pandamart.ini` after a change here.
         let shipped = include_str!("../pandamart.ini");
         assert!(shipped.replace("\r\n", "\n") == default_file(), "apps/larp/pandamart.ini is not the default file: write it again");
+    }
+
+    /// What a player gets has the real prices: without a file, and with the file that is packed.
+    #[test]
+    fn only_a_test_file_has_test_prices() {
+        for text in ["", include_str!("../pandamart.ini"), &default_file()] {
+            let r = parse(text);
+            assert!(!r.test && r.vehicle_prices.is_empty() && r.dealer_prices.is_empty() && r.faults.is_empty(), "{:?}", r.faults);
+            assert_eq!(r.values, defaults());
+            assert!(!text.contains("test_prices"));
+        }
+        let r = parse("test_prices = 1\n[vehicles]\nprimo = 37\n");
+        assert!(r.test && r.faults.is_empty() && r.vehicle_prices.values().eq([&37]));
+        assert!(!parse("test_prices = 0").test);
     }
 
     #[test]

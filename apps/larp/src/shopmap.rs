@@ -73,7 +73,7 @@ const OBJECTIVE_STYLE: u32 = crate::shop::joaat(b"blip_style_objective");
 const RESERVE: usize = 32;
 // All homes, partnerships, operations, buyers, the airfield, a marked bay
 // and the building plots can be present together. Keep the title's own reserve unchanged.
-fn limit() -> usize { 46 + shopisland::listed() as usize + 3 + crate::shoprooms::house::most_pins() }
+fn limit() -> usize { 46 + crate::shopentry::OWN_DOORS.len() + shopisland::listed() as usize + 3 + crate::shoprooms::house::most_pins() }
 const BATCH: usize = 6;
 
 // One incoming service, one separate landing spot, one vehicle awaiting
@@ -370,7 +370,7 @@ pub(crate) fn refresh() {
 
 static REFRESH: AtomicBool = AtomicBool::new(false);
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -403,7 +403,7 @@ fn in_pool(image: usize, h: u32) -> Option<bool> {
     let pool = u64_at(&read(image + BLIP_POOL, 8)?, 0) as usize;
     let head = read(pool, 0x38)?;
     let (base, stride, capacity) = (u64_at(&head, 0) as usize, u32_at(&head, 8) as usize, u32_at(&head, 0xc) as usize);
-    let (flags, mask) = (u64_at(&head, 0x28) as usize, u32_at(&head, 0x30));
+    let (flags, mask) = (u64_at(&head, crate::modaddr::POOL_FLAGS) as usize, u32_at(&head, crate::modaddr::POOL_MASK));
     if !(0x150..=0x1000).contains(&stride) || capacity == 0 || capacity > 20_000 || mask == 0 {
         return None;
     }
@@ -432,7 +432,7 @@ pub(crate) unsafe fn already_marked(image: usize, [a, b]: [u64; 2]) -> bool {
 fn pool_usage(image: usize) -> Option<(usize, usize)> {
     let pool = u64_at(&read(image + BLIP_POOL, 8)?, 0) as usize;
     let head = read(pool, 0x38)?;
-    let (capacity, flags, mask) = (u32_at(&head, 0xc) as usize, u64_at(&head, 0x28) as usize, u32_at(&head, 0x30));
+    let (capacity, flags, mask) = (u32_at(&head, 0xc) as usize, u64_at(&head, crate::modaddr::POOL_FLAGS) as usize, u32_at(&head, crate::modaddr::POOL_MASK));
     if capacity == 0 || capacity > 20_000 || mask == 0 {
         return None;
     }
@@ -558,8 +558,11 @@ fn host_pick(s: &mut State, thread: u32, script: u32, now: u64) {
 unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
     // SAFETY: by contract, throughout.
     unsafe {
-        let thread = call(image + THIS_THREAD, &[])[0] as u32;
-        let script = call(image + THIS_SCRIPT, &[])[0] as u32;
+        let ids = crate::shop::in_one_go(|| {
+            crate::shop::same_script()
+                .then(|| (call(image + THIS_THREAD, &[])[0] as u32, call(image + THIS_SCRIPT, &[])[0] as u32))
+        });
+        let Some((thread, script)) = ids else { return 100 };
         let generation = crate::modsave::generation();
         let new_save = generation != s.bad_generation;
         if new_save {
@@ -579,6 +582,11 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
             if s.homes_generation == Some(generation) {
                 wanted.extend(home_markers(&s.homes));
             }
+            wanted.extend(crate::shopentry::OWN_DOORS.iter().map(|h| {
+                let [x, y, z] = h.at;
+                let pin = Want { key: h.key, at: [x, y, z - 0.5], sprite: HOME_SPRITE, label: 0 };
+                Marker::new(pin, h.name, if crate::shopentry::owned(h.key) { Status::Owned } else { Status::ForSale })
+            }));
             wanted.extend(island_marker(crate::shopentry::owned));
             wanted.extend(plot_markers(crate::shoprooms::house::pins()));
             wanted.push(airfield_marker(crate::shoprooms::hangar::owned()));
@@ -595,6 +603,9 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
                     wanted.push(Marker::new(pin, &name, Status::Destination));
                 }
             }
+            // PS5: nothing is offered on the map that the menu does not sell.
+            #[cfg(feature = "ps5")]
+            wanted.retain(|m| m.status != Status::ForSale || crate::shop::works(m.pin.key));
             s.wanted = catalog(wanted);
             s.pickup_at = 0;
         }
@@ -630,47 +641,52 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
         }
         // Only the creating script may rename or release one of its own.
         // Verify the slot and generation first, including during a save switch.
-        for i in (0..s.have.len()).rev() {
-            let live = &mut s.have[i];
-            if live.thread != thread || s.wanted.contains(&live.marker) {
-                continue;
-            }
-            let h = live.handle;
-            match in_pool(image, h) {
-                None => continue,
-                Some(false) => {
-                    s.have.swap_remove(i);
+        // In one go, here and below: a marker belongs to the script that makes
+        // it, so a slow step must not go on in another one in between.
+        crate::shop::in_one_go(|| {
+            if !crate::shop::same_script() { return; }
+            for i in (0..s.have.len()).rev() {
+                let live = &mut s.have[i];
+                if live.thread != thread || s.wanted.contains(&live.marker) {
                     continue;
                 }
-                Some(true) => {}
-            }
-            let key = live.marker.pin.key;
-            if let Some(next) = s.wanted.iter().find(|m| same_pickup(m, &live.marker)) {
-                let set = image + SET_BLIP_COORDS;
-                let [xy, z] = place(next.pin.at);
-                if set != 0 && call(set, &[u64::from(h), xy, z])[0] & 255 != 0 {
-                    live.marker.pin.at = next.pin.at;
-                    live.moved_at = now;
-                    continue;
+                let h = live.handle;
+                match in_pool(image, h) {
+                    None => continue,
+                    Some(false) => {
+                        s.have.swap_remove(i);
+                        continue;
+                    }
+                    Some(true) => {}
                 }
-                // Some builds cannot resolve the optional move native. Let
-                // the normal host replace this blip at most once a second.
-                if now.saturating_sub(live.moved_at) < 1000 { continue; }
-            }
-            if let Some(next) = s.wanted.iter().find(|m| m.same_pin(&live.marker)) {
-                visibility(image, h, live.marker.visibility(), next.visibility());
-                crate::shophud::name_blip(image, h, &next.name);
-                live.marker = next.clone();
-                tracing::info!("shop map: updated {h:#x} for {key:08x} to {}", next.name);
-            } else {
-                let mut cell = u64::from(h);
-                call(image + REMOVE_BLIP, &[&mut cell as *mut u64 as u64]);
-                if cell == 0 {
-                    s.have.swap_remove(i);
-                    tracing::info!("shop map: blip {h:#x} for {key:08x} removed");
+                let key = live.marker.pin.key;
+                if let Some(next) = s.wanted.iter().find(|m| same_pickup(m, &live.marker)) {
+                    let set = image + SET_BLIP_COORDS;
+                    let [xy, z] = place(next.pin.at);
+                    if set != 0 && call(set, &[u64::from(h), xy, z])[0] & 255 != 0 {
+                        live.marker.pin.at = next.pin.at;
+                        live.moved_at = now;
+                        continue;
+                    }
+                    // Some builds cannot resolve the optional move native. Let
+                    // the normal host replace this blip at most once a second.
+                    if now.saturating_sub(live.moved_at) < 1000 { continue; }
+                }
+                if let Some(next) = s.wanted.iter().find(|m| m.same_pin(&live.marker)) {
+                    visibility(image, h, live.marker.visibility(), next.visibility());
+                    crate::shophud::name_blip(image, h, &next.name);
+                    live.marker = next.clone();
+                    tracing::info!("shop map: updated {h:#x} for {key:08x} to {}", next.name);
+                } else {
+                    let mut cell = u64::from(h);
+                    call(image + REMOVE_BLIP, &[&mut cell as *mut u64 as u64]);
+                    if cell == 0 {
+                        s.have.swap_remove(i);
+                        tracing::info!("shop map: blip {h:#x} for {key:08x} removed");
+                    }
                 }
             }
-        }
+        });
         let missing = |m: &&Marker| !s.have.iter().any(|live| live.marker.pin.key == m.pin.key);
         let mut pending = s.wanted.iter().filter(missing).take(BATCH).peekable();
         if pending.peek().is_none() {
@@ -699,19 +715,26 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
         for marker in batch {
             let w = marker.pin;
             let args = marker.coordinate_args();
-            let h = call(image + BLIP_ADD_FOR_COORDS, &args)[0] as u32;
+            let made = crate::shop::in_one_go(|| {
+                if !crate::shop::same_script() { return None; }
+                let h = call(image + BLIP_ADD_FOR_COORDS, &args)[0] as u32;
+                if h != 0 {
+                    call(image + SET_BLIP_SPRITE, &[u64::from(h), u64::from(w.sprite), 1]);
+                    visibility(image, h, None, marker.visibility());
+                    if w.label != 0 {
+                        call(image + SET_BLIP_LABEL, &[u64::from(h), u64::from(w.label)]);
+                    }
+                    crate::shophud::name_blip(image, h, &marker.name);
+                }
+                Some(h)
+            });
+            let Some(h) = made else { return 100 };
             if h == 0 {
                 tracing::warn!("shop map: no blip made for {:08x} at ({:.2} {:.2} {:.2})", w.key, w.at[0], w.at[1], w.at[2]);
                 failed_batch(s, now);
                 return 500;
             }
             s.failed_batches = 0;
-            call(image + SET_BLIP_SPRITE, &[u64::from(h), u64::from(w.sprite), 1]);
-            visibility(image, h, None, marker.visibility());
-            if w.label != 0 {
-                call(image + SET_BLIP_LABEL, &[u64::from(h), u64::from(w.label)]);
-            }
-            crate::shophud::name_blip(image, h, &marker.name);
             tracing::info!("shop map: blip {h:#x} made for {:08x} at ({:.2} {:.2} {:.2}), sprite {:08x} label {:08x}; pool before batch {pool:?}, style {:08x}", w.key, w.at[0], w.at[1], w.at[2], w.sprite, w.label, args[0]);
             s.have.push(Live { marker, handle: h, thread, moved_at: now });
         }

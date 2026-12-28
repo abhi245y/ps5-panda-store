@@ -25,7 +25,7 @@ unsafe fn exists(image: usize, point: Handle) -> bool {
 
 unsafe fn forget(image: usize, mut point: Handle) {
     if unsafe { exists(image, point) } {
-        unsafe { call(image + DELETE_POINT, &[point.as_mut_ptr() as u64]) };
+        unsafe { crate::shop::call_on(image + DELETE_POINT, &mut point) };
     }
 }
 
@@ -195,8 +195,7 @@ impl Request {
             .map_or([0; 2], |b| [u64_at(&b, 0x28), u64_at(&b, 0x30)]);
         // SAFETY: staff::ask checked both entry points and pinned this task.
         unsafe {
-            let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
-            unpin(done.holder.as_mut_ptr());
+            crate::shop::unpin(image + TASK_UNPIN, &mut done.holder);
         }
         Some((done.post, done.model, entity))
     }
@@ -215,7 +214,7 @@ unsafe fn remove(image: usize, mut entity: Handle, model: u64) {
         if !live(image, entity, model) { return; }
         call(image + SET_ENTITY_AS_MISSION_ENTITY, &[entity[0], entity[1], 1, 1]);
         call(image + FREEZE, &[entity[0], entity[1], 0]);
-        call(image + DELETE_PED, &[entity.as_mut_ptr() as u64]);
+        crate::shop::call_on(image + DELETE_PED, &mut entity);
     }
 }
 

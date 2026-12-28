@@ -7,11 +7,11 @@ mod png;
 #[cfg(windows)]
 #[path = "../../larp-gpu/src/phonescreen/text.rs"]
 mod text;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub mod text;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub use page::{draw, region};
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub use png::icon_rgba;
 pub use page::{Offer, Page, Row, RowKind, Showroom, panda_icon_png};
 
@@ -92,6 +92,17 @@ static WATCH: AtomicBool = AtomicBool::new(false);
 static ON_PHONE: AtomicBool = AtomicBool::new(true);
 static PAINTER: OnceLock<std::thread::Thread> = OnceLock::new();
 
+static ONLY_PAGES: AtomicBool = AtomicBool::new(false);
+
+/// For a host that draws the pages itself (the PS5's): no picture is painted.
+pub fn only_pages() { ONLY_PAGES.store(true, Ordering::Release); }
+
+/// The page that shows now, and a number that changes with it.
+pub fn page() -> (u64, Option<Page>) {
+    let slot = PAGE.lock().unwrap_or_else(|e| e.into_inner());
+    (number(), slot.clone())
+}
+
 pub fn watch(on: bool) { WATCH.store(on, Ordering::Release); }
 pub fn found() -> bool { WATCH.load(Ordering::Acquire) }
 /// Whether a page can get onto the phone's own screen, or only into a window.
@@ -135,6 +146,7 @@ pub fn show(page: Page) {
     }
     *slot = Some(page);
     drop(slot);
+    if ONLY_PAGES.load(Ordering::Acquire) { return; }
     PAINTER.get_or_init(|| std::thread::spawn(paint).thread().clone()).unpark();
 }
 

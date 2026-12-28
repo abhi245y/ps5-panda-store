@@ -16,6 +16,33 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+/// Where a pool's head holds the pointer to its flags, and their mask of a
+/// live entry. The PS5's head lacks 8 bytes the PC's has before them: read so
+/// by the natives of blips and interiors, and everywhere else a pool is used.
+pub(crate) const POOL_FLAGS: usize = if cfg!(feature = "ps5") { 0x20 } else { 0x28 };
+pub(crate) const POOL_MASK: usize = if cfg!(feature = "ps5") { 0x28 } else { 0x30 };
+
+/// Where a script thread's block holds the running script thread and the script context.
+/// On the PC the block is a TLS slot. On the PS5 both are thread-locals below the thread's own
+/// block ([fs:0] - 0x180, which GET_ID_OF_THIS_THREAD reads, and - 0x198, which TASK_PIN reads);
+/// the host's `title_tls_block` gives that place less SCRIPT_BLOCK_BELOW.
+pub(crate) const SCRIPT_BLOCK_BELOW: usize = 0x2000;
+pub(crate) const SCRIPT_THREAD: usize = if cfg!(feature = "ps5") { SCRIPT_BLOCK_BELOW - 0x180 } else { 0x1478 };
+pub(crate) const SCRIPT_CONTEXT: usize = if cfg!(feature = "ps5") { SCRIPT_BLOCK_BELOW - 0x198 } else { 0x1470 };
+/// The running script thread's block as the PS5's host gives it, if it names a script thread.
+#[cfg(feature = "ps5")]
+pub(crate) fn script_block(image: usize) -> Option<usize> {
+    let host = larp_loader::host::get()?;
+    let b = host.title_tls_block();
+    let word = |at: usize| {
+        let mut v = [0; 8];
+        host.read(at, &mut v).then(|| usize::from_le_bytes(v))
+    };
+    let thread = word(b.checked_add(SCRIPT_THREAD).filter(|_| b != 0)?)?;
+    let vt = word(thread)?;
+    (image..image + 0xb20_0000).contains(&vt).then_some(b)
+}
+
 #[path = "modnames.rs"]
 mod names;
 pub use names::{internal, vise};
@@ -131,9 +158,8 @@ fn at_in(off: bool, table: Option<&Option<Table>>, image: usize, a: Addr) -> usi
                 image + rva
             }
             None => {
-                if MISSES.fetch_add(1, Ordering::Relaxed) < 8 {
-                    tracing::warn!("modaddr: title+{:#x} (build 1794606036's key) was not resolved: refused", a.0);
-                }
+                MISSES.fetch_add(1, Ordering::Relaxed);
+                told_missing(a);
                 0
             }
         },
@@ -142,6 +168,83 @@ fn at_in(off: bool, table: Option<&Option<Table>>, image: usize, a: Addr) -> usi
             image + a.0
         }
     }
+}
+
+/// Names a missing entry in the log, once.
+fn told_missing(a: Addr) {
+    static TOLD: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+    let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
+    if told.contains(&a.0) {
+        return;
+    }
+    told.push(a.0);
+    match modsig::table::ENTRIES.iter().find(|e| e.legacy as usize == a.0) {
+        Some(e) => tracing::warn!("modaddr: missing {} ({}): refused", e.name, e.group),
+        None => tracing::warn!("modaddr: missing title+{:#x} (build 1794606036's key): refused", a.0),
+    }
+}
+
+/// `at` for a direct call. A missing function (0) becomes one that does
+/// nothing and returns 0: calling 0 would end the game.
+pub fn function(at: usize) -> usize {
+    extern "C" fn missing() -> usize {
+        static CALLED: AtomicBool = AtomicBool::new(false);
+        if !CALLED.swap(true, Ordering::Relaxed) {
+            tracing::error!("modaddr: a missing function was called; its part must stay off");
+        }
+        0
+    }
+    if at == 0 {
+        return missing as *const () as usize;
+    }
+    #[cfg(feature = "split")]
+    return crate::ps5::outside::function(at);
+    #[cfg(not(feature = "split"))]
+    at
+}
+
+/// `at` for a direct read of a pointer. A missing global (0) reads as null.
+pub fn data(at: usize) -> usize {
+    // In another process there is nothing at 0 either: `shop::look` gives 0.
+    if cfg!(feature = "split") {
+        return at;
+    }
+    static NOTHING: [usize; 1] = [0];
+    if at == 0 { NOTHING.as_ptr() as usize } else { at }
+}
+
+/// Uses the addresses of the PS5 build PPSA38500 01.002.001, for the title
+/// mapped at `image`. The loader has checked the build: the title's code
+/// cannot be read from inside. What is missing is refused where it is used.
+#[cfg(feature = "ps5")]
+pub fn init_ps5() -> Result<(), String> {
+    // Natives: group, name, hash, address. Internals: group, kind, name, address.
+    let mut rows = HashMap::new();
+    for (table, name) in [(include_str!("../../../ps5/data/ps5-natives.tsv"), 1), (include_str!("../../../ps5/data/ps5-internals.tsv"), 2)] {
+        for line in table.lines().skip(1) {
+            let mut c = line.split('\t').skip(name);
+            if let (Some(name), Some(at)) = (c.next(), c.nth(2 - name)) {
+                rows.insert(name, at.trim());
+            }
+        }
+    }
+    let mut map = HashMap::new();
+    for (i, e) in modsig::table::ENTRIES.iter().enumerate() {
+        let Some(text) = rows.get(e.name).filter(|t| !t.is_empty()) else { continue };
+        let rva = usize::from_str_radix(text.trim_start_matches("0x"), 16).map_err(|_| format!("{}: bad address {text}", e.name))?;
+        map.insert(e.legacy as usize, (i, rva));
+    }
+    tracing::info!("modaddr: {} of {} entries have a PS5 address", map.len(), modsig::table::ENTRIES.len());
+    let used = modsig::table::ENTRIES.iter().map(|_| AtomicBool::new(false)).collect();
+    TABLE.set(Some(Table { map, used })).map_err(|_| "addresses were set before".to_owned())
+}
+
+/// Whether every one of `entries` has an address, without counting it as
+/// used or missed. On the PS5 this is the check of a function called directly:
+/// the loader has seen the game's version, and its code cannot be read here.
+#[cfg(feature = "ps5")]
+pub(crate) fn present(entries: &[Addr]) -> bool {
+    matches!(TABLE.get(), Some(Some(t)) if entries.iter().all(|a| t.map.contains_key(&a.0)))
 }
 
 /// Whether the resolver gives the addresses (and it found every core entry).

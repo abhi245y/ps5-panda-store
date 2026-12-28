@@ -11,6 +11,8 @@ use crate::modaddr::{Addr, internal, vise};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 
+/// The menu's status line before anything has happened.
+pub(crate) const NOTHING_YET: &str = "Nothing bought yet.";
 /// Handlers by their offsets in the image (build 1794606036).
 const PLAYER_PED_ID: Addr = vise::PLAYER::PLAYER_PED_ID;
 const GET_ENTITY_COORDS: Addr = vise::ENTITY::GET_ENTITY_COORDS;
@@ -45,7 +47,26 @@ const CONTROL_ITEM: u32 = 0x2077_09b7;
 
 /// Zeroed memory that lives as long as the process, as 8-byte cells.
 pub(crate) fn cells(n: usize) -> &'static mut [u64] {
+    #[cfg(feature = "split")]
+    return crate::ps5::outside::kept(n);
+    #[cfg(not(feature = "split"))]
     Box::leak(vec![0u64; n].into_boxed_slice())
+}
+
+/// `v` in [`cells`]: for what the title goes on using after the call.
+pub(crate) fn kept(v: &[u64]) -> &'static mut [u64] {
+    let c = cells(v.len());
+    c.copy_from_slice(v);
+    c
+}
+
+/// The same for bytes.
+pub(crate) fn kept_bytes(v: &[u8]) -> &'static mut [u8] {
+    let c = cells(v.len().div_ceil(8));
+    // SAFETY: the cells' own bytes, of which there are at least that many.
+    let c = unsafe { std::slice::from_raw_parts_mut(c.as_mut_ptr().cast::<u8>(), v.len()) };
+    c.copy_from_slice(v);
+    c
 }
 
 /// A script array as the natives read it: count at +8, stride at +0x10,
@@ -105,11 +126,21 @@ pub(crate) fn add_struct_to(key: u32, count: u32, parent: [u32; 4], slot: u32, p
     s
 }
 
+/// An add request of ours for `key` goes out now: from here the title's checks let it through for 3 s (`unlock_gate`,
+/// `room_check`; on the PS5 the item's own flag, unlock.rs).
+fn add_is_sent(key: u32) {
+    ADD_SENT.store(STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
+    #[cfg(feature = "ps5")]
+    crate::ps5::unlock::pass(IMAGE.load(Ordering::Relaxed), key);
+    #[cfg(not(feature = "ps5"))]
+    let _ = key;
+}
+
 /// The add request's struct for `count` of item `key` under `parent` in
 /// `slot`, asked with `cost_key`, paid from the cash items `payers` in turn
 /// (none: unpaid). Uses no shared setting (shopmoney.rs builds with it).
 pub(crate) fn add_struct_paid(key: u32, count: u32, parent: [u32; 4], slot: u32, cost_key: u32, payers: &[[u32; 4]]) -> *const u64 {
-    ADD_SENT.store(STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
+    add_is_sent(key);
     let kind = cells(4);
     kind[2] = ADD_TYPE;
     let mut place = Vec::new();
@@ -150,7 +181,7 @@ pub(crate) fn add_struct_paid(key: u32, count: u32, parent: [u32; 4], slot: u32,
 /// +0x20 (research 2026-12-11, FUN_142eb92f0). Nothing paid: `cost_key`
 /// must be a free record of the item.
 pub(crate) fn add_struct_default(key: u32, count: u32, cost_key: u32) -> *const u64 {
-    ADD_SENT.store(STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
+    add_is_sent(key);
     let kind = cells(4);
     kind[2] = ADD_TYPE;
     let s = cells(16);
@@ -257,6 +288,25 @@ pub(crate) unsafe fn children(image: usize, inventory: u32, guid: [u32; 4]) -> V
     all
 }
 
+/// As `children`; None where one could not be read or there may be more.
+///
+/// # Safety
+/// As `call`.
+#[cfg(all(feature = "ps5", feature = "split"))]
+unsafe fn all_children(image: usize, inventory: u32, guid: [u32; 4]) -> Option<Vec<Item>> {
+    // SAFETY: by contract.
+    let all = unsafe { children(image, inventory, guid) };
+    if all.len() >= 1024 {
+        return None;
+    }
+    let (mut key, mut out) = ([0u32; 16], [0u32; 64]);
+    key[..4].copy_from_slice(&guid);
+    // The one it stopped at: the end, or something it could not read?
+    // SAFETY: as in `children`.
+    let more = unsafe { call(image + ITEM_CHILD, &[u64::from(inventory), key.as_mut_ptr() as u64, all.len() as u64, out.as_mut_ptr() as u64]) };
+    (more[0] & 0xff == 0).then_some(all)
+}
+
 /// Logs `guid`'s item and its rows below, `depth` levels down.
 ///
 /// # Safety
@@ -273,6 +323,55 @@ unsafe fn log_tree(image: usize, inventory: u32, what: &str, guid: [u32; 4], dep
         for c in below {
             // SAFETY: by contract.
             unsafe { log_tree(image, inventory, what, c.guid, depth - 1, level + 1) };
+        }
+    }
+}
+
+/// Logs what the player owns (both collections and the storage) and the whole record of each vehicle in it. Read only: to
+/// compare a car the game stored itself with a bought one. Things that hold nothing and a car's parts are only counted, and at most
+/// 600 rows and a tenth of a second in all: a finished save owns thousands of things.
+///
+/// # Safety
+/// As `call`.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn audit(image: usize, inventory: u32) {
+    // SAFETY: by contract.
+    let from: Vec<(&str, [u32; 4])> = unsafe { [("properties", Some(properties())), ("second", second_collection(image, inventory)), ("storage", Some(personal_storage()))] }
+        .into_iter().filter_map(|(n, g)| Some((n, g?))).collect();
+    let (mut rows, began) = (0, std::time::Instant::now());
+    for (name, top) in from {
+        // SAFETY: by contract.
+        unsafe {
+            // At most 6 levels below the top, as deep as a part of a part of a car lies.
+            let mut left: Vec<_> = children(image, inventory, top).into_iter().map(|c| (c, 0)).collect();
+            let mut single = 0;
+            while let Some((i, level)) = left.pop() {
+                let vehicle = crate::shopvalet::vehicle_model(i.id);
+                let below = if level < 5 && vehicle.is_none() { children(image, inventory, i.guid) } else { Vec::new() };
+                // Only vehicles and what holds something: else the many small things use up the rows before the cars are reached.
+                let shown = vehicle.is_some() || !below.is_empty();
+                if shown { rows += 1 } else { single += 1 }
+                // The game's script waits meanwhile.
+                if rows > 600 || began.elapsed().as_millis() > 100 {
+                    tracing::info!("shop audit {name}: cut after {} rows, {} ms; {} here, what is below them and the next collections not read", rows - 1, began.elapsed().as_millis(), left.len() + 1);
+                    return;
+                }
+                if !shown {
+                    continue;
+                }
+                let more = vehicle.map_or(String::new(), |model| {
+                    // The words of the row that `item_of` leaves out: by SunshineGarage's findings 10 is 1 while the vehicle is out in the world.
+                    let (mut key, mut out) = ([0u32; 16], [0u32; 64]);
+                    key[..4].copy_from_slice(&i.guid);
+                    // SAFETY: as in `get_item`.
+                    let ok = call(image + GET_ITEM, &[u64::from(inventory), key.as_mut_ptr() as u64, out.as_mut_ptr() as u64, 0])[0] & 0xff != 0;
+                    let record = vehicle_data(image, inventory, i.guid).map_or("no record".into(), |r| format!("record {r:x?}"));
+                    format!("vehicle {model:08x} row {ok} {:x?} parts {} {record}", &out[10..16], children(image, inventory, i.guid).len())
+                });
+                tracing::info!("shop audit {name}: {}{:08x}:{:08x} item {:08x} slot {:08x} count {} {more}", "  ".repeat(level), i.guid[2], i.guid[3], i.id, i.slot, i.count);
+                left.extend(below.into_iter().map(|c| (c, level + 1)));
+            }
+            tracing::info!("shop audit {name}: done, {rows} rows so far, {single} single things not shown, {} ms", began.elapsed().as_millis());
         }
     }
 }
@@ -513,7 +612,7 @@ static SPAWN_LOGS: AtomicU64 = AtomicU64::new(0);
 static SPAWNED: AtomicU64 = AtomicU64::new(0);
 static SPAWN_BUFFER: AtomicUsize = AtomicUsize::new(0);
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use larp_loader::win::{GetCurrentProcess, ReadProcessMemory};
 #[cfg(windows)]
 unsafe extern "system" {
@@ -561,7 +660,7 @@ static GAME_CELL_13: AtomicU64 = AtomicU64::new(0);
 static GAME_SPAWNS: AtomicU64 = AtomicU64::new(0);
 static OURS: AtomicBool = AtomicBool::new(false);
 
-extern "win64" fn create_vehicle(context: *mut Context) {
+extern "C" fn create_vehicle(context: *mut Context) {
     // SAFETY: the context a native handler is given: 14 argument cells.
     unsafe {
         if !OURS.load(Ordering::Relaxed) && (*context).argc >= 14 {
@@ -572,7 +671,7 @@ extern "win64" fn create_vehicle(context: *mut Context) {
                 tracing::info!("shop spawn: the title's own call: cells {:x?}", cells);
             }
         }
-        let handler: extern "win64" fn(*mut Context) = std::mem::transmute(CREATE_ORIGINAL.load(Ordering::Acquire));
+        let handler: extern "C" fn(*mut Context) = std::mem::transmute(CREATE_ORIGINAL.load(Ordering::Acquire));
         handler(context);
         if !OURS.load(Ordering::Relaxed) && GAME_SPAWNS.load(Ordering::Relaxed) <= 12 {
             let result = *(*context).results;
@@ -597,12 +696,190 @@ struct Context {
     reserved: u32,
 }
 
+/// The number at `at` in the game's memory (0 if the game runs in another process
+/// and has nothing there).
+///
+/// # Safety
+/// `at` is mapped and aligned for `T`, a plain number or an array of them.
+pub(crate) unsafe fn look<T: Copy>(at: usize) -> T {
+    #[cfg(feature = "split")]
+    {
+        let mut v = std::mem::MaybeUninit::<T>::zeroed();
+        // SAFETY: the bytes of `v`; every pattern is a number.
+        unsafe {
+            if !crate::ps5::outside::read(at, std::slice::from_raw_parts_mut(v.as_mut_ptr().cast(), size_of::<T>())) {
+                tracing::warn!("shop: nothing to read at {at:#x}");
+                v = std::mem::MaybeUninit::zeroed();
+            }
+            v.assume_init()
+        }
+    }
+    #[cfg(not(feature = "split"))]
+    // SAFETY: by contract.
+    unsafe {
+        (at as *const T).read_volatile()
+    }
+}
+
+/// Writes the number at `at` in the game's memory. False if the game, in another process,
+/// has nothing there to write to.
+///
+/// # Safety
+/// As [`look`], and writable.
+pub(crate) unsafe fn put<T: Copy>(at: usize, v: T) -> bool {
+    #[cfg(feature = "split")]
+    // SAFETY: the bytes of `v`.
+    if !crate::ps5::outside::write(at, unsafe { std::slice::from_raw_parts((&raw const v).cast(), size_of::<T>()) }) {
+        tracing::error!("shop: could not write at {at:#x}");
+        return false;
+    }
+    #[cfg(not(feature = "split"))]
+    // SAFETY: by contract.
+    unsafe {
+        (at as *mut T).write_volatile(v);
+    }
+    true
+}
+
+/// Runs `f` within one single call of the title's script thread. In the title's own
+/// process that is always so.
+pub(crate) fn in_one_go<R>(f: impl FnOnce() -> R) -> R {
+    #[cfg(feature = "split")]
+    return crate::ps5::outside::in_one_go(f);
+    #[cfg(not(feature = "split"))]
+    f()
+}
+
+/// The native is called once more in `ms` milliseconds, even if this program is gone by then
+/// (split only: elsewhere false, and nothing happens).
+pub(crate) fn later(at: usize, args: &[u64], ms: u32) -> bool {
+    #[cfg(feature = "split")]
+    return crate::ps5::outside::later(at, args, ms);
+    #[cfg(not(feature = "split"))]
+    {
+        let _ = (at, args, ms);
+        false
+    }
+}
+
+/// Whether this tick is still in the script it began in: in the title's own process always.
+/// Ask within [`in_one_go`].
+pub(crate) fn same_script() -> bool {
+    #[cfg(feature = "split")]
+    return crate::ps5::outside::same_script();
+    #[cfg(not(feature = "split"))]
+    true
+}
+
+/// `n` of them at `at` (none if they cannot be read).
+///
+/// # Safety
+/// As [`look`].
+unsafe fn look_many<T: Copy>(at: usize, n: usize) -> Vec<T> {
+    #[cfg(feature = "split")]
+    {
+        let mut bytes = vec![0u8; n * size_of::<T>()];
+        if !crate::ps5::outside::read(at, &mut bytes) {
+            return Vec::new();
+        }
+        // SAFETY: that many bytes, of numbers.
+        (0..n).map(|i| unsafe { bytes.as_ptr().cast::<T>().add(i).read_unaligned() }).collect()
+    }
+    #[cfg(not(feature = "split"))]
+    // SAFETY: by contract.
+    unsafe {
+        std::slice::from_raw_parts(at as *const T, n).to_vec()
+    }
+}
+
+/// Changes several numbers of the game at once, or none: each `(at, was, becomes)`
+/// must still be `was`. Amounts moved from one to another are never half done.
+///
+/// # Safety
+/// As [`put`], under the title's lock for them.
+pub(crate) unsafe fn put_all(changes: &[(usize, i64, i64)]) -> bool {
+    #[cfg(feature = "split")]
+    return crate::ps5::outside::change(changes);
+    #[cfg(not(feature = "split"))]
+    // SAFETY: by contract.
+    unsafe {
+        let same = changes.iter().all(|c| look::<i64>(c.0) == c.1);
+        if same {
+            changes.iter().for_each(|c| _ = put::<i64>(c.0, c.2));
+        }
+        same
+    }
+}
+
+/// Runs `f` while the cell at `at` holds `with`; then it is `was` again. From another
+/// process the helper in the game sees to that, even if this one ends meanwhile.
+///
+/// # Safety
+/// As [`put`].
+pub(crate) unsafe fn with_cell<R>(at: usize, with: usize, was: usize, f: impl FnOnce() -> R) -> R {
+    // SAFETY: by contract.
+    #[cfg(not(feature = "split"))]
+    unsafe {
+        put::<usize>(at, with);
+        let r = f();
+        put::<usize>(at, was);
+        r
+    }
+    #[cfg(feature = "split")]
+    {
+        crate::ps5::outside::hold(at, with as u64, was as u64);
+        let r = f();
+        crate::ps5::outside::back(at);
+        r
+    }
+}
+
+/// [`call`] with the address of `v` as the one argument, for natives that change it.
+/// The address is that of a copy on this thread's stack: only there does it mean
+/// something to a game in another process.
+///
+/// # Safety
+/// As [`call`].
+pub(crate) unsafe fn call_on<T: Copy>(at: usize, v: &mut T) -> [u64; 4] {
+    let mut here = *v;
+    // SAFETY: by contract.
+    let r = unsafe { call(at, &[(&raw mut here) as u64]) };
+    *v = here;
+    r
+}
+
+/// The title's function at `at` that gives back a pinned task's holder.
+///
+/// # Safety
+/// On a script thread, `holder` as the pin function filled it.
+pub(crate) unsafe fn unpin(at: usize, holder: &mut [u64; 4]) {
+    let mut here = *holder;
+    // SAFETY: by contract.
+    let f: extern "C" fn(*mut u64) = unsafe { std::mem::transmute(crate::modaddr::function(at)) };
+    f(here.as_mut_ptr());
+    *holder = here;
+}
+
 /// Calls the native handler at `at` with `args`; its four result cells.
 ///
 /// # Safety
 /// On a script thread of the title, inside a native call; `at` is a native
 /// handler and `args` are what it takes.
 pub(crate) unsafe fn call(at: usize, args: &[u64]) -> [u64; 4] {
+    #[cfg(feature = "split")]
+    if crate::ps5::outside::in_game(at) {
+        return crate::ps5::outside::native(at, args);
+    }
+    // SAFETY: by contract.
+    unsafe { call_here(at, args) }
+}
+
+/// [`call`] in this process: with the game in another one, only our own
+/// [`host_player_adapter`].
+///
+/// # Safety
+/// As [`call`].
+unsafe fn call_here(at: usize, args: &[u64]) -> [u64; 4] {
     if at < 0x1_0000 {
         return [0; 4];
     }
@@ -611,7 +888,7 @@ pub(crate) unsafe fn call(at: usize, args: &[u64]) -> [u64; 4] {
     let mut results = [0u64; 4];
     let mut context = Context { args: cells.as_mut_ptr(), results: results.as_mut_ptr(), argc: args.len() as i32, reserved: 0 };
     // SAFETY: by contract.
-    let handler: extern "win64" fn(*mut Context) = unsafe { std::mem::transmute(at) };
+    let handler: extern "C" fn(*mut Context) = unsafe { std::mem::transmute(at) };
     handler(&mut context);
     results
 }
@@ -620,7 +897,7 @@ pub(crate) unsafe fn call(at: usize, args: &[u64]) -> [u64; 4] {
 // the DLL front end leaves the built-in loader and PengVIn independent.
 static HOST_PLAYER: std::sync::OnceLock<fn() -> [u64; 2]> = std::sync::OnceLock::new();
 
-extern "win64" fn host_player_adapter(context: *mut Context) {
+extern "C" fn host_player_adapter(context: *mut Context) {
     let Some(player) = HOST_PLAYER.get() else { return };
     // SAFETY: only call() invokes this adapter, with a live Context and
     // four output cells. The player handle occupies its first two.
@@ -631,7 +908,7 @@ extern "win64" fn host_player_adapter(context: *mut Context) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, feature = "ps5"))]
 #[allow(dead_code)] // The built-in loader never registers an external script.
 pub(crate) fn host_tick() {
     if HOST_PLAYER.get().is_some() {
@@ -640,29 +917,29 @@ pub(crate) fn host_tick() {
 }
 
 /// In place of PLAYER_PED_ID's handler: the handler, then the shop's work.
-#[cfg(not(target_os = "linux"))]
-extern "win64" fn player_ped_id(context: *mut Context) {
+#[cfg(windows)]
+extern "C" fn player_ped_id(context: *mut Context) {
     let original = ORIGINAL.load(Ordering::Acquire);
     // SAFETY: the handler as it was (the detour's trampoline).
-    let handler: extern "win64" fn(*mut Context) = unsafe { std::mem::transmute(original) };
+    let handler: extern "C" fn(*mut Context) = unsafe { std::mem::transmute(original) };
     handler(context);
     work(original);
 }
 
 // The same on Linux, with the address the call returns to: the shop works
 // only when the title's own scripts call (larp_loader::pengvin::Gate).
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 larp_loader::native_hook!(fn player_ped_id => player_ped_id_from);
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 static GATE: larp_loader::pengvin::Gate = larp_loader::pengvin::Gate::new();
 
-#[cfg(target_os = "linux")]
-extern "win64" fn player_ped_id_from(context: *mut Context, caller: usize) {
+#[cfg(not(windows))]
+extern "C" fn player_ped_id_from(context: *mut Context, caller: usize) {
     let from_script = crate::shoprooms::take_script_dispatch();
     let original = ORIGINAL.load(Ordering::Acquire);
     // SAFETY: the handler as it was (the detour's trampoline).
-    let handler: extern "win64" fn(*mut Context) = unsafe { std::mem::transmute(original) };
+    let handler: extern "C" fn(*mut Context) = unsafe { std::mem::transmute(original) };
     handler(context);
     let effective_caller = if from_script {
         IMAGE.load(Ordering::Relaxed)
@@ -676,27 +953,139 @@ extern "win64" fn player_ped_id_from(context: *mut Context, caller: usize) {
 
 /// Names the part at work, for the log if it does not finish (Linux).
 fn step(_name: &'static &'static str) {
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     GATE.step(_name);
+    #[cfg(feature = "ps5")]
+    slow::next(_name);
+}
+
+/// Which part of a tick took longest.
+#[cfg(feature = "ps5")]
+pub(crate) mod slow {
+    use std::cell::Cell;
+    use std::time::Instant;
+    thread_local! {
+        static NOW: Cell<Option<(&'static str, Instant)>> = const { Cell::new(None) };
+        static MOST: Cell<(&'static str, u32)> = const { Cell::new(("", 0)) };
+        /// Per part since the last [`table`]: questions to the game, how often the game went on meanwhile, the longest time.
+        static ALL: std::cell::RefCell<std::collections::BTreeMap<&'static str, [u32; 3]>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+        static ASKED: Cell<[u32; 2]> = const { Cell::new([0; 2]) };
+    }
+
+    fn asked() -> [u32; 2] {
+        #[cfg(feature = "split")]
+        return crate::ps5::outside::asked();
+        #[cfg(not(feature = "split"))]
+        [0; 2]
+    }
+
+    fn end() {
+        if let Some((name, since)) = NOW.take() {
+            let us = since.elapsed().as_micros().min(u128::from(u32::MAX)) as u32;
+            if us > MOST.get().1 {
+                MOST.set((name, us));
+            }
+            let (was, now) = (ASKED.get(), asked());
+            ALL.with_borrow_mut(|all| {
+                let row = all.entry(name).or_default();
+                row[0] += now[0].wrapping_sub(was[0]);
+                row[1] += now[1].wrapping_sub(was[1]);
+                row[2] = row[2].max(us);
+            });
+        }
+    }
+
+    pub(super) fn next(name: &'static str) {
+        end();
+        ASKED.set(asked());
+        NOW.set(Some((name, Instant::now())));
+    }
+
+    /// The parts that asked the game most since the last time, for the log.
+    pub(crate) fn table() -> String {
+        let mut all: Vec<_> = ALL.with_borrow_mut(std::mem::take).into_iter().filter(|r| r.1[0] > 0).collect();
+        all.sort_by_key(|r| std::cmp::Reverse(r.1[0]));
+        let sum = all.iter().fold([0; 2], |s, r| [s[0] + r.1[0], s[1] + r.1[1]]);
+        let parts: Vec<_> = all.iter().take(8).map(|(n, r)| format!("{n} {} {} {}", r[0], r[1], r[2])).collect();
+        format!("{} questions to the game, it went on meanwhile {} times; per part (both, longest us): {}", sum[0], sum[1], parts.join(", "))
+    }
+
+    /// At the end of a tick: its slowest part and that part's microseconds.
+    pub(crate) fn take() -> (&'static str, u32) {
+        end();
+        MOST.replace(("", 0))
+    }
+}
+
+/// Whether the part called `name` runs; it is then the one at work. On the PS5
+/// a part runs only when phonemod.ini names it in LARP_PARTS: each is tried in
+/// the game by itself first.
+fn part(name: &'static &'static str) -> bool {
+    let on = named(name);
+    if on {
+        step(name);
+    }
+    on
+}
+
+/// What is owed, taken out.
+#[cfg(all(test, feature = "ps5"))]
+pub(crate) fn owed_now() -> Option<(u32, u32, [u64; 3])> {
+    OWED.lock().unwrap().take().map(|o| (o.key, o.left, o.who))
+}
+
+/// Whether the part called `name` runs, asked by another part.
+pub(crate) fn named(name: &str) -> bool {
+    #[cfg(feature = "ps5")]
+    {
+        static PARTS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let on = PARTS.get_or_init(|| larp_core::given::var("LARP_PARTS").unwrap_or_default());
+        if !on.split(',').any(|p| p.trim() == name) {
+            return false;
+        }
+        // Its text objects bring functions of ours that the game calls: those
+        // must lie in the helper first. DESIGN-split.md
+        if cfg!(feature = "split") && name == "shophud" {
+            return false;
+        }
+    }
+    #[cfg(not(feature = "ps5"))]
+    let _ = name;
+    true
+}
+
+/// Whether the player's save is known, before which no test part begins. The stand-in game has none.
+#[cfg(feature = "ps5")]
+pub(crate) fn save_known() -> bool {
+    cfg!(feature = "fakegame") || crate::modsave::ready()
 }
 
 /// The shop's work on a script's call, at most as often as each part asks.
 fn work(original: usize) {
     step(&"requests");
     crate::modaddr::tick(IMAGE.load(Ordering::Relaxed), original);
-    buy_from_environment();
-    ask_from_environment();
-    buy_tick();
-    watch_request();
+    #[cfg(feature = "ps5")]
+    if !crate::ps5::unlock::tick(IMAGE.load(Ordering::Relaxed)) {
+        return;
+    }
+    if part(&"buy") {
+        buy_from_environment();
+        ask_from_environment();
+        buy_tick();
+        watch_request();
+    }
     // The rows' names from the title's own text (shopnames.rs).
-    step(&"shopnames");
-    crate::shopnames::tick(IMAGE.load(Ordering::Relaxed));
+    if part(&"shopnames") {
+        crate::shopnames::tick(IMAGE.load(Ordering::Relaxed));
+    }
     // The phone app's prices (shopphone.rs).
-    step(&"shopphone");
-    crate::shopphone::tick(IMAGE.load(Ordering::Relaxed), original);
+    if part(&"shopphone") {
+        crate::shopphone::tick(IMAGE.load(Ordering::Relaxed), original);
+    }
     // Houses and garages in the world: test switches (shopgoto.rs).
-    step(&"shopgoto");
-    crate::shopgoto::tick(IMAGE.load(Ordering::Relaxed), original);
+    if cfg!(any(not(feature = "ps5"), feature = "testing")) && part(&"shopgoto") {
+        crate::shopgoto::tick(IMAGE.load(Ordering::Relaxed), original);
+    }
     // With the shop on: a way into the properties the player owns
     // (shopentry.rs), the state kept per save (modsave.rs), the one money
     // route (shopmoney.rs), the businesses (business.rs), the drug empire
@@ -706,79 +1095,128 @@ fn work(original: usize) {
     if *SHOP_ON.get_or_init(|| larp_core::given::var("LARP_SHOP").as_deref() == Some("1")) {
         let image = IMAGE.load(Ordering::Relaxed);
         let now = STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64;
-        step(&"shopentry");
-        crate::shopentry::tick(image, original);
+        if part(&"shopentry") {
+            crate::shopentry::tick(image, original);
+        }
         // SAFETY: inside a script's call of a native, on its thread; the
         // natives these call are this image's (each module checks the build
         // before it acts; modsave's natives only read).
         unsafe {
-            step(&"modsave");
-            crate::modsave::tick(image, original, now);
-            step(&"shopmoney");
-            crate::shopmoney::tick(image);
-            step(&"shopbag");
-            crate::shopbag::tick(image);
+            if part(&"modsave") {
+                crate::modsave::tick(image, original, now);
+            }
+            if part(&"shopmoney") {
+                crate::shopmoney::tick(image);
+            }
+            if part(&"shopbag") {
+                crate::shopbag::tick(image);
+            }
         }
-        step(&"business");
-        crate::business::tick(image, original);
-        step(&"shopempire");
-        crate::shopempire::tick(image, original);
-        step(&"shopmap");
-        crate::shopmap::tick(image);
+        // The line at a business in the game's help box, and what the mod counts as money (shophelp.rs).
+        #[cfg(feature = "ps5")]
+        {
+            #[cfg(feature = "split")]
+            if part(&"menu") {
+                crate::ps5::menu::tick(image);
+            }
+            #[cfg(feature = "testing")]
+            if part(&"testmove") {
+                crate::testmove::tick(image, original);
+            }
+            if part(&"shophelp") {
+                crate::shophelp::tick(image, original);
+            }
+            if part(&"tellmoney") {
+                crate::shophelp::tell_money(image, original);
+            }
+        }
+        if part(&"business") {
+            crate::business::tick(image, original);
+        }
+        if part(&"shopempire") {
+            crate::shopempire::tick(image, original);
+        }
+        if part(&"shopmap") {
+            // The doors' part tells the map which homes are owned. Without it
+            // none can be bought here either: all are for sale.
+            #[cfg(feature = "ps5")]
+            if !named("shopentry") {
+                crate::shopmap::set_homes(Vec::new());
+            }
+            crate::shopmap::tick(image);
+        }
         // SAFETY: as above.
-        step(&"shopclock");
-        unsafe { crate::shopclock::tick(image, now) };
+        if part(&"shopclock") {
+            unsafe { crate::shopclock::tick(image, now) };
+        }
         // Photos for the sales pages (shopphotos.rs): LARP_SHOP_PHOTOS only.
-        step(&"shopphotos");
-        crate::shopphotos::tick(image, original);
+        if cfg!(any(not(feature = "ps5"), feature = "testing")) && part(&"shopphotos") {
+            crate::shopphotos::tick(image, original);
+        }
         // The mod's lines in the title's own prompts and notices (shophud.rs).
-        step(&"shophud");
-        crate::shophud::tick(image, original);
+        if part(&"shophud") {
+            crate::shophud::tick(image, original);
+        }
         // Test probes, each behind its own switch (shopprobe.rs).
-        step(&"shopprobe");
-        crate::shopprobe::tick(image, original);
+        if cfg!(any(not(feature = "ps5"), feature = "testing")) && part(&"shopprobe") {
+            // A test payment too: the player looked at is the one who pays.
+            in_one_go(|| crate::shopprobe::tick(image, original));
+        }
         // New rooms from the title's props (shoprooms.rs).
-        step(&"shoprooms");
-        crate::shoprooms::tick(image, original);
+        if part(&"shoprooms") {
+            crate::shoprooms::tick(image, original);
+        }
         // Things to do at home: sleep, eat, shower, work out (shophome.rs).
-        step(&"shophome");
-        crate::shophome::tick(image, original);
+        if part(&"shophome") {
+            crate::shophome::tick(image, original);
+        }
         // The cash stash in the main home (shopstash.rs).
-        step(&"shopstash");
-        crate::shopstash::tick(image, original);
+        if part(&"shopstash") {
+            crate::shopstash::tick(image, original);
+        }
         // The homes' packs being bought (shoppacks.rs).
         // SAFETY: as above.
-        step(&"shoppacks");
-        unsafe { crate::shoppacks::tick(image, original) };
+        if part(&"shoppacks") {
+            unsafe { crate::shoppacks::tick(image, original) };
+        }
         // Pets being bought (shoppets.rs).
         // SAFETY: as above.
-        step(&"shoppets");
-        unsafe { crate::shoppets::tick(image, original) };
+        if part(&"shoppets") {
+            unsafe { crate::shoppets::tick(image, original) };
+        }
         // A yacht's crew being hired (shopyacht.rs).
         // SAFETY: as above.
-        step(&"shoprooms::yacht");
-        unsafe { crate::shoprooms::yacht::buy_tick(image, original) };
+        if part(&"shoprooms::yacht") {
+            unsafe { crate::shoprooms::yacht::buy_tick(image, original) };
+        }
         // The cruise ship being bought (shopcruise.rs).
         // SAFETY: as above.
-        step(&"shoprooms::cruise");
-        unsafe { crate::shoprooms::cruise::buy_tick(image, original) };
+        if part(&"shoprooms::cruise") {
+            unsafe { crate::shoprooms::cruise::buy_tick(image, original) };
+        }
         // Bodyguards: hire fees, wages, their lines (shopguards.rs).
         if crate::shoprooms::guards::enabled() {
-            step(&"shoprooms::guards");
-            crate::shoprooms::guards::tick(image, original);
+            if part(&"shoprooms::guards") {
+                crate::shoprooms::guards::tick(image, original);
+            }
         }
         // Bribes: their charges, the look-away kept (shopbribes.rs).
-        step(&"shoprooms::bribes");
-        crate::shoprooms::bribes::tick(image, original);
+        if part(&"shoprooms::bribes") {
+            crate::shoprooms::bribes::tick(image, original);
+        }
         // The parking lot: its purchase, its lines and Hold Y (shoplot.rs).
-        step(&"shoprooms::lot");
-        crate::shoprooms::lot::tick(image, original);
-        step(&"shopvalet");
-        unsafe { crate::shopvalet::tick(image, original) };
+        if part(&"shoprooms::lot") {
+            crate::shoprooms::lot::tick(image, original);
+        }
+        if part(&"shopvalet") {
+            unsafe { crate::shopvalet::tick(image, original) };
+        }
         // Business and operation upgrades being bought (shopupgrades.rs).
         // SAFETY: as above.
-        step(&"business::upgrades");
-        unsafe { crate::business::upgrades::tick(image, original) };
+        // On the PS5 they go with the businesses.
+        if part(if cfg!(feature = "ps5") { &"business" } else { &"business::upgrades" }) {
+            unsafe { crate::business::upgrades::tick(image, original) };
+        }
     }
     step(&"probe");
     if !PROBE.load(Ordering::Relaxed) {
@@ -853,16 +1291,11 @@ fn work(original: usize) {
                     // The request's own record, through the title's two
                     // lookups (inventory by id, request by id): its state
                     // at +0xec and the bytes around it.
-                    let inventories = *((image + internal::INVENTORIES) as *const usize);
-                    let find_inventory: extern "win64" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_INVENTORY);
-                    let find_request: extern "win64" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_REQUEST);
-                    let inv = find_inventory(inventories, id);
-                    if inv != 0 {
-                        let record = find_request(*((inv + 0x10) as *const usize), sent as u32);
+                    if let Ok(record) = request_record(image, id, sent as u32) {
                         if record != 0 {
-                            let bytes = std::slice::from_raw_parts(record as *const u8, 0x140);
+                            let bytes = look::<[u8; 0x140]>(record);
                             let hex: String = bytes.chunks(8).map(|c| c.iter().map(|b| format!("{b:02x}")).collect::<String>() + " ").collect();
-                            tracing::info!("shop test: request {sent:#x} record state {} bytes {hex}", *((record + 0xec) as *const i32));
+                            tracing::info!("shop test: request {sent:#x} record state {} bytes {hex}", crate::shop::look::<i32>(record + 0xec));
                         }
                     }
                 }
@@ -921,7 +1354,7 @@ fn work(original: usize) {
                             tracing::info!("shop test: data of {hi:08x}:{lo:08x} at {from:#x} -> {}", peek(from as usize, 0x70));
                             if from > 0x1_0000 && property != 0 {
                                 let data = cells(14);
-                                data.copy_from_slice(std::slice::from_raw_parts(from as *const u64, 14));
+                                data.copy_from_slice(&look::<[u64; 14]>(from as usize));
                                 data[1] = data[1] & 0xffff_ffff | u64::from(slot) << 32;
                                 data[5] = data[5] & !0xffff_ffff | u64::from(property);
                                 // LARP_SHOP_UID=<cells>: those 32-bit fields of the data
@@ -1046,22 +1479,15 @@ fn watch_request() {
     // SAFETY: the title's two lookups (inventory by id, request by id), on
     // a script thread; both only read; the record is read while it is there.
     unsafe {
-        let inventories = *((image + internal::INVENTORIES) as *const usize);
-        let find_inventory: extern "win64" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_INVENTORY);
-        let find_request: extern "win64" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_REQUEST);
-        let inv = find_inventory(inventories, id);
-        if inv == 0 {
-            return;
-        }
-        let record = find_request(*((inv + 0x10) as *const usize), sent as u32);
+        let Ok(record) = request_record(image, id, sent as u32) else { return };
         if record == 0 {
             STATE.store(-2, Ordering::Relaxed);
             tracing::info!("shop test: request {sent:#x} record gone");
             return;
         }
-        let state = i64::from(*((record + 0xec) as *const i32));
+        let state = i64::from(crate::shop::look::<i32>(record + 0xec));
         if STATE.swap(state, Ordering::Relaxed) != state {
-            let bytes = std::slice::from_raw_parts(record as *const u8, 0x180);
+            let bytes = look::<[u8; 0x180]>(record);
             let hex: String = bytes.chunks(8).map(|c| c.iter().map(|b| format!("{b:02x}")).collect::<String>() + " ").collect();
             let mut out = [0u32; 8];
             let ended = call(image + REQUEST_OUTCOME, &[u64::from(id), sent, out.as_mut_ptr() as u64]);
@@ -1115,6 +1541,7 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
         list.extend(homes);
         list.extend(crate::shopentry::WAYS.iter().filter(|w| crate::shopentry::is_deed(w.key))
             .map(|w| Entry { key: w.key, name: w.name.into() }));
+        list.extend(crate::shopentry::OWN_DOORS.iter().map(|h| Entry { key: h.key, name: h.name.into() }));
         if crate::shopisland::listed() {
             list.push(Entry { key: crate::shopisland::KEY, name: crate::shopisland::NAME.into() });
             list.extend(crate::shopisland::UPGRADES.iter().map(|&(key, name, _)| Entry { key, name: name.into() }));
@@ -1162,12 +1589,14 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
         crate::shopempire::install();
         // The properties the mod makes into homes (shopentry.rs WAYS) show
         // the home's name; the game gives them none (run 89).
-        let homes: Vec<(u32, String)> = crate::shopentry::WAYS.iter().filter(|w| crate::shopentry::is_home(w)).map(|w| (w.key, w.name.to_owned())).collect();
+        let homes: Vec<(u32, String)> = crate::shopentry::WAYS.iter()
+            // On the PS5 the garages too: the part that asks the game for their names is not there.
+            .filter(|w| crate::shopentry::is_home(w) || cfg!(feature = "ps5")).map(|w| (w.key, w.name.to_owned())).collect();
         tracing::info!("shop: {} rows named as the mod's homes", homes.len());
         larp_hle::settings::shop::rename(homes);
         // The yachts' rows say what they are (the game names them by model).
         larp_hle::settings::shop::rename(crate::shoprooms::yacht::names());
-        larp_hle::settings::shop::status("Nothing bought yet.");
+        larp_hle::settings::shop::status(NOTHING_YET);
         // Groups, lines and pictures for the phone app (shopphone.rs).
         crate::shopphone::install();
     }
@@ -1198,7 +1627,7 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
         // SAFETY: as above, for the native the phone's vehicle app calls
         // once for each row it builds. On Linux prefer PengVIn's chainable
         // stage_entry so other mods (e.g. Garage Lens) can also observe it.
-        #[cfg(target_os = "linux")]
+        #[cfg(not(windows))]
         let phone_list_res = {
             const PHONE_LIST_PROLOGUE: [u8; 6] = [0x56, 0x57, 0x48, 0x83, 0xEC, 0x28];
             unsafe {
@@ -1213,7 +1642,7 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
                 larp_loader::detour_found(at, at + 0x30, phone_list as *const () as usize, &PHONE_LIST_ORIGINAL)
             })
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
         let phone_list_res = unsafe {
             larp_loader::detour_found(at, at + 0x30, phone_list as *const () as usize, &PHONE_LIST_ORIGINAL)
         };
@@ -1277,8 +1706,8 @@ static PROBE: AtomicBool = AtomicBool::new(false);
 
 /// A purchase under way: what is waited for.
 enum Step {
-    /// The add request; the vehicle items personal storage had before it.
-    Add { had: Vec<[u32; 4]> },
+    /// The add request; the vehicle items personal storage had before it, and (PS5) whether it was seen to have ended.
+    Add { had: Vec<[u32; 4]>, ended: bool },
     /// The request that gives the bought item its parked-vehicle data.
     Data,
     /// The move into the garage.
@@ -1295,6 +1724,8 @@ struct Buy {
     request: u64,
     since: Instant,
     bought: [u32; 4],
+    /// What it is added to: personal storage, or the garage itself ([`first_place`]).
+    into: [u32; 4],
     garage: [u32; 4],
     slot: u32,
     property: u32,
@@ -1307,10 +1738,383 @@ struct Buy {
     free: bool,
     /// Cash stacks not tried yet, best last.
     payers: Vec<Item>,
+    /// Whose purchase it is (PS5, [`who`]).
+    who: [u64; 3],
+    /// PS5: since when there is no player ([`pause`]).
+    away: Option<Instant>,
+}
+
+/// Whether `c` is the bought `key`: not there before (`had`), and in `spot` if it was added to one.
+fn came(key: u32, spot: Option<u32>, c: &Item, had: &[[u32; 4]]) -> bool {
+    c.id == key && !had.contains(&c.guid) && spot.is_none_or(|s| c.slot == s)
+}
+
+/// The time without a player does not count: while `here` is false `since` stands still. True when there is a player.
+pub(crate) fn pause(since: &mut Instant, away: &mut Option<Instant>, here: bool) -> bool {
+    if here {
+        if let Some(a) = away.take() {
+            *since += a.max(*since).elapsed();
+        }
+    } else {
+        away.get_or_insert_with(Instant::now);
+    }
+    here
+}
+
+/// The player's ped and inventory. After a load the ped is another one: on the PS5, where loads are not told to the mod
+/// (modsave.rs), that is how a purchase knows that it belongs to a world that is gone.
+///
+/// # Safety
+/// As `call`.
+pub(crate) unsafe fn who(image: usize) -> [u64; 3] {
+    // SAFETY: by contract; reads.
+    unsafe {
+        let me = call(ORIGINAL.load(Ordering::Acquire), &[]);
+        [me[0], me[1], call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] & 0xffff_ffff]
+    }
+}
+
+/// Whether `now` is still the player `was`; None while there is no player to ask about, as in a change of scene.
+pub(crate) fn same_player(now: [u64; 3], was: [u64; 3]) -> Option<bool> {
+    let nobody = now[..2] == [0, 0] || matches!(now[2], 0 | 0xffff_ffff);
+    (!nobody).then_some(now == was)
+}
+
+/// What to do about a paid vehicle on the PS5, looked at anew each time. It is asked for ONCE: whatever goes wrong, never a
+/// second add, so never two vehicles.
+#[derive(Debug, PartialEq)]
+enum Paid {
+    Wait,
+    /// The request's way goes on as everywhere.
+    Go,
+    /// The vehicle is not there: the price is given back.
+    Back(&'static str),
+    /// The vehicle is there: the price is not given back.
+    Kept,
+    /// Another world: nothing is asked for and nothing given back; that world has the money it was saved with.
+    Drop,
+}
+
+/// `there`: the bought vehicle is in the inventory. `adding`: the add request is the one waited for. `state` is the
+/// request's (6 refused, 5 done, None gone), `waited` the seconds since it was sent or, for an add, seen to have ended.
+fn paid_next(same: Option<bool>, adding: bool, there: bool, state: Option<i32>, waited: u64) -> Paid {
+    let ended = matches!(state, Some(5) | None);
+    match same {
+        None => Paid::Wait,
+        Some(false) => Paid::Drop,
+        Some(true) if there && ended => Paid::Go,
+        // The game says no or nothing, but the vehicle is there.
+        Some(true) if there => if state == Some(6) || waited >= 30 { Paid::Kept } else { Paid::Wait },
+        // Only the add request may have no vehicle yet.
+        Some(true) if !adding => Paid::Kept,
+        Some(true) if state == Some(6) => Paid::Back("The game refused the purchase."),
+        Some(true) if waited < 30 => Paid::Wait,
+        // Asked for and not seen: a vehicle that comes later stays the player's. Better that than money for nothing.
+        Some(true) => Paid::Back("The game did not deliver it."),
+    }
+}
+
+/// What the player reads when another character or save came between the payment and the item.
+fn cancelled(key: u32, price: u32) -> String {
+    cancelled_name(&menu::catalog().iter().find(|e| e.key == key).map_or_else(|| format!("{key:#x}"), menu::shown), price)
+}
+pub(crate) fn cancelled_name(name: &str, price: u32) -> String {
+    format!("Buying {name} was cancelled because the character or save changed. If {} was taken, loading your last save brings it back.", crate::shopmoney::money(i64::from(price)))
+}
+fn not_watched(name: &str) -> String {
+    format!("The character or save changed while {name} was on its way, so we stopped watching. It may still arrive for the first character.")
+}
+
+/// PS5: the price of something that did not come, on its way back to the player. No other purchase starts before that is over.
+struct Owed {
+    key: u32,
+    left: u32,
+    who: [u64; 3],
+    ticket: Option<u64>,
+    /// What the last try brought, collected as soon as it is there: also while there is no player to ask about.
+    came: Option<i64>,
+    /// A try whose end nobody saw counts as come: then the player is told to look.
+    unseen: bool,
+    tries: u32,
+    /// Tries that did not even start: a while after a load no payment can. They do not count, for two minutes.
+    refused: u32,
+    since: Instant,
+}
+static OWED: std::sync::Mutex<Option<Owed>> = std::sync::Mutex::new(None);
+/// PS5: `left` goes back to `who`, and no other purchase starts before that is over.
+pub(crate) fn owe(key: u32, left: u32, who: [u64; 3]) {
+    *OWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Owed { key, left, who, ticket: None, came: None, unseen: false, tries: 0, refused: 0, since: Instant::now() });
+}
+/// Another world is in play: money of the one before is not given back in it.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) fn other_world() {
+    PAID.lock().unwrap_or_else(|e| e.into_inner()).take();
+    crate::shopmoney::other_world();
+    if let Some(o) = OWED.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        tracing::warn!("shop pay: {:#x}: another save is in play, its {} is not given back here", o.key, o.left);
+    }
+}
+
+/// How the menu names `key`.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) fn shown_name(key: u32) -> String {
+    menu::catalog().iter().find(|e| e.key == key).map_or_else(|| format!("{key:#x}"), menu::shown)
+}
+
+/// `whole`: every place where one could be was read to its end.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) struct Count {
+    pub(crate) count: i64,
+    pub(crate) whole: bool,
+}
+
+/// How many of `key` this save has: what the mod keeps itself by its own state, a home of the game by its count, a vehicle by a walk through what
+/// the player owns, as `audit` does it (1 ms in a finished save). None: it could not be read whole.
+///
+/// # Safety
+/// As `call`.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) unsafe fn how_many(image: usize, inventory: u32, key: u32) -> Option<Count> {
+    let whole = |count| Some(Count { count, whole: true });
+    let own = if crate::business::is_business(key) {
+        Some(crate::business::has(key)?)
+    } else if crate::business::upgrades::is_ours(key) {
+        Some(crate::business::upgrades::has(key))
+    } else if crate::shopentry::is_deed(key) {
+        Some(crate::shopentry::owned(key))
+    } else if key == med::KEY {
+        Some(med::save_line().is_some())
+    } else if key == hangar::AIRFIELD {
+        Some(hangar::owned())
+    } else {
+        uses_hangar(key).then(|| hangar::contains(key))
+    };
+    if let Some(own) = own {
+        return whole(i64::from(own));
+    }
+    if HOUSES.contains(&key) || HOMES.contains(&key) {
+        // SAFETY: by contract; as in `prepay_at`.
+        return whole(unsafe { call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(key), 0]) }[0] as i64);
+    }
+    let (mut n, mut rows, began) = (0, 0, Instant::now());
+    // SAFETY: by contract; reads.
+    unsafe {
+        get_item(image, inventory, personal_storage())?;
+        get_item(image, inventory, properties())?;
+        let second = second_collection(image, inventory);
+        for top in [Some(properties()), second, Some(personal_storage())].into_iter().flatten() {
+            let mut left: Vec<_> = all_children(image, inventory, top)?.into_iter().map(|c| (c, 0)).collect();
+            while let Some((i, level)) = left.pop() {
+                rows += 1;
+                if rows > 3_000 || began.elapsed().as_millis() > 100 {
+                    tracing::warn!("shop due: {key:#x}: not counted, {rows} rows, {} ms", began.elapsed().as_millis());
+                    return None;
+                }
+                n += i64::from(i.id == key);
+                if level < 5 && crate::shopvalet::vehicle_model(i.id).is_none() {
+                    left.extend(all_children(image, inventory, i.guid)?.into_iter().map(|c| (c, level + 1)));
+                }
+            }
+        }
+        Some(Count { count: n, whole: second.is_some() })
+    }
+}
+
+/// PS5: whose press the wish in the menu's queue is, taken up together with it.
+static ASKER: std::sync::Mutex<Option<[u64; 3]>> = std::sync::Mutex::new(None);
+
+/// The wish now in the queue is this player's.
+#[cfg(feature = "split")]
+pub(crate) fn pressed(who: [u64; 3]) {
+    *ASKER.lock().unwrap_or_else(|e| e.into_inner()) = Some(who);
+}
+
+/// Whether a press by `asker` may be paid by `payer`. No asker: a test's own way in.
+pub(crate) fn may_pay(asker: Option<[u64; 3]>, payer: [u64; 3]) -> bool {
+    asker.is_none_or(|a| a == payer)
+}
+
+/// PS5: who paid for the purchase under way (`PAID`); only that player gets money back.
+static PAYER: std::sync::Mutex<[u64; 3]> = std::sync::Mutex::new([0; 3]);
+
+/// Nothing paid for is still to come, and no money is on its way back. Never waits. Only right between two ticks, on
+/// the thread that makes them.
+#[cfg(feature = "split")]
+pub(crate) fn settled() -> bool {
+    OWED.try_lock().is_ok_and(|x| x.is_none())
+        && PREPAY.try_lock().is_ok_and(|x| x.is_none())
+        && BUY.try_lock().is_ok_and(|x| x.is_none())
+        && HOUSE.try_lock().is_ok_and(|x| x.is_none())
+        && crate::shopmoney::idle()
+}
+
+/// What is still owed after a try that brought `came`, and whether to try again.
+fn still_owed(left: u32, came: i64, tries: u32) -> (u32, bool) {
+    let left = left - came.clamp(0, i64::from(left)) as u32;
+    (left, left > 0 && tries < 5)
+}
+
+/// True while money is on its way back.
+///
+/// # Safety
+/// As `call`.
+unsafe fn owed_tick(image: usize) -> bool {
+    if !cfg!(feature = "ps5") {
+        return false;
+    }
+    let mut guard = OWED.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(o) = guard.as_mut() else { return false };
+    if let Some(end) = o.ticket.and_then(crate::shopmoney::take) {
+        (o.ticket, o.came, o.since) = (None, Some(end.paid_in()), Instant::now());
+        o.unseen |= end.code == crate::shopmoney::NOT_SEEN;
+    }
+    // SAFETY: by contract, throughout.
+    match same_player(unsafe { who(image) }, o.who) {
+        None => return true,
+        Some(false) => {
+            tracing::warn!("shop pay: {:#x}: the player is another one, ${} is not given back", o.key, o.left);
+            #[cfg(all(feature = "ps5", feature = "split"))]
+            crate::modsave::due::not_back();
+            let left = crate::shopmoney::money(i64::from(o.left));
+            *guard = None;
+            drop(guard);
+            menu::status(format!("{left} was on its way back to you, but the character or save changed, so it was not returned. Load your last save from before the purchase to undo this."));
+            return false;
+        }
+        Some(true) => {}
+    }
+    if o.ticket.is_some() {
+        return true;
+    }
+    let (left, again) = still_owed(o.left, o.came.take().unwrap_or(0), o.tries);
+    // A part came: at once, so that a save from now on is told what is still missing.
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    if left > 0 && left < o.left {
+        // SAFETY: by contract.
+        unsafe { crate::modsave::due::back(image, o.who[2] as u32, left) };
+    }
+    o.left = left;
+    if !again {
+        let text = if left == 0 && o.unseen {
+            "We asked the game to give your money back but could not see if it did. Please check your balance.".to_owned()
+        } else if left == 0 {
+            "Your money was returned.".to_owned()
+        } else {
+            format!("{} could not be returned.", crate::shopmoney::money(i64::from(left)))
+        };
+        tracing::info!("shop pay: {:#x}: {text}", o.key);
+        #[cfg(all(feature = "ps5", feature = "split"))]
+        if left > 0 {
+            crate::modsave::due::not_back();
+        }
+        *guard = None;
+        drop(guard);
+        menu::status(text);
+        return false;
+    }
+    if (o.tries + o.refused == 0 || o.since.elapsed().as_secs() >= 2) && crate::shopmoney::idle() {
+        o.tries += 1;
+        o.since = Instant::now();
+        // SAFETY: as above.
+        #[cfg(all(feature = "ps5", feature = "split"))]
+        unsafe {
+            crate::modsave::due::back(image, o.who[2] as u32, left)
+        };
+        // SAFETY: as above.
+        match unsafe { crate::shopmoney::start(image, o.who[2] as u32, crate::shopmoney::Ask::Income(left), "a refund") } {
+            Ok(t) => o.ticket = Some(t),
+            Err(e) => {
+                if o.refused < 60 {
+                    (o.tries, o.refused) = (o.tries - 1, o.refused + 1);
+                }
+                tracing::warn!("shop pay: {:#x}: giving back {left} did not start ({}): {e}", o.key, o.refused);
+            }
+        }
+    }
+    true
 }
 
 static BUY: std::sync::Mutex<Option<Buy>> = std::sync::Mutex::new(None);
 static BUY_NEXT_MS: AtomicU64 = AtomicU64::new(0);
+
+/// What to say of a request that cannot be looked up. "Gone" means ended to
+/// the callers; on the PS5 it is "not ended yet", so their time limits and the
+/// money itself decide.
+pub(crate) const NOT_KNOWN: Option<i32> = if cfg!(feature = "ps5") { Some(0) } else { None };
+
+/// The record of request `id` of `inventory`: 0 when it is gone, Err when the
+/// inventory is not there.
+///
+/// # Safety
+/// As `call`.
+#[cfg(not(feature = "ps5"))]
+pub(crate) unsafe fn request_record(image: usize, inventory: u32, id: u32) -> Result<usize, ()> {
+    // SAFETY: the title's two lookups, which only read; on a script thread.
+    unsafe {
+        let inventories = crate::shop::look::<usize>(crate::modaddr::data(image + internal::INVENTORIES));
+        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_INVENTORY));
+        let find_request: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_REQUEST));
+        let inv = find_inventory(inventories, inventory);
+        if inv == 0 { Err(()) } else { Ok(find_request(crate::shop::look::<usize>(inv + 0x10), id)) }
+    }
+}
+
+/// As above. The PS5's compiler has put the request lookup into its callers:
+/// this is what _INVENTORY_GET_ALL_KIT_INFO does (0x6BE3EE0).
+///
+/// # Safety
+/// As `call`.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn request_record(image: usize, inventory: u32, id: u32) -> Result<usize, ()> {
+    use crate::shophud::read;
+    let word = |at: usize| read(at, 8).map(|b| u64::from_le_bytes(b[..8].try_into().unwrap_or_default()) as usize);
+    if !crate::modaddr::present(&[internal::INVENTORIES, internal::FIND_INVENTORY, internal::LOCK, internal::UNLOCK]) {
+        return Err(());
+    }
+    let inventories = word(image + internal::INVENTORIES).filter(|&p| p != 0).ok_or(())?;
+    // SAFETY: the title's own lookup and lock, on a script thread; the lock is
+    // the ring's own and is given back below.
+    let (ring, unlock) = unsafe {
+        let find_inventory: extern "C" fn(usize, u32) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::FIND_INVENTORY));
+        let lock: extern "C" fn(usize) = std::mem::transmute(crate::modaddr::function(image + internal::LOCK));
+        let unlock: extern "C" fn(usize) = std::mem::transmute(crate::modaddr::function(image + internal::UNLOCK));
+        let inv = find_inventory(inventories, inventory);
+        let ring = if inv == 0 { 0 } else { word(inv + 0x10).unwrap_or(0) };
+        if ring == 0 {
+            return Err(());
+        }
+        lock(ring + 0x20);
+        (ring, unlock)
+    };
+    let found = (|| {
+        let head = read(ring, 0x18)?;
+        let cell = |o: usize| u32::from_le_bytes([head[o], head[o + 1], head[o + 2], head[o + 3]]);
+        let records = u64::from_le_bytes(head[0x10..0x18].try_into().ok()?) as usize;
+        for slot in ring_slots(cell(0), cell(8), cell(4))? {
+            let record = word(records + slot as usize * 8)?;
+            if record != 0 && read(record + 8, 4)?[..] == id.to_le_bytes() {
+                return Some(record);
+            }
+        }
+        Some(0)
+    })();
+    unlock(ring + 0x20);
+    found.ok_or(())
+}
+
+/// The slots of a ring of `size` with `count` in use from `start`, or none if
+/// these numbers cannot be a ring's.
+#[cfg(any(feature = "ps5", test))]
+fn ring_slots(size: u32, start: u32, count: u32) -> Option<impl Iterator<Item = u32>> {
+    (size <= 0x1_0000 && count <= size && (start < size || count == 0)).then(|| (0..count).map(move |i| (start + i) % size))
+}
+
+#[test]
+fn a_ring_of_requests_goes_round_and_refuses_nonsense() {
+    assert_eq!(ring_slots(4, 3, 3).unwrap().collect::<Vec<_>>(), [3, 0, 1]);
+    assert_eq!(ring_slots(0, 0, 0).unwrap().count(), 0);
+    assert!(ring_slots(4, 4, 1).is_none() && ring_slots(4, 0, 5).is_none() && ring_slots(u32::MAX, 0, 1).is_none());
+}
 
 /// The state of request `sent` of `inventory`: None when its record is gone.
 ///
@@ -1319,23 +2123,16 @@ static BUY_NEXT_MS: AtomicU64 = AtomicU64::new(0);
 unsafe fn request_state(image: usize, inventory: u32, sent: u64) -> Option<i32> {
     // SAFETY: the title's two lookups, which only read; on a script thread.
     unsafe {
-        let inventories = *((image + internal::INVENTORIES) as *const usize);
-        let find_inventory: extern "win64" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_INVENTORY);
-        let find_request: extern "win64" fn(usize, u32) -> usize = std::mem::transmute(image + internal::FIND_REQUEST);
-        let inv = find_inventory(inventories, inventory);
-        if inv == 0 {
-            return None;
-        }
-        let record = find_request(*((inv + 0x10) as *const usize), sent as u32);
-        if record != 0 && matches!(*((record + 0xec) as *const i32), 5 | 6) {
-            let key = (record, *((record + 0xec) as *const i32));
+        let Ok(record) = request_record(image, inventory, sent as u32) else { return NOT_KNOWN };
+        if record != 0 && matches!(crate::shop::look::<i32>(record + 0xec), 5 | 6) {
+            let key = (record, crate::shop::look::<i32>(record + 0xec));
             let mut seen = RECORDS_SEEN.lock().unwrap();
             if !seen.contains(&key) {
                 seen.push(key);
                 tracing::info!("shop record: request {sent:#x} state {}: {}", key.1, peek(record, 0x180));
             }
         }
-        (record != 0).then(|| *((record + 0xec) as *const i32))
+        (record != 0).then(|| crate::shop::look::<i32>(record + 0xec))
     }
 }
 
@@ -1376,8 +2173,7 @@ unsafe fn vehicle_data(image: usize, inventory: u32, guid: [u32; 4]) -> Option<[
         if at < 0x1_0000 || at >> 47 != 0 {
             return None;
         }
-        let mut data = [0u64; 14];
-        data.copy_from_slice(std::slice::from_raw_parts(at as *const u64, 14));
+        let data = look::<[u64; 14]>(at as usize);
         (data[0] != 0).then_some(data)
     }
 }
@@ -1408,6 +2204,40 @@ fn uses_hangar(key: u32) -> bool {
     key == hangar::AIRFIELD || crate::shopphone::aircraft_spec(key)
 }
 
+/// Whether `key` is a vehicle for a road garage: neither flies nor swims.
+#[cfg(feature = "ps5")]
+pub(crate) fn road_vehicle(key: u32) -> bool {
+    crate::shopvalet::vehicle_model(key).is_some() && garage_eligible(key).is_ok() && !crate::shoprooms::yacht::water::boat_spec(key)
+}
+
+/// Whether `key` is one of the game's own garages, with a door the game itself opens. The homes and four garages need the
+/// mod's doors or rooms (shopentry.rs), which are not tried on the PS5 yet.
+#[cfg(feature = "ps5")]
+pub(crate) fn own_garage(key: u32) -> bool {
+    use crate::shopentry::{PERSISTENCE_GARAGE, WAYS, needs_ready_room};
+    HOUSES.contains(&key) && key != PERSISTENCE_GARAGE && !needs_ready_room(key) && WAYS.iter().any(|w| w.key == key && w.made.is_none())
+}
+
+/// Whether `key` is a home: one of the game's own, which the game keeps in its save, or a deed of the mod's.
+#[cfg(feature = "ps5")]
+pub(crate) fn own_home(key: u32) -> bool {
+    use crate::shopentry::{DEED_KEYS, OWN_DOORS, WAYS};
+    HOUSES.contains(&key) && WAYS.iter().any(|w| w.key == key && w.made.is_some()) || DEED_KEYS.contains(&key) || OWN_DOORS.iter().any(|h| h.key == key)
+}
+
+/// What the PS5's menu sells so far. Of the businesses the 14 places in the world, not PandaMart itself.
+#[cfg(feature = "ps5")]
+pub(crate) fn sells(key: u32) -> bool {
+    road_vehicle(key) || own_garage(key) || own_home(key) || crate::business::is_business(key) && key != menu::PANDAMART
+        || crate::business::upgrades::of_business(key)
+}
+
+/// What the PS5's menu lists at all: what it sells, the page a business's upgrades are on, and the list of parked vehicles.
+#[cfg(feature = "ps5")]
+pub(crate) fn works(key: u32) -> bool {
+    sells(key) || garage_ui::only_looks(key) || crate::business::upgrades::page_of(key).is_some_and(crate::business::is_business)
+}
+
 fn garage_eligible(key: u32) -> Result<(), String> {
     if key == crate::shopvalet::SUBMERSIBLE {
         return Err(crate::shopvalet::NO_SUB.into());
@@ -1420,11 +2250,11 @@ fn garage_eligible(key: u32) -> Result<(), String> {
 }
 
 /// The start of a purchase of item `key`: where it will go, what pays, and
-/// the add request sent. The reason when it cannot start.
+/// the add request sent. The reason when it cannot start. `paid_by`: who has paid for it (PS5).
 ///
 /// # Safety
 /// As `call`.
-unsafe fn buy_start(image: usize, key: u32) -> Result<Buy, String> {
+unsafe fn buy_start(image: usize, key: u32, paid_by: Option<[u64; 3]>) -> Result<Buy, String> {
     garage_eligible(key)?;
     // SAFETY: by contract; all reads but the add request at the end.
     unsafe {
@@ -1435,6 +2265,9 @@ unsafe fn buy_start(image: usize, key: u32) -> Result<Buy, String> {
         let inventory = call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32;
         if get_item(image, inventory, personal_storage()).is_none() {
             return Err("This save has no garage the shop can use. Nothing was taken.".into());
+        }
+        if let Some(why) = title_refuses(image, key) {
+            return Err(why.into());
         }
         let mut top = personal_storage();
         while let Some(i) = get_item(image, inventory, top) {
@@ -1461,7 +2294,7 @@ unsafe fn buy_start(image: usize, key: u32) -> Result<Buy, String> {
         // written by the data step.
         let vehicle_type = donor.map(|d| d[0]).unwrap_or_else(|| {
             static OURS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-            let at = *OURS.get_or_init(|| Box::leak(Box::new([0u64, 0x1a1, 0x97d4_e296_cbed_e33a, 0x0972_8d11_0abc, 0, 0, 0, 0])).as_ptr() as usize);
+            let at = *OURS.get_or_init(|| kept(&[0u64, 0x1a1, 0x97d4_e296_cbed_e33a, 0x0972_8d11_0abc, 0, 0, 0, 0]).as_ptr() as usize);
             tracing::info!("shop buy: no parked vehicle here: the data type is our own copy");
             at as u64
         });
@@ -1475,7 +2308,12 @@ unsafe fn buy_start(image: usize, key: u32) -> Result<Buy, String> {
             return Err("No bank account found. Nothing was taken.".into());
         };
         cash.drain(..cash.len().saturating_sub(3));
-        let had = children(image, inventory, personal_storage()).into_iter().map(|c| c.guid).collect();
+        let mut below = children(image, inventory, personal_storage());
+        let into = first_place(cfg!(feature = "ps5"), &below, garage, slot);
+        if let Some(i) = into {
+            below = children(image, inventory, i.0);
+        }
+        let had: Vec<_> = below.into_iter().map(|c| c.guid).collect();
         // The ways the database lets this item be had: the cash one the
         // shop uses, and one that takes nothing (run 51).
         let n = (call(image + COSTS_COUNT, &[u64::from(key), 0])[0] as u32).min(8);
@@ -1522,12 +2360,22 @@ unsafe fn buy_start(image: usize, key: u32) -> Result<Buy, String> {
                 }
             }
         }
-        let request = call(image + ADD_REQUEST, &[u64::from(inventory), add_struct(key, Some(payer.guid)) as u64])[0] & 0xffff_ffff;
+        // The last moment before it: another world may have come since the payment was looked at.
+        if cfg!(feature = "ps5") && paid_by.is_some_and(|p| p != [me[0], me[1], u64::from(inventory)] || same_player(who(image), p) != Some(true)) {
+            return Err("The game changed the player.".into());
+        }
+        let request = call(image + ADD_REQUEST, &[u64::from(inventory), match into {
+            Some((garage, slot)) => add_struct_to(key, 1, garage, slot, Some(payer.guid)),
+            None => add_struct(key, Some(payer.guid)),
+        } as u64])[0] & 0xffff_ffff;
+        if into.is_some() {
+            tracing::info!("shop buy: item {key:#x}: both places of the storage are taken: straight into the garage");
+        }
         tracing::info!("shop buy: item {key:#x}: add request {request:#x}, paying from {:08x}:{:08x} ({}), garage {:08x}:{:08x} slot {slot:#x} property {property:#x}", payer.guid[2], payer.guid[3], payer.count, garage[2], garage[3]);
         if request == 0 {
             return Err("The game refused the purchase.".into());
         }
-        Ok(Buy { bid: None, step: Step::Add { had }, inventory, key, request, since: Instant::now(), bought: [0; 4], garage, slot, property, vehicle_type, paid_from: payer.guid, cash_before: payer.count, cash_at: (payer.parent, payer.slot), free: menu::free() && !free_key, payers: cash })
+        Ok(Buy { bid: None, into: into.map_or(personal_storage(), |i| i.0), step: Step::Add { had, ended: false }, inventory, key, request, since: Instant::now(), bought: [0; 4], garage, slot, property, vehicle_type, paid_from: payer.guid, cash_before: payer.count, cash_at: (payer.parent, payer.slot), free: menu::free() && !free_key, payers: cash, who: [me[0], me[1], u64::from(inventory)], away: None })
     }
 }
 
@@ -1614,28 +2462,41 @@ unsafe fn buy_next(image: usize, b: &mut Buy) -> Result<bool, String> {
     // SAFETY: by contract.
     unsafe {
         let sent = match &b.step {
-            Step::Add { had } => {
-                let new = children(image, b.inventory, personal_storage()).into_iter().find(|c| c.id == b.key && !had.contains(&c.guid));
-                let Some(new) = new else {
+            Step::Add { had, .. } => {
+                // (On the PS5 `buy_tick` has seen it already.)
+                let seen = (b.bought != [0; 4]).then_some(b.bought);
+                let Some(new) = seen.or_else(|| children(image, b.inventory, b.into).into_iter().find(|c| came(b.key, (b.into == b.garage).then_some(b.slot), c, had)).map(|c| c.guid)) else {
+                    // It may only not show yet, as below: a second add too early would be a second vehicle.
+                    // On the PS5 it is never asked for again: `paid_next` ends it.
+                    if cfg!(feature = "ps5") || b.since.elapsed().as_secs() < 3 {
+                        return Ok(false);
+                    }
                     return buy_again(image, b);
                 };
                 // The temporary personal slot may be full. Never extend
                 // its exception into the garage move or a later delivery.
                 OVERFILL.store(0, Ordering::Relaxed);
-                b.bought = new.guid;
-                let data = Box::leak(Box::new(purchase_data(b.vehicle_type, b.slot, new.guid[3], b.property)));
+                b.bought = new;
+                let data = kept(&purchase_data(b.vehicle_type, b.slot, new[3], b.property));
                 b.step = Step::Data;
-                call(image + EQUIP_REQUEST, &[u64::from(b.inventory), equip_struct(new.guid, false, data.as_ptr() as u64) as u64])
+                call(image + EQUIP_REQUEST, &[u64::from(b.inventory), equip_struct(new, false, data.as_ptr() as u64) as u64])
             }
             Step::Data => {
                 b.step = Step::Move;
+                if b.into == b.garage {
+                    // It is there already: only looked at, as after a move.
+                    b.since = Instant::now();
+                    return Ok(false);
+                }
                 call(image + MOVE_REQUEST, &[u64::from(b.inventory), move_struct(b.bought, b.garage, b.slot) as u64])
             }
             Step::Move => {
                 // A vanished request is not proof of parking. Allow the
                 // replicated inventory to catch up before reporting failure.
                 let parked = get_item(image, b.inventory, b.bought)
-                    .is_some_and(|v| v.id == b.key && v.parent == b.garage && v.slot == b.slot);
+                    .is_some_and(|v| v.id == b.key && v.parent == b.garage && v.slot == b.slot)
+                    // Added there, its place proves nothing about the step before: its record must name the spot too.
+                    && (b.into != b.garage || vehicle_data(image, b.inventory, b.bought).is_some_and(|d| d[0] != 0 && (d[1] >> 32) as u32 == b.slot && d[5] as u32 == b.property));
                 if !parked {
                     if b.since.elapsed().as_secs() < 3 {
                         return Ok(false);
@@ -1661,6 +2522,10 @@ unsafe fn buy_next(image: usize, b: &mut Buy) -> Result<bool, String> {
     }
 }
 
+fn not_parked(name: &str) -> String {
+    format!("{name} is yours, but the game did not park it. Look in My Vehicles.")
+}
+
 /// On the script thread, ten times a second: starts the purchase the menu
 /// asked for and takes the one under way a step on.
 fn buy_tick() {
@@ -1668,6 +2533,11 @@ fn buy_tick() {
     if now < BUY_NEXT_MS.load(Ordering::Relaxed) {
         return;
     }
+    // One moment of the game: what is looked at, paid and asked for belongs to one player and one save.
+    in_one_go(|| buy_now(now));
+}
+
+fn buy_now(now: u64) {
     phone_watch(now);
     property_probe(now);
     house_tick();
@@ -1681,7 +2551,8 @@ fn buy_tick() {
     // (run 115: called with BUY held, the hook's thread locked BUY twice and
     // the title's watchdog ended the game 20 s later).
     // SAFETY: inside a script's call of a native, on its thread.
-    if unsafe { prepay_tick(image) } {
+    // Money that just became owed goes first too: a new charge would take the place of its receipt.
+    if unsafe { owed_tick(image) || prepay_tick(image) } || OWED.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
         BUY_NEXT_MS.store(now + 5, Ordering::Relaxed);
         return;
     }
@@ -1705,6 +2576,12 @@ fn buy_tick() {
                 HOUSE_QUEUE.lock().unwrap_or_else(|e| e.into_inner()).pop().map(|key| (key, menu::live(key).offer_id))
             });
             if let Some((key, offer)) = wanted {
+                // Paid further down in this same moment of the game, so by the player looked at here.
+                if cfg!(feature = "ps5") && !may_pay(ASKER.lock().unwrap_or_else(|e| e.into_inner()).take(), who(image)) {
+                    tracing::warn!("shop buy: {key:#010x} not started: another player pressed Buy");
+                    menu::status_args("{0} not bought. {1}", &[&name(key), &"The game changed the player."]);
+                    return;
+                }
                 if crate::shopconcierge::is_ours(key) {
                     drop(guard);
                     if let Some(bid) = crate::shopconcierge::act(image, key, offer) {
@@ -1825,7 +2702,7 @@ fn buy_tick() {
                     return;
                 }
                 if crate::business::upgrades::is_ours(key) {
-                    crate::business::upgrades::ask(key);
+                    crate::business::upgrades::ask(key, who(image));
                     return;
                 }
                 // ONE payment rule: the game's price is taken first through
@@ -1850,6 +2727,11 @@ fn buy_tick() {
                 if !menu::free() && prepay_start(image, key) {
                     return;
                 }
+                // Below here nothing is paid: on the PS5 an item without a known price is not given away.
+                if cfg!(feature = "ps5") {
+                    menu::status_args("{0} not bought. {1}", &[&name(key), &"The price is unavailable. Nothing was charged."]);
+                    return;
+                }
                 if HOUSES.contains(&key) || HOMES.contains(&key) {
                     match house_start(image, key) {
                         Ok(h) => {
@@ -1866,7 +2748,7 @@ fn buy_tick() {
                     }
                     return;
                 }
-                match buy_start(image, key) {
+                match buy_start(image, key, None) {
                     Ok(b) => {
                         *guard = Some(b);
                         menu::status_args("Buying {0}.", &[&name(key)]);
@@ -1889,6 +2771,41 @@ fn buy_tick() {
             }
         }
         let state = request_state(image, b.inventory, b.request);
+        // On the PS5 everything here is paid (above: nothing without a price).
+        if cfg!(feature = "ps5") {
+            let same = same_player(who(image), b.who);
+            if !pause(&mut b.since, &mut b.away, same.is_some()) {
+                return;
+            }
+            let there = match &mut b.step {
+                Step::Add { had, ended } => {
+                    if !*ended && matches!(state, Some(5) | None) {
+                        *ended = true;
+                        b.since = Instant::now(); // it has its time to show from here on
+                    }
+                    // Seen once is there for good: a later look may fail to read it.
+                    if b.bought == [0; 4] && let Some(c) = children(image, b.inventory, b.into).iter().find(|c| came(b.key, (b.into == b.garage).then_some(b.slot), c, had)) {
+                        b.bought = c.guid;
+                    }
+                    b.bought != [0; 4]
+                }
+                _ => true,
+            };
+            let failed = match paid_next(same, matches!(b.step, Step::Add { .. }), there, state, b.since.elapsed().as_secs()) {
+                Paid::Wait => return,
+                Paid::Go => None,
+                Paid::Back(why) => Some(format!("{} not bought. {why}{}", name(b.key), give_back(image, b.inventory, b.key))),
+                Paid::Kept => Some(not_parked(&name(b.key))),
+                Paid::Drop => Some(not_watched(&name(b.key))),
+            };
+            if let Some(text) = failed {
+                tracing::warn!("shop buy: item {:#x} ended at state {state:?}: {}", b.key, text);
+                *PAID.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                *guard = None;
+                menu::status(text);
+                return;
+            }
+        }
         let refund = match b.step {
             Step::Refund { paid } => Some(paid),
             _ => None,
@@ -1926,6 +2843,9 @@ fn buy_tick() {
                 // never had it delivered: the line sent him to the garages.)
                 let text = if crate::shoprooms::yacht::yacht_of(b.key).is_some() {
                     format!("{} is now yours, {price}. To have it brought to you, open My Vehicles on the phone and choose Request.", name(b.key))
+                } else if parked && cfg!(feature = "ps5") {
+                    // Not "it is in your garage": there the bought car was not to be seen (run 14c), by phone it came (run 14e).
+                    format!("{} is now yours, {price}. Open Scooter Bros on the phone, pick it and choose Request to have it delivered. The delivery fee is shown before you confirm.", name(b.key))
                 } else if parked {
                     format!("{} is now yours, {price}. Find it in My Vehicles, under Garage.", name(b.key))
                 } else {
@@ -1937,8 +2857,14 @@ fn buy_tick() {
             }
             Err(why) => {
                 tracing::warn!("shop buy: item {:#x} failed: {why}", b.key);
-                let back = give_back(image, b.inventory, b.key);
-                let text = format!("{} not bought. {why}{back}", name(b.key));
+                // On the PS5 only a step after the add can come here: the vehicle is there, so its price is not given back.
+                let text = if cfg!(feature = "ps5") {
+                    *PAID.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    not_parked(&name(b.key))
+                } else {
+                    let back = give_back(image, b.inventory, b.key);
+                    format!("{} not bought. {why}{back}", name(b.key))
+                };
                 *guard = None;
                 menu::status(text);
             }
@@ -2008,6 +2934,7 @@ pub(crate) const GARAGE_PRICES: [(u32, crate::shopconfig::K); 23] = [
 /// if it has one.
 pub(crate) fn home_price(key: u32) -> Option<u32> {
     HOME_PRICES.iter().chain(GARAGE_PRICES.iter()).find(|h| h.0 == key).map(|h| crate::shopconfig::money(h.1))
+        .or_else(|| crate::shopentry::OWN_DOORS.iter().find(|h| h.key == key).map(|h| crate::shopconfig::money(h.price)))
         .or_else(|| crate::shopisland::upgrade(key).map(|(_, price)| crate::shopconfig::money(price)))
 }
 
@@ -2026,8 +2953,12 @@ struct Payment {
     key: u32,
     price: u32,
     ticket: u64,
+    /// How the ticket ended.
+    end: Option<crate::shopmoney::Outcome>,
     save: u64,
     bid: Option<crate::shopconcierge::Bid>,
+    /// Who pays (PS5, [`who`]).
+    who: [u64; 3],
 }
 static PREPAY: std::sync::Mutex<Option<Payment>> = std::sync::Mutex::new(None);
 /// The purchase under way whose price was taken: (key, price). It is had by
@@ -2131,6 +3062,13 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
             Some(_) => return false,
             None => list_price,
         };
+        // The player agreed to the price on the page. It is read in another place than this one.
+        #[cfg(feature = "ps5")]
+        if bid.is_none() && (road_vehicle(key) || HOUSES.contains(&key) || own_home(key)) && menu::price(key) != Some(u64::from(price)) {
+            tracing::warn!("shop pay: {name}: not bought: the page says {:?}, the shop would take {price}", menu::price(key));
+            menu::status_args("{0} not bought. {1}", &[&name, &"The price is unavailable. Nothing was charged."]);
+            return true;
+        }
         // What would refuse the item after the payment is looked at first
         // (a large price may not fit back into accounts with limits).
         if !deed && !(HOUSES.contains(&key) || HOMES.contains(&key)) {
@@ -2140,11 +3078,37 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
                 return true;
             }
         }
+        if HOUSES.contains(&key) || HOMES.contains(&key) {
+            if let Some(why) = title_refuses(image, key) {
+                menu::status_args("{0} not bought. {1}", &[&name, &why]);
+                return true;
+            }
+            // `house_start` asks the same, but only after the payment (run 21).
+            let list = if HOMES.contains(&key) { second_collection(image, inventory) } else { Some(properties()) };
+            if cfg!(feature = "ps5") && list.and_then(|l| get_item(image, inventory, l)).is_none() {
+                tracing::warn!("shop pay: {name}: not bought: no list for it: {list:x?}");
+                menu::status_args("{0} not bought. {1}", &[&name, &"This save has no home list the shop can use. Nothing was taken."]);
+                return true;
+            }
+        }
+        if cfg!(feature = "ps5") && !crate::modsave::ready() {
+            menu::status("Wait for your save to load.");
+            return true;
+        }
         let save = crate::modsave::generation();
+        // On the disk before the first dollar: the game can save between the money and the item (shopdue.rs).
+        #[cfg(all(feature = "ps5", feature = "split"))]
+        if let Err(why) = how_many(image, inventory, key).ok_or("Your things could not be read. Try again in a moment. Nothing was charged.")
+            .and_then(|had| crate::modsave::due::begin(image, inventory, key, price, crate::modsave::due::coded(&had)))
+        {
+            tracing::warn!("shop pay: {name}: not bought: {why}");
+            menu::status_args("{0} not bought. {1}", &[&name, &why]);
+            return true;
+        }
         match crate::shopmoney::start(image, inventory, crate::shopmoney::Ask::Charge(price), "a shop purchase") {
             Ok(ticket) => {
                 tracing::info!("shop pay: {name} ({key:#x}): taking the game's price {} first", crate::shopmoney::money(i64::from(price)));
-                *PREPAY.lock().unwrap_or_else(|e| e.into_inner()) = Some(Payment { key, price, ticket, save, bid });
+                *PREPAY.lock().unwrap_or_else(|e| e.into_inner()) = Some(Payment { key, price, ticket, save, bid, end: None, who: [me[0], me[1], u64::from(inventory)] });
                 menu::status_args("Paying {0} for {1}.", &[&larp_i18n::money(i64::from(price)), &name]);
             }
             Err(why) => {
@@ -2190,8 +3154,26 @@ unsafe fn finish_hangar(image: usize, key: u32, price: u32, save: u64) {
 /// As `call`.
 unsafe fn prepay_tick(image: usize) -> bool {
     let mut pre = PREPAY.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(Payment { key, price, ticket, save, bid }) = *pre else { return false };
-    let Some(o) = crate::shopmoney::take(ticket) else { return true };
+    if let Some(p) = pre.as_mut() {
+        // Collected as soon as it is there: also while there is no player to ask about.
+        p.end = p.end.or_else(|| crate::shopmoney::take(p.ticket));
+    }
+    let Some(Payment { key, price, ticket: _, end, save, bid, who: payer }) = *pre else { return false };
+    if cfg!(feature = "ps5") {
+        // SAFETY: by contract.
+        match same_player(unsafe { who(image) }, payer) {
+            None => return true,
+            Some(false) => {
+                tracing::warn!("shop pay: {key:#x}: the player is another one since the payment, nothing is bought");
+                *pre = None;
+                drop(pre);
+                menu::status(cancelled(key, price));
+                return false;
+            }
+            Some(true) => *PAYER.lock().unwrap_or_else(|e| e.into_inner()) = payer,
+        }
+    }
+    let Some(o) = end else { return true };
     // Make ownership visible before releasing the payment slot. A second
     // press cannot start another charge between receipt and activation.
     if key == med::KEY && o.charged() {
@@ -2204,13 +3186,27 @@ unsafe fn prepay_tick(image: usize) -> bool {
     *pre = None;
     drop(pre);
     let name = menu::catalog().iter().find(|e| e.key == key).map_or_else(|| format!("{key:#x}"), menu::shown);
-    if bid.is_some() && (save != crate::modsave::generation() || !crate::modsave::ready()) {
-        tracing::warn!("private sale: save changed during checkout, discarding the old ticket");
+    if (bid.is_some() || cfg!(feature = "ps5")) && (save != crate::modsave::generation() || !crate::modsave::ready()) {
+        tracing::warn!("shop pay: save changed during checkout, discarding the old ticket");
+        if cfg!(feature = "ps5") {
+            menu::status(cancelled(key, price));
+        }
         return false;
     }
     if !o.charged() {
         tracing::warn!("shop pay: {name}: the price was not taken: {} (cash moved {})", o.why(), o.delta());
         let why = o.why();
+        // A part was taken and could not all be put back: the rest is owed.
+        if cfg!(feature = "ps5") && o.charged_some() {
+            let left = (-o.delta()).min(i64::from(price)) as u32;
+            owe(key, left, payer);
+            menu::status(format!("{name} not bought: {why}. Your {} is coming back.", crate::shopmoney::money(i64::from(left))));
+            return false;
+        }
+        if o.code == crate::shopmoney::NOT_SEEN {
+            menu::status(format!("{name} was not bought. We asked the game to return your money but could not see if it did. Please check your balance."));
+            return false;
+        }
         menu::status_args("{0} not bought: {1}. Nothing was taken.", &[&name, &why]);
         return false;
     }
@@ -2229,6 +3225,14 @@ unsafe fn prepay_tick(image: usize) -> bool {
     tracing::info!("shop pay: {name}: {} taken; now the item, the game's free way", crate::shopmoney::money(i64::from(price)));
     *PAID.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, price));
     // SAFETY: by contract.
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    if !unsafe { crate::modsave::due::taken(image, payer[2] as u32) } {
+        // SAFETY: by contract.
+        let back = unsafe { give_back(image, 0, key) };
+        menu::status(format!("{name} not bought. PandaMart could not write to its save file.{back}"));
+        return false;
+    }
+    // SAFETY: by contract.
     unsafe {
         if HOUSES.contains(&key) || HOMES.contains(&key) {
             match house_start(image, key) {
@@ -2242,9 +3246,12 @@ unsafe fn prepay_tick(image: usize) -> bool {
                 }
             }
         } else {
-            match buy_start(image, key) {
+            // A test of the way back: the price is paid and nothing is asked for, as if the game had refused.
+            let refused = cfg!(feature = "testing") && larp_core::given::var("LARP_TEST_REFUSE").as_deref() == Some("1");
+            match if refused { Err("Refused for a test.".into()) } else { buy_start(image, key, Some(payer)) } {
                 Ok(mut b) => {
                     b.bid = bid;
+                    b.who = payer;
                     *BUY.lock().unwrap_or_else(|e| e.into_inner()) = Some(b);
                     menu::status_args("Paid. Buying {0}.", &[&name]);
                 }
@@ -2256,6 +3263,19 @@ unsafe fn prepay_tick(image: usize) -> bool {
         }
     }
     false
+}
+
+/// Why the title would refuse to add `key`. On the PS5 only what the title's unlock list has can be let through
+/// (unlock.rs), so this is asked before the money and once more before the add. Elsewhere the hook answers: never a reason.
+fn title_refuses(image: usize, key: u32) -> Option<&'static str> {
+    if !cfg!(feature = "ps5") {
+        return None;
+    }
+    #[cfg(feature = "ps5")]
+    if !crate::ps5::unlock::known(image, key) {
+        return Some("This item isn't in your game.");
+    }
+    None
 }
 
 /// Whether vehicle `key` can be had once paid: vehicle storage, a free
@@ -2289,6 +3309,9 @@ unsafe fn vehicle_check(image: usize, inventory: u32, key: u32) -> Result<(), St
         if !has_free {
             return Err("This vehicle cannot be delivered. Nothing was taken.".into());
         }
+        if let Some(why) = title_refuses(image, key) {
+            return Err(format!("{why} Nothing was taken."));
+        }
         Ok(())
     }
 }
@@ -2301,6 +3324,11 @@ unsafe fn vehicle_check(image: usize, inventory: u32, key: u32) -> Result<(), St
 unsafe fn give_back(image: usize, inventory: u32, key: u32) -> String {
     let Some((_, price)) = PAID.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|p| p.0 == key) else { return String::new() };
     if price == 0 { return String::new(); }
+    if cfg!(feature = "ps5") {
+        let who = *PAYER.lock().unwrap_or_else(|e| e.into_inner());
+        owe(key, price, who);
+        return format!(" Your {} is coming back.", crate::shopmoney::money(i64::from(price)));
+    }
     // SAFETY: by contract.
     unsafe {
         let inventory = if inventory != 0 {
@@ -2370,7 +3398,7 @@ fn buy_from_environment() {
     if DONE.load(Ordering::Relaxed) {
         return;
     }
-    let Ok(v) = std::env::var("LARP_SHOP_BUY") else {
+    let Some(v) = larp_core::given::var("LARP_SHOP_BUY") else {
         DONE.store(true, Ordering::Relaxed);
         return;
     };
@@ -2438,11 +3466,11 @@ pub(crate) fn now_ms() -> u64 {
     STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
-extern "win64" fn phone_peek(context: *mut Context) {
+extern "C" fn phone_peek(context: *mut Context) {
     // SAFETY: the context a native handler is given, with its first cell.
     unsafe {
         let phone = peek_channel(*(*context).args as u32);
-        let handler: extern "win64" fn(*mut Context) = std::mem::transmute(PHONE_PEEK_ORIGINAL.load(Ordering::Acquire));
+        let handler: extern "C" fn(*mut Context) = std::mem::transmute(PHONE_PEEK_ORIGINAL.load(Ordering::Acquire));
         handler(context);
         if phone {
             on_phone_event((*context).argc, (*context).args, (*context).results);
@@ -2609,12 +3637,12 @@ fn record_phone_list_row(model: u32) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 thread_local! {
     static PHONE_LIST_MODEL: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 unsafe extern "C" fn phone_list_stage_before(_user: usize, regs: *mut larp_loader::pengvin::Regs) {
     if regs.is_null() {
         return;
@@ -2631,16 +3659,16 @@ unsafe extern "C" fn phone_list_stage_before(_user: usize, regs: *mut larp_loade
     PHONE_LIST_MODEL.with(|c| c.set(Some(model)));
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 unsafe extern "C" fn phone_list_stage_after(_user: usize, _regs: *mut larp_loader::pengvin::Regs) {
     if let Some(model) = PHONE_LIST_MODEL.with(|c| c.take()) {
         record_phone_list_row(model);
     }
 }
 
-extern "win64" fn phone_list(context: *mut Context) {
+extern "C" fn phone_list(context: *mut Context) {
     // SAFETY: the handler as it was (the detour's trampoline).
-    let handler: extern "win64" fn(*mut Context) = unsafe { std::mem::transmute(PHONE_LIST_ORIGINAL.load(Ordering::Acquire)) };
+    let handler: extern "C" fn(*mut Context) = unsafe { std::mem::transmute(PHONE_LIST_ORIGINAL.load(Ordering::Acquire)) };
     handler(context);
     // The rows' models in the order the app builds them (a gap of 1.5 s
     // starts a new list): the phone tests find a vehicle's row by it.
@@ -2717,13 +3745,13 @@ fn property_probe(now: u64) {
         match PROPS.load(Ordering::Relaxed) {
             0 if now > first + 90_000 => {
                 PROPS.store(1, Ordering::Relaxed);
-                let base = *((image + internal::ITEM_DB) as *const usize);
+                let base = crate::shop::look::<usize>(crate::modaddr::data(image + internal::ITEM_DB));
                 if base == 0 {
                     tracing::warn!("shop props: no item database");
                     return;
                 }
-                let table = *((base + 0x18) as *const usize);
-                let count = usize::from(*((base + 0x20) as *const u16));
+                let table = crate::shop::look::<usize>(base + 0x18);
+                let count = usize::from(crate::shop::look::<u16>(base + 0x20));
                 let mut found = Vec::new();
                 // The item info of two owned properties, a garage and a
                 // bike: the cells the properties share and the others do
@@ -2747,7 +3775,7 @@ fn property_probe(now: u64) {
                 tracing::info!("shop props: marking cells {marks:?}");
                 if !marks.is_empty() {
                     for i in 0..count {
-                        let key = *((table + i * 0x40) as *const u32);
+                        let key = crate::shop::look::<u32>(table + i * 0x40);
                         let Some(o) = info(key, third) else { continue };
                         if marks.iter().all(|&c| o[c] == known[0][c]) {
                             let owned = call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(key), 0])[0] as i64;
@@ -2865,6 +3893,19 @@ pub(crate) const HOMES: [u32; 11] = [
 ];
 pub(crate) const SECOND_COLLECTION: u32 = 0xf773_fc77;
 
+/// The item all of a player's things hang on; another playthrough's save has another one.
+///
+/// # Safety
+/// As `call`.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) unsafe fn top_item(image: usize, inventory: u32) -> Option<[u32; 4]> {
+    let mut key = [0u32; 16];
+    let mut out = [0u32; 64];
+    // SAFETY: by contract; both buffers are larger than what the native uses.
+    let ok = unsafe { call(image + GUID_FROM_ITEMID, &[u64::from(inventory), key.as_mut_ptr() as u64, 0x48c5_8e62, 0xa121_2100, out.as_mut_ptr() as u64]) };
+    (ok[0] & 0xff != 0 && out[0] == 0x8000_0000).then(|| [out[0], out[1], out[2], out[3]])
+}
+
 /// The second property collection of this save, if it has one.
 ///
 /// # Safety
@@ -2891,12 +3932,90 @@ struct House {
     payers: Vec<[u32; 4]>,
     cash_before: i64,
     since: Instant,
+    /// The player who asked and, on the PS5, paid.
+    who: [u64; 3],
+    watch: Watch,
+}
+
+/// PS5: a paid home on its way, under the rules of a paid vehicle.
+struct Watch {
+    /// Since the request was sent or, once `ended`, since its end was seen. Stands still without a player ([`pause`]).
+    since: Instant,
+    away: Option<Instant>,
+    ended: bool,
+    /// Seen once is there for good: a later look may fail to read it.
+    came: Option<[u32; 4]>,
+}
+impl Watch {
+    fn new() -> Watch {
+        Watch { since: Instant::now(), away: None, ended: false, came: None }
+    }
+
+    /// As in [`paid_next`]. `seen`: the home as it is in the inventory now; only asked while the player is the one who paid.
+    fn next(&mut self, same: Option<bool>, state: Option<i32>, seen: impl FnOnce() -> Option<[u32; 4]>) -> Paid {
+        if !pause(&mut self.since, &mut self.away, same.is_some()) {
+            return Paid::Wait;
+        }
+        if same == Some(true) {
+            if !self.ended && matches!(state, Some(5) | Some(6) | None) {
+                (self.ended, self.since) = (true, Instant::now());
+            }
+            if self.came.is_none() {
+                self.came = seen();
+            }
+        }
+        paid_next(same, true, self.came.is_some(), state, self.since.elapsed().as_secs())
+    }
 }
 
 /// `LARP_SHOP_BUY=houses`: the houses still to ask for, one after another.
 static HOUSE_QUEUE: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 
 static HOUSE: std::sync::Mutex<Option<House>> = std::sync::Mutex::new(None);
+
+/// PS5: why a home is not asked for after all. `free`: paid for already, and the game takes nothing more for it.
+fn house_stop(free: bool, same: Option<bool>, payer: bool) -> Option<&'static str> {
+    match (free, same, payer) {
+        (false, ..) => Some("This home cannot be delivered."),
+        (_, None, _) => Some("The game has no player at the moment."),
+        (_, Some(false), _) => Some("The game changed the player."),
+        (.., false) => Some("Another character paid for it."),
+        _ => None,
+    }
+}
+
+/// Whether the cost that `key` has in our table now takes no cash, and the game uses that table. No when a part of it
+/// cannot be read.
+///
+/// # Safety
+/// As `lend_costs`.
+unsafe fn takes_no_cash(image: usize, key: u32) -> bool {
+    let (at, len) = (COSTS_AT.load(Ordering::Relaxed), COSTS_LEN.load(Ordering::Relaxed));
+    // SAFETY: by contract; reads.
+    let used = unsafe {
+        let base = look::<usize>(crate::modaddr::data(image + internal::ITEM_DB));
+        if base == 0 { None } else { used_costs(base) }
+    };
+    if at == 0 || !used.is_some_and(|u| u.0 == at && usize::from(u.1 as u16) == len) {
+        return false;
+    }
+    // SAFETY: our own leaked table.
+    let ours = unsafe { std::slice::from_raw_parts(at as *const [u8; 0x28], len) };
+    ours.iter().find(|e| e[..4] == key.to_le_bytes()).is_some_and(|row| no_cash_in(row, raw))
+}
+
+/// Every record of a cost table's row (0x30 bytes each), every entry of it (an item and how many).
+fn no_cash_in(row: &[u8; 0x28], read: impl Fn(usize, usize) -> Vec<u8>) -> bool {
+    let place = |b: &[u8], o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap_or_default()) as usize;
+    let many = |b: &[u8], o: usize| usize::from(u16::from_le_bytes([b[o], b[o + 1]]));
+    let n = many(row, 0x20);
+    let records = if n <= 16 { read(place(row, 0x18), n * 0x30) } else { Vec::new() };
+    n > 0 && records.len() == n * 0x30 && records.chunks_exact(0x30).all(|r| {
+        let m = many(r, 0x18);
+        let list = if m == 0 { Vec::new() } else { read(place(r, 0x10), m * 8) };
+        list.len() == m * 8 && list.chunks_exact(8).all(|e| e[..4] != crate::shopmoney::CASH.to_le_bytes() || e[4..] == [0; 4])
+    })
+}
 
 /// Sends the add request for the property `key`: into the property
 /// collection, with the cost key the database gives for it, paid from the
@@ -2967,38 +4086,71 @@ unsafe fn house_start(image: usize, key: u32) -> Result<House, String> {
         let mut payers = vec![payer.guid];
         payers.extend(more.iter().copied());
         *MORE_PAYERS.lock().unwrap_or_else(|e| e.into_inner()) = more;
+        let me = [me[0], me[1], u64::from(inventory)];
+        // The last moment before it, as in buy_start: only who paid gets it.
+        if cfg!(feature = "ps5") {
+            // A house has no free record of its own: `house_price` gave it the donor's cost.
+            let payer = *PAYER.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(why) = house_stop(paid && (free || takes_no_cash(image, key)), same_player(who(image), me), payer == me) {
+                tracing::warn!("shop house: {key:#010x}: stopped before the request: {why} paid {paid}, cost {cost:#x} of {keys:x?}, player {me:x?}, now {:x?}, who paid {payer:x?}", who(image));
+                MORE_PAYERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                return Err(why.into());
+            }
+        }
         COST_OVERRIDE.store(u64::from(cost), Ordering::Relaxed);
         let request = call(image + ADD_REQUEST, &[u64::from(inventory), add_struct_to(key, 1, parent, SLOT_PROPERTY, (!free).then_some(payer.guid)) as u64])[0] & 0xffff_ffff;
         COST_OVERRIDE.store(0, Ordering::Relaxed);
         MORE_PAYERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
         tracing::info!("shop house: {key:#010x}: free {free}, keys {keys:x?}: add request {request:#x}, cost key {cost:#x}, paying from {:x?} ({})", payer.guid, payer.count);
         if request == 0 {
+            #[cfg(feature = "ps5")]
+            crate::ps5::unlock::over(key);
             return Err("The game refused the purchase.".into());
         }
-        Ok(House { inventory, key, parent, request, payers, cash_before: total, since: Instant::now() })
+        Ok(House { inventory, key, parent, request, payers, cash_before: total, since: Instant::now(), who: me, watch: Watch::new() })
     }
 }
 
 /// Watches the house request to its end and says how it went.
 fn house_tick() {
     let Ok(mut guard) = HOUSE.try_lock() else { return };
-    let Some(h) = guard.as_ref() else { return };
+    let Some(h) = guard.as_mut() else { return };
     let image = IMAGE.load(Ordering::Relaxed);
     let name = menu::catalog().iter().find(|e| e.key == h.key).map_or_else(|| format!("{:#x}", h.key), menu::shown);
     // SAFETY: inside a script's call of a native, on its thread; reads.
     unsafe {
         let state = request_state(image, h.inventory, h.request);
-        if !matches!(state, Some(5) | Some(6) | None) && h.since.elapsed().as_secs() < 30 {
+        let find = |h: &House| children(image, h.inventory, h.parent).into_iter().find(|c| c.id == h.key).map(|c| c.guid);
+        if cfg!(feature = "ps5") {
+            let (inventory, parent, key) = (h.inventory, h.parent, h.key);
+            let next = h.watch.next(same_player(who(image), h.who), state, || children(image, inventory, parent).iter().find(|c| c.id == key).map(|c| c.guid));
+            #[cfg(feature = "ps5")]
+            if h.watch.ended {
+                crate::ps5::unlock::over(key);
+            }
+            match next {
+                Paid::Wait => return,
+                Paid::Drop => {
+                    tracing::warn!("shop house: {name}: the player is another one since the request, nothing more is done");
+                    PAID.lock().unwrap_or_else(|e| e.into_inner()).take();
+                    *guard = None;
+                    menu::status(not_watched(&name));
+                    return;
+                }
+                // Money goes back only for a home that was never seen.
+                Paid::Go | Paid::Kept | Paid::Back(_) => {}
+            }
+        } else if !matches!(state, Some(5) | Some(6) | None) && h.since.elapsed().as_secs() < 30 {
             return;
         }
-        let new = children(image, h.inventory, h.parent).into_iter().find(|c| c.id == h.key);
+        let new = if cfg!(feature = "ps5") { h.watch.came } else { find(h) };
         let left: i64 = h.payers.iter().filter_map(|g| get_item(image, h.inventory, *g)).map(|c| c.count).sum();
         let paid = h.cash_before - left;
         match new {
             Some(p) => {
                 let mut garages = 0;
                 let mut bays = 0;
-                for holder in children(image, h.inventory, p.guid) {
+                for holder in children(image, h.inventory, p) {
                     for g in children(image, h.inventory, holder.guid) {
                         if let Some(n) = player_bays(holder.slot, &g) {
                             garages += 1;
@@ -3007,7 +4159,7 @@ fn house_tick() {
                     }
                 }
                 let paid = PAID.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|x| x.0 == h.key).map_or(paid, |x| i64::from(x.1));
-                tracing::info!("shop house: done: {name}: bought for {}, {garages} garages (item {:08x}:{:08x})", crate::shopmoney::money(paid), p.guid[2], p.guid[3]);
+                tracing::info!("shop house: done: {name}: bought for {}, {garages} garages (item {:08x}:{:08x})", crate::shopmoney::money(paid), p[2], p[3]);
                 // A home of the mod's: its bed only until its packs are bought.
                 crate::shoprooms::home_bought(h.key);
                 // "Garage spots", as the app's page names them.
@@ -3086,7 +4238,7 @@ fn kinds_probe(now: u64) {
             }
         } else {
             let at = image + KIND_CHECK;
-            let old: [u8; 3] = *(at as *const [u8; 3]);
+            let old: [u8; 3] = crate::shop::look::<[u8; 3]>(at);
             match larp_loader::patch(at, &old, &[0xb0, 0x01, 0xc3]) {
                 Ok(()) => tracing::info!("shop kinds: the kind check at title+{KIND_CHECK:#x} allows every kind now (was {old:x?})"),
                 Err(e) => {
@@ -3135,10 +4287,10 @@ fn cats_probe(now: u64) {
         // SAFETY: the database is loaded 100 s in; reads.
         unsafe {
             let Some(r) = record(image, key) else { continue };
-            let l1 = *((r + 0x18) as *const usize);
-            let n1 = *((r + 0x10) as *const u32) as usize;
-            let l2 = *((r + 0x28) as *const usize);
-            let n2 = *((r + 0x20) as *const u32) as usize;
+            let l1 = crate::shop::look::<usize>(r + 0x18);
+            let n1 = crate::shop::look::<u32>(r + 0x10) as usize;
+            let l2 = crate::shop::look::<usize>(r + 0x28);
+            let n2 = crate::shop::look::<u32>(r + 0x20) as usize;
             let mut out = [0u64; 96];
             call(image + ITEM_INFO, &[u64::from(key), out.as_mut_ptr() as u64, 0]);
             tracing::info!("shop cats: house {key:08x} info {:x?} lists {n1} {n2}: A {} | B {}", &out[..8], peek(l1, (n1 * 0x20).min(0x80)), peek(l2, (n2 * 0x20).min(0x60)));
@@ -3165,13 +4317,12 @@ fn cats_probe(now: u64) {
                     })
                     .collect()
             };
-            let base = *((image + internal::ITEM_DB) as *const usize);
-            let table = *((base + 0x18) as *const usize);
-            let count = usize::from(*((base + 0x20) as *const u16));
-            if let Some(entry) = (0..count).map(|i| table + i * 0x40).find(|e| *(*e as *const u32) == key) {
-                let a = *((entry + 0x20) as *const usize);
+            let base = crate::shop::look::<usize>(crate::modaddr::data(image + internal::ITEM_DB));
+            let (table, count) = if base == 0 { (0, 0) } else { (crate::shop::look::<usize>(base + 0x18), usize::from(crate::shop::look::<u16>(base + 0x20))) };
+            if let Some(entry) = (0..count).map(|i| table + i * 0x40).find(|e| crate::shop::look::<u32>(*e) == key) {
+                let a = crate::shop::look::<usize>(entry + 0x20);
                 tracing::info!("shop cats: {name} entry {entry:#x}: at +0x20 {a:#x}: {}", peek(a, 0xa0));
-                let list = *((a + 0x18) as *const usize);
+                let list = crate::shop::look::<usize>(a + 0x18);
                 tracing::info!("shop cats: {name} list at +0x18 {list:#x}: {}", peek(list, 0x1c0));
             }
             tracing::info!("shop cats: {name} {key:#010x} ok {ok} category {cat:#010x} cells {:x?}; fits {:?}; has {:?}", &out[..5], list(FITS_SLOT_COUNT, FITS_SLOT_INFO), list(HAS_SLOT_COUNT, HAS_SLOT_INFO));
@@ -3189,14 +4340,94 @@ pub(crate) const HOUSE_DONOR: u32 = 0x01c6_75fb;
 unsafe fn record(image: usize, key: u32) -> Option<usize> {
     // SAFETY: by contract; the table's layout is phone-mod\FINDINGS.md's.
     unsafe {
-        let base = *((image + internal::ITEM_DB) as *const usize);
+        let base = crate::shop::look::<usize>(crate::modaddr::data(image + internal::ITEM_DB));
         if base == 0 {
             return None;
         }
-        let table = *((base + 0x18) as *const usize);
-        let count = usize::from(*((base + 0x20) as *const u16));
-        (0..count).map(|i| table + i * 0x40).find(|e| *(*e as *const u32) == key).map(|e| *((e + 0x20) as *const usize)).filter(|r| *r != 0)
+        let table = crate::shop::look::<usize>(base + 0x18);
+        let count = usize::from(crate::shop::look::<u16>(base + 0x20));
+        (0..count).map(|i| table + i * 0x40).find(|e| crate::shop::look::<u32>(*e) == key).map(|e| crate::shop::look::<usize>(e + 0x20)).filter(|r| *r != 0)
     }
+}
+
+/// In front of our copy of the cost table: this, where the title's own one is, and its two counts. The mod can be loaded
+/// again into the same running game (PS5); it must not take what it has lent itself for the title's.
+const LENT_MARK: [u8; 16] = *b"PandaMart costs1";
+const LENT_HEAD: usize = 0x20;
+
+/// The title's own cost table, given the one in use and the bytes in front of that one.
+fn own_costs(used: (usize, u32), before: &[u8]) -> (usize, u32) {
+    let ours = before.len() == LENT_HEAD && before[..16] == LENT_MARK;
+    if ours { (u64::from_le_bytes(before[16..24].try_into().unwrap_or_default()) as usize, u32::from_le_bytes(before[24..28].try_into().unwrap_or_default())) } else { used }
+}
+
+/// The cost table in use, by the item database at `base`: where it is, and its two counts (the entries, in 16 bits,
+/// twice). None if that cannot be read now (`look` gives zeros then).
+///
+/// # Safety
+/// `base` is the item database.
+unsafe fn used_costs(base: usize) -> Option<(usize, u32)> {
+    // SAFETY: by contract.
+    let [low, high, counts] = unsafe { crate::shop::look::<[u32; 3]>(base + 0x30) };
+    let at = (u64::from(high) << 32 | u64::from(low)) as usize;
+    (at != 0).then_some((at, counts))
+}
+
+/// The same of the title's own one.
+///
+/// # Safety
+/// As [`used_costs`].
+pub(crate) unsafe fn cost_table(base: usize) -> Option<(usize, u32)> {
+    // SAFETY: by contract.
+    let used = unsafe { used_costs(base) }?;
+    #[cfg(not(feature = "split"))]
+    return Some(used);
+    // Nothing to read in front of it: the title's. Were it ours after all, `lend_cash` finds our costs in it and refuses.
+    #[cfg(feature = "split")]
+    {
+        // SAFETY: read by the helper, which only says no where nothing is.
+        let before = unsafe { crate::shop::look::<[u8; LENT_HEAD]>(used.0.wrapping_sub(LENT_HEAD)) };
+        Some(own_costs(used, &before)).filter(|t| t.0 != 0)
+    }
+}
+
+/// Whether the title has its own cost table in use, as far as we changed it.
+#[cfg(feature = "ps5")]
+pub(crate) fn costs_are_back() -> bool {
+    COSTS_AT.load(Ordering::Acquire) == 0
+}
+
+/// The mod ends: the title's own cost table is used again. Tried on each tick until it is so.
+///
+/// # Safety
+/// On a script thread; no request of ours is under way.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn costs_back(image: usize) {
+    let ours = COSTS_AT.load(Ordering::Acquire);
+    if ours == 0 {
+        return;
+    }
+    in_one_go(|| {
+        // SAFETY: by contract.
+        unsafe {
+            let base = crate::shop::look::<usize>(crate::modaddr::data(image + internal::ITEM_DB));
+            if base == 0 {
+                return;
+            }
+            // Whatever cannot be read or written now is tried again on the next tick.
+            let Some(used) = used_costs(base) else { return };
+            // Another one than ours by now: the title has loaded it anew, and it stays.
+            if used.0 == ours {
+                let Some((at, counts)) = cost_table(base).filter(|t| t.0 != ours) else { return };
+                if !put::<[u32; 3]>(base + 0x30, [at as u32, (at >> 32) as u32, counts]) || used_costs(base) != Some((at, counts)) {
+                    return;
+                }
+            }
+            crate::shopmoney::not_lent();
+            COSTS_AT.store(0, Ordering::Release);
+            tracing::info!("shop lend: the title's own cost table is back: {:x?}", used_costs(base));
+        }
+    });
 }
 
 /// Our longer copy of the cost table, and the houses' own entries with the
@@ -3242,18 +4473,29 @@ pub(crate) const VEHICLE_DONOR: u32 = 0x2077_09b7;
 /// thread, where the table is read.
 pub(crate) unsafe fn lend_costs(image: usize) -> bool {
     static DONE: AtomicBool = AtomicBool::new(false);
-    if DONE.swap(true, Ordering::Relaxed) {
+    // The mod's last tick (PS5): nobody would put the title's table back any more.
+    if crate::shopmoney::is_closed() || DONE.swap(true, Ordering::Relaxed) {
         return false;
     }
     // SAFETY: by contract.
     unsafe {
-        let base = *((image + internal::ITEM_DB) as *const usize);
+        let base = crate::shop::look::<usize>(crate::modaddr::data(image + internal::ITEM_DB));
         if base == 0 {
+            DONE.store(false, Ordering::Relaxed);
             return false;
         }
-        let table = *((base + 0x30) as *const usize);
-        let count = usize::from(*((base + 0x38) as *const u16));
-        let old = std::slice::from_raw_parts(table as *const [u8; 0x28], count);
+        let Some((table, counts)) = cost_table(base) else {
+            tracing::warn!("shop lend: the cost table cannot be read");
+            DONE.store(false, Ordering::Relaxed);
+            return false;
+        };
+        let count = usize::from(counts as u16);
+        let old: Vec<[u8; 0x28]> = look_many(table, count);
+        if old.len() != count {
+            tracing::warn!("shop lend: the cost table cannot be read");
+            DONE.store(false, Ordering::Relaxed);
+            return false;
+        }
         let key_of = |e: &[u8; 0x28]| u32::from_le_bytes([e[0], e[1], e[2], e[3]]);
         let find = |k: u32| old.binary_search_by_key(&k, key_of).ok().map(|i| old[i]);
         let (Some(car), Some(house)) = (find(VEHICLE_DONOR), find(HOUSE_DONOR)) else {
@@ -3297,14 +4539,26 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
         crate::shopmoney::lend_cash(&mut all, car);
         all.sort_by_key(key_of);
         let n = all.len() as u16;
-        let ours = Box::leak(all.into_boxed_slice());
+        let mut whole = LENT_MARK.to_vec();
+        whole.extend_from_slice(&(table as u64).to_le_bytes());
+        whole.extend_from_slice(&u64::from(counts).to_le_bytes());
+        whole.extend_from_slice(all.as_flattened());
+        let ours = &kept_bytes(&whole)[LENT_HEAD..];
         tracing::info!("shop lend: donor entries car {:x?} house {:x?}", car, house);
         // The longer table first (the old count still finds what it found),
         // then its length.
-        *((base + 0x30) as *mut usize) = ours.as_ptr() as usize;
-        *((base + 0x38) as *mut [u16; 2]) = [n, n];
-        COSTS_AT.store(ours.as_ptr() as usize, Ordering::Relaxed);
-        COSTS_LEN.store(ours.len(), Ordering::Relaxed);
+        let at = ours.as_ptr() as usize;
+        #[cfg(not(feature = "split"))]
+        let there = put::<usize>(base + 0x30, at) && put::<[u16; 2]>(base + 0x38, [n, n]);
+        // Both in one request: the payload may end between two.
+        #[cfg(feature = "split")]
+        let there = put::<[u32; 3]>(base + 0x30, [at as u32, (at >> 32) as u32, u32::from(n) << 16 | u32::from(n)]);
+        if !there {
+            crate::shopmoney::not_lent();
+            return false;
+        }
+        COSTS_AT.store(ours.as_ptr() as usize, Ordering::Release);
+        COSTS_LEN.store(all.len(), Ordering::Relaxed);
         tracing::info!("shop lend: {added} items the title does not sell have a cost entry now (table of {count} -> {n}, in memory only)");
         true
     }
@@ -3316,15 +4570,15 @@ pub(crate) unsafe fn lend_costs(image: usize) -> bool {
 /// here, and nothing was changed for the name.
 const KIND_QUESTIONS: [Addr; 3] = [vise::VEHICLE::IS_THIS_MODEL_A_BOAT, vise::VEHICLE::IS_THIS_MODEL_A_HELI, vise::VEHICLE::_IS_THIS_MODEL_A_JETSKI];
 static KIND_ORIGINALS: [AtomicUsize; 3] = [AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0)];
-const KIND_HOOKS: [extern "win64" fn(*mut Context); 3] = [kind_0, kind_1, kind_2];
+const KIND_HOOKS: [extern "C" fn(*mut Context); 3] = [kind_0, kind_1, kind_2];
 
-extern "win64" fn kind_0(c: *mut Context) {
+extern "C" fn kind_0(c: *mut Context) {
     kind(0, c);
 }
-extern "win64" fn kind_1(c: *mut Context) {
+extern "C" fn kind_1(c: *mut Context) {
     kind(1, c);
 }
-extern "win64" fn kind_2(c: *mut Context) {
+extern "C" fn kind_2(c: *mut Context) {
     kind(2, c);
 }
 
@@ -3334,7 +4588,7 @@ fn kind(n: usize, context: *mut Context) {
     // SAFETY: the handler as it was, with the context it was given; the
     // result cell is the handler's to write.
     unsafe {
-        let handler: extern "win64" fn(*mut Context) = std::mem::transmute(KIND_ORIGINALS[n].load(Ordering::Acquire));
+        let handler: extern "C" fn(*mut Context) = std::mem::transmute(KIND_ORIGINALS[n].load(Ordering::Acquire));
         handler(context);
         let now = STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64;
         let peeked = PHONE_PEEK.load(Ordering::Relaxed);
@@ -3383,7 +4637,14 @@ fn root_probe(now: u64) {
     }
 }
 
-static PLACES: std::sync::Mutex<Option<([u32; 4], [u32; 4])>> = std::sync::Mutex::new(None);
+/// Both collections of the save that is loaded, and when they were last seen to be there.
+static PLACES: std::sync::Mutex<Option<([u32; 4], [u32; 4], Instant)>> = std::sync::Mutex::new(None);
+
+/// The remembered places while they are good: asked for again once a second, because the player can load another save while
+/// the mod runs (run 21: a garage was asked for in the list of the save before).
+fn fresh(kept: Option<([u32; 4], [u32; 4], Instant)>, now: Instant) -> Option<([u32; 4], [u32; 4])> {
+    kept.filter(|k| now.saturating_duration_since(k.2) < std::time::Duration::from_secs(1)).map(|k| (k.0, k.1))
+}
 
 /// This save's personal storage (vehicles) item.
 pub(crate) fn personal_storage() -> [u32; 4] {
@@ -3402,8 +4663,8 @@ pub(crate) fn properties() -> [u32; 4] {
 /// Looked for again on every call until found; on a script thread only.
 fn places() -> ([u32; 4], [u32; 4]) {
     let mut guard = PLACES.lock().unwrap();
-    if let Some(p) = *guard {
-        return p;
+    if let Some(p) = fresh(*guard, Instant::now()) {
+        return p; // no question to the game: also asked inside a sort of all cash stacks
     }
     let fallback = (PERSONAL_STORAGE_CITY, PROPERTIES_CITY);
     let image = IMAGE.load(Ordering::Relaxed);
@@ -3415,8 +4676,13 @@ fn places() -> ([u32; 4], [u32; 4]) {
     unsafe {
         let me = call(handler, &[]);
         let inventory = call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32;
+        let is = |guid: [u32; 4], id: u32| get_item(image, inventory, guid).is_some_and(|i| i.id == id);
+        if let Some((a, b, _)) = guard.take().filter(|k| is(k.0, 0x9d96_6c16) && is(k.1, 0xbad2_e902)) {
+            *guard = Some((a, b, Instant::now()));
+            return (a, b);
+        }
         if get_item(image, inventory, PERSONAL_STORAGE_CITY).is_some() && get_item(image, inventory, PROPERTIES_CITY).is_some() {
-            *guard = Some(fallback);
+            *guard = Some((fallback.0, fallback.1, Instant::now()));
             return fallback;
         }
         let find = |parent: [u32; 4], id: u32, slot: u32| -> Option<[u32; 4]> {
@@ -3433,7 +4699,7 @@ fn places() -> ([u32; 4], [u32; 4]) {
         match (ps, pr) {
             (Some(a), Some(b)) => {
                 tracing::info!("shop places: found by item id: personal storage {a:x?}, properties {b:x?}");
-                *guard = Some((a, b));
+                *guard = Some((a, b, Instant::now()));
                 (a, b)
             }
             _ => {
@@ -3455,10 +4721,10 @@ static UNLOCK_GATE_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static ADD_SENT: AtomicU64 = AtomicU64::new(0);
 
 /// The title's answer, but "yes" for 3 s after the shop sent an add.
-extern "win64" fn unlock_gate(key: u32, mask: *const u8, result: usize) -> u8 {
+extern "C" fn unlock_gate(key: u32, mask: *const u8, result: usize) -> u8 {
     // SAFETY: the function as it was, with its own arguments.
     let answer = unsafe {
-        let original: extern "win64" fn(u32, *const u8, usize) -> u8 = std::mem::transmute(UNLOCK_GATE_ORIGINAL.load(Ordering::Acquire));
+        let original: extern "C" fn(u32, *const u8, usize) -> u8 = std::mem::transmute(UNLOCK_GATE_ORIGINAL.load(Ordering::Acquire));
         original(key, mask, result)
     };
     let sent = ADD_SENT.load(Ordering::Relaxed);
@@ -3481,6 +4747,18 @@ static ROOM_CHECK_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 /// The item whose add may over-fill its slot (no slot had room), 0 none.
 static OVERFILL: AtomicU32 = AtomicU32::new(0);
 
+/// Where a bought vehicle is added when it is not to go through personal storage: into the free garage spot itself. On the
+/// PS5 when both places of the storage (`below`) are taken: ROOM_CHECK, which lets a third one in on the PC, is not ours
+/// there. The title's own room check looks at the spot, so nothing that stands in it can be lost.
+fn first_place(ps5: bool, below: &[Item], garage: [u32; 4], slot: u32) -> Option<([u32; 4], u32)> {
+    (ps5 && free_slot(below).is_none()).then_some((garage, slot))
+}
+
+/// The first of personal storage's two vehicle slots that nothing in it takes.
+fn free_slot(below: &[Item]) -> Option<u32> {
+    VEHICLE_SLOTS[..2].iter().copied().find(|s| !below.iter().any(|c| c.slot == *s))
+}
+
 /// The slot of personal storage the bought vehicle `key` is added to: the
 /// first of its slots with room (run 79: on a save whose first vehicle
 /// slot is taken the title refuses the add with 0x18f226cb). With none,
@@ -3498,7 +4776,7 @@ pub(crate) fn storage_slot(key: u32) -> u32 {
         // The slot list natives answer nothing for this item (run 80), so
         // room is judged by what is there: one vehicle per slot.
         let _ = storage;
-        let pick = VEHICLE_SLOTS[..2].iter().copied().find(|s| !below.iter().any(|c| c.slot == *s));
+        let pick = free_slot(&below);
         if pick != Some(SLOT_VEHICLE_0) {
             tracing::info!("shop slot: personal storage's first vehicle slot is taken; picked {pick:x?}");
         }
@@ -3511,18 +4789,18 @@ pub(crate) fn storage_slot(key: u32) -> u32 {
 
 /// The title's room check, but "room" for the one item the shop is adding
 /// when no slot had room (within 3 s of the add being built).
-extern "win64" fn room_check(op: usize, result: usize, allow_full: u8) -> u8 {
+extern "C" fn room_check(op: usize, result: usize, allow_full: u8) -> u8 {
     let key = OVERFILL.load(Ordering::Relaxed);
     let sent = ADD_SENT.load(Ordering::Relaxed);
     let now = STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64;
     // SAFETY: the operation the title passed: +0x20 count change, +0x38 item id.
-    if key != 0 && sent != 0 && now < sent + 3000 && unsafe { *((op + 0x38) as *const u32) == key && *((op + 0x20) as *const i64) > 0 } {
+    if key != 0 && sent != 0 && now < sent + 3000 && unsafe { crate::shop::look::<u32>(op + 0x38) == key && crate::shop::look::<i64>(op + 0x20) > 0 } {
         tracing::info!("shop slot: no slot had room; item {key:08x} is let in");
         return 1;
     }
     // SAFETY: the function as it was, with its own arguments.
     unsafe {
-        let original: extern "win64" fn(usize, usize, u8) -> u8 = std::mem::transmute(ROOM_CHECK_ORIGINAL.load(Ordering::Acquire));
+        let original: extern "C" fn(usize, usize, u8) -> u8 = std::mem::transmute(ROOM_CHECK_ORIGINAL.load(Ordering::Acquire));
         original(op, result, allow_full)
     }
 }
@@ -3537,7 +4815,10 @@ fn unlock_probe(now: u64) {
         1 => 170_000,
         _ => return,
     };
-    if now < due || std::env::var("LARP_SHOP_UNLOCK").as_deref() != Ok("1") {
+    // `<seconds>` in place of 1: the first pass then.
+    let given = larp_core::given::var("LARP_SHOP_UNLOCK").and_then(|v| v.parse::<u64>().ok()).filter(|&v| v == 1 || cfg!(feature = "ps5"));
+    let due = match given { Some(s @ 2..) => s * 1000 + if due == 100_000 { 0 } else { 5_000 }, _ => due };
+    if now < due || given.is_none_or(|v| v == 0) {
         return;
     }
     let pass = DONE.fetch_add(1, Ordering::Relaxed);
@@ -3554,11 +4835,49 @@ fn unlock_probe(now: u64) {
                 u8::from(owned.contains(&key)), ask(vise::UNLOCK::_UNLOCK_IS_VALID), ask(vise::UNLOCK::UNLOCK_IS_UNLOCK_FLAG_SET), ask(vise::UNLOCK::UNLOCK_IS_UNLOCKED), ask(vise::UNLOCK::UNLOCK_IS_VISIBLE), ask(vise::UNLOCK::_UNLOCK_IS_NEW), ask(vise::UNLOCK::_UNLOCK_IS_LOOTABLE)
             );
         }
+        let locked: Vec<&str> = include_str!("vehicles.tsv").lines().filter(|_| cfg!(feature = "ps5")).filter_map(|l| l.split_once('\t')).filter(|(k, _)| {
+            u32::from_str_radix(k.trim_start_matches("0x"), 16).is_ok_and(|k| call(image + vise::UNLOCK::UNLOCK_IS_UNLOCK_FLAG_SET, &[u64::from(k), 0])[0] & 0xff == 0)
+        }).map(|x| x.1).collect();
+        // What lies in personal storage: its two vehicle slots decide whether a vehicle can be added.
+        #[cfg(feature = "ps5")]
+        {
+            let model = |id: u32| include_str!("vehicles.tsv").lines().filter_map(|l| l.split_once('\t')).find(|(k, _)| u32::from_str_radix(k.trim_start_matches("0x"), 16) == Ok(id)).map_or("?", |x| x.1.trim());
+            let list = |of: [u32; 4]| children(image, inventory, of).iter().map(|c| format!("{} {:08x}:{:08x} slot {:08x}", model(c.id), c.guid[2], c.guid[3], c.slot)).collect::<Vec<_>>().join(", ");
+            tracing::info!("shop look {pass}: storage: {}", list(personal_storage()));
+            let mut top = personal_storage();
+            while let Some(i) = get_item(image, inventory, top).filter(|i| i.parent[2..] != [0, 0] && get_item(image, inventory, i.parent).is_some()) {
+                top = i.parent;
+            }
+            for g in garages(image, inventory, top) {
+                tracing::info!("shop look {pass}: garage {:08x}:{:08x} of {:08x}: {}; taken {:x?}", g.garage.guid[2], g.garage.guid[3], g.property, list(g.garage.guid), g.taken);
+            }
+            tracing::info!("shop look {pass}: a new vehicle goes to {:x?}, free storage slot {:x?}", free_garage_spot(image, inventory), free_slot(&children(image, inventory, personal_storage())));
+        }
+        // The cash, before and after it is let through; 5 s later the second pass shows it as it was.
+        #[cfg(feature = "ps5")]
+        {
+            let ask = || call(image + vise::UNLOCK::UNLOCK_IS_UNLOCK_FLAG_SET, &[u64::from(crate::shopmoney::CASH), 0])[0] & 0xff;
+            let before = ask();
+            if pass == 0 {
+                crate::ps5::unlock::pass(image, crate::shopmoney::CASH);
+            }
+            tracing::info!("shop unlock {pass}: cash bit8 {before}, then {}", ask());
+        }
+        tracing::info!("shop unlock {pass}: {} vehicles the game has not unlocked: {}", locked.len(), locked.join(" "));
     }
 }
 
 #[cfg(test)]
 mod purchase_tests {
+    #[test]
+    fn remembered_places_are_asked_for_again_after_a_second() {
+        let now = Instant::now() + std::time::Duration::from_secs(10);
+        let ago = |ms| now - std::time::Duration::from_millis(ms);
+        assert_eq!(super::fresh(None, now), None);
+        assert_eq!(super::fresh(Some(([1; 4], [2; 4], ago(900))), now), Some(([1; 4], [2; 4])));
+        assert_eq!(super::fresh(Some(([1; 4], [2; 4], ago(1000))), now), None, "another save can be loaded by now");
+    }
+
     use super::*;
 
     #[test]
@@ -3609,6 +4928,147 @@ mod purchase_tests {
             assert!(r.faults.is_empty(), "{:?}", r.faults);
             assert_eq!(r.values[setting as usize], 23_456.0, "{name}");
         }
+    }
+
+    #[test]
+    fn a_paid_garage_is_never_paid_back_once_it_was_seen() {
+        let garage = Some([0x8000_0000, 0, 1, 2]);
+        let late = |w: &mut Watch, secs| w.since -= std::time::Duration::from_secs(secs);
+        // Seen while the request is still open, then a look that cannot read it.
+        let mut w = Watch::new();
+        assert_eq!(w.next(Some(true), Some(1), || garage), Paid::Wait);
+        assert_eq!(w.next(Some(true), Some(5), || None), Paid::Go);
+        assert_eq!(w.came, garage);
+        // Never seen: the money, but not before it had its time after the end of the request.
+        let mut w = Watch::new();
+        late(&mut w, 29);
+        assert_eq!(w.next(Some(true), Some(5), || None), Paid::Wait);
+        late(&mut w, 29);
+        assert_eq!(w.next(Some(true), Some(5), || None), Paid::Wait);
+        late(&mut w, 2);
+        assert!(matches!(w.next(Some(true), Some(5), || None), Paid::Back(_)));
+        assert!(matches!(Watch::new().next(Some(true), Some(6), || None), Paid::Back(_)));
+        // A minute without a player does not count.
+        let mut w = Watch::new();
+        assert_eq!(w.next(None, Some(1), || panic!("nobody to ask about")), Paid::Wait);
+        w.away = w.away.map(|a| a - std::time::Duration::from_secs(60));
+        late(&mut w, 60);
+        assert_eq!(w.next(Some(true), Some(1), || None), Paid::Wait);
+        // Another player.
+        assert_eq!(Watch::new().next(Some(false), Some(5), || panic!("another inventory")), Paid::Drop);
+    }
+
+    #[cfg(feature = "ps5")]
+    #[test]
+    fn the_ps5_sells_what_was_unlocked_and_nothing_else() {
+        let homes: Vec<&str> = crate::shopentry::WAYS.iter().filter(|w| own_home(w.key)).map(|w| w.name).collect();
+        assert_eq!(homes.len(), 17, "{homes:?}");
+        assert!(crate::shopentry::WAYS.iter().filter(|w| crate::shopentry::is_home(w)).all(|w| own_home(w.key)));
+        assert_eq!(crate::shopentry::WAYS.iter().filter(|w| own_garage(w.key)).count(), 17);
+        for h in crate::shopentry::OWN_DOORS {
+            assert!(sells(h.key) && crate::shopentry::is_deed(h.key) && home_price(h.key).is_some_and(|p| p > 0), "{}", h.name);
+        }
+        assert!(sells(joaat(b"larp_business_salon_belle")) && !sells(menu::PANDAMART));
+        for key in [crate::shopisland::KEY, med::KEY, crate::shoprooms::gallery::KEY, hangar::AIRFIELD, crate::shopentry::PEGASSI_GARAGE] {
+            assert!(!sells(key), "{key:08x}");
+        }
+    }
+
+    #[test]
+    fn only_who_pressed_buy_pays() {
+        let (lucia, jason) = ([1, 2, 3], [4, 5, 6]);
+        assert!(may_pay(Some(lucia), lucia) && may_pay(None, jason) && !may_pay(Some(lucia), jason));
+    }
+
+    #[test]
+    fn a_paid_vehicle_is_asked_for_once_and_paid_for_once() {
+        let next = |adding, there, state, waited| paid_next(Some(true), adding, there, state, waited);
+        let states = [Some(0), Some(1), Some(5), Some(6), None];
+        for state in states {
+            for (adding, there) in [(true, false), (true, true), (false, true)] {
+                // Another save was loaded: nothing at all. No player at the moment: not decided now.
+                assert_eq!(paid_next(Some(false), adding, there, state, 99), Paid::Drop);
+                assert_eq!(paid_next(None, adding, there, state, 99), Paid::Wait);
+            }
+            // The vehicle is there: whatever the request says, no money back.
+            assert!([0, 99].iter().all(|&s| !matches!(next(true, true, state, s), Paid::Back(_)) && !matches!(next(false, true, state, s), Paid::Back(_))));
+            // It is not: the money comes back, after a while or at once. There is no answer that asks for it again.
+            assert!(matches!(next(true, false, state, 30), Paid::Back(_)));
+            assert_eq!(next(true, false, state, 29) == Paid::Wait, state != Some(6));
+        }
+        assert_eq!([Some(5), None].map(|s| next(true, true, s, 0)), [Paid::Go, Paid::Go]);
+        assert_eq!([Some(5), None].map(|s| next(false, true, s, 40)), [Paid::Go, Paid::Go]);
+        assert_eq!([next(true, true, Some(0), 29), next(true, true, Some(0), 30), next(false, true, Some(6), 0)], [Paid::Wait, Paid::Kept, Paid::Kept]);
+    }
+
+    #[test]
+    fn another_player_is_told_from_no_player() {
+        let me = [7, 1, 3];
+        assert_eq!(same_player(me, me), Some(true));
+        assert_eq!([[8, 1, 3], [7, 2, 3], [7, 1, 4]].map(|n| same_player(n, me)), [Some(false); 3]);
+        assert_eq!([[0, 0, 3], [7, 1, 0], [7, 1, 0xffff_ffff]].map(|n| same_player(n, me)), [None; 3]);
+    }
+
+    #[test]
+    fn a_paid_home_is_asked_for_only_when_the_game_takes_nothing_more() {
+        assert_eq!(house_stop(true, Some(true), true), None);
+        let why = [house_stop(false, Some(true), true), house_stop(true, None, true), house_stop(true, Some(false), true), house_stop(true, Some(true), false)];
+        assert!(why.iter().all(Option::is_some) && (0..4).all(|i| (0..i).all(|k| why[i] != why[k])), "each has its own reason: {why:?}");
+        // The table's row, its records and their entries, as in the game: (item, how many).
+        let no_cash = |records: &[&[(u32, u32)]], unread: usize| {
+            let mut mem = std::collections::HashMap::new();
+            let mut list = Vec::new();
+            for (i, entries) in records.iter().enumerate() {
+                let mut r = [0u8; 0x30];
+                r[0x10..0x18].copy_from_slice(&(0x1000 * (i as u64 + 2)).to_le_bytes());
+                r[0x18] = entries.len() as u8;
+                list.extend(r);
+                mem.insert(0x1000 * (i + 2), entries.iter().flat_map(|e| [e.0.to_le_bytes(), e.1.to_le_bytes()].concat()).collect::<Vec<u8>>());
+            }
+            mem.insert(0x1000, list);
+            mem.remove(&unread);
+            let mut row = [0u8; 0x28];
+            row[0x18..0x20].copy_from_slice(&0x1000u64.to_le_bytes());
+            row[0x20] = records.len() as u8;
+            no_cash_in(&row, |at, len| mem.get(&at).map(|b| b[..len.min(b.len())].to_vec()).unwrap_or_default())
+        };
+        const CASH: u32 = crate::shopmoney::CASH;
+        assert!(no_cash(&[&[]], 0) && no_cash(&[&[(CASH, 0)]], 0) && no_cash(&[&[(5, 1)], &[]], 0));
+        assert!(!no_cash(&[&[(CASH, 4_400)]], 0) && !no_cash(&[&[], &[(5, 1), (CASH, 1)]], 0));
+        assert!(!no_cash(&[], 0) && !no_cash(&[&[(5, 1)]], 0x1000) && !no_cash(&[&[(5, 1)]], 0x2000), "not known is not free");
+    }
+
+    #[test]
+    fn what_is_owed_is_given_back_once() {
+        assert_eq!(still_owed(500, 0, 0), (500, true));
+        assert_eq!(still_owed(500, 200, 1), (300, true));
+        assert_eq!([still_owed(300, 300, 2), still_owed(300, 900, 2)], [(0, false); 2]);
+        assert_eq!([still_owed(300, -50, 2), still_owed(300, 0, 5)], [(300, true), (300, false)]);
+    }
+
+    #[test]
+    fn the_titles_own_costs_are_found_behind_ours() {
+        let mut before = LENT_MARK.to_vec();
+        before.extend_from_slice(&0x1234_5678_9000u64.to_le_bytes());
+        before.extend_from_slice(&0x61e8_61e8u64.to_le_bytes());
+        assert_eq!(own_costs((7, 8), &before), (0x1234_5678_9000, 0x61e8_61e8));
+        // The title's own in use, or nothing to read in front of it.
+        assert_eq!([own_costs((7, 8), &[0; LENT_HEAD]), own_costs((7, 8), &[])], [(7, 8); 2]);
+    }
+
+    #[test]
+    fn a_full_storage_has_no_slot_for_a_purchase() {
+        let car = |slot| Item { guid: [0; 4], id: 1, parent: [0; 4], slot, count: 1 };
+        let [a, b, c] = VEHICLE_SLOTS;
+        assert_eq!(free_slot(&[]), Some(a));
+        assert_eq!(free_slot(&[car(a), car(c)]), Some(b));
+        assert_eq!(free_slot(&[car(b), car(a)]), None);
+        // Both taken: into the garage spot, on the PS5 only.
+        let spot = Some(([1, 2, 3, 4], b));
+        assert_eq!([(true, vec![car(a), car(b)]), (true, vec![car(a)]), (false, vec![car(a), car(b)])].map(|(ps5, x)| first_place(ps5, &x, [1, 2, 3, 4], b)), [spot, None, None]);
+        // The bought one: not there before, and where it was added.
+        let is = |had: &[[u32; 4]], spot| came(1, spot, &car(b), had);
+        assert!(is(&[], Some(b)) && is(&[], None) && !is(&[], Some(a)) && !is(&[[0; 4]], Some(b)) && !came(2, None, &car(b), &[]));
     }
 
     #[test]
