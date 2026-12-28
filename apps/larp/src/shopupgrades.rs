@@ -607,7 +607,7 @@ fn settle(key: u32, price: u32, who: [u64; 3], o: &crate::shopmoney::Outcome) {
     let Some(row) = row_of(key) else { return };
     let Some((name, text, _, _)) = upgrade(row) else { return };
     let (_, place) = place(row);
-    if !o.charged() || cfg!(feature = "ps5") && o.delta() != -i64::from(price) {
+    if !o.charged() {
         tracing::warn!("upgrades: {name} for {place} not charged: {o:?}");
         // As for a business: a part was taken and could not all be put back.
         if cfg!(feature = "ps5") && o.charged_some() {
