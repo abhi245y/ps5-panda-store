@@ -241,6 +241,9 @@ fn apply_settings(dir: &Path) {
         for (k, _) in pairs.iter().filter(|(k, _)| !SETTINGS.contains(&k.as_str())) {
             tracing::warn!("phonemod.ini: {k} has no effect here; a test switch is read from the environment");
         }
+        // And so it is in what players get: among the others are switches that buy by themselves.
+        #[cfg(all(feature = "ps5", not(feature = "testing")))]
+        pairs.retain(|(k, _)| SETTINGS.contains(&k.as_str()));
         larp_core::given::set(pairs.into_iter().collect());
     }
 }

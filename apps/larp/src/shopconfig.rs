@@ -1350,6 +1350,11 @@ fn load() -> Read {
         return parse("");
     }
     let read = parse(&String::from_utf8_lossy(&bytes));
+    // Its low prices are not for players, who would not even be told.
+    if read.test && cfg!(all(feature = "ps5", not(feature = "testing"))) {
+        tracing::warn!("config: {} is a file for a test; not used; PandaMart uses its own numbers", path.display());
+        return parse("");
+    }
     for f in read.faults.iter().take(FAULTS_LOGGED) {
         tracing::warn!("config: {f}");
     }

@@ -460,14 +460,15 @@ mod tests {
         let file = f.join("journal.txt");
         let mut backs = 0;
         // And once more with the game's clock set a little back before each of the steps (`only_the_clock`): the same world goes on.
-        let ways: Vec<_> = ways.iter().flat_map(|(way, steps)| std::iter::once(usize::MAX).chain(0..steps.len()).map(move |hitch| (way, steps, hitch))).collect();
-        for (way, steps, hitch) in &ways {
+        // Long after the load, and so soon that the clock goes back to before it.
+        let ways: Vec<_> = ways.iter().flat_map(|(way, steps)| std::iter::once(usize::MAX).chain(0..steps.len()).flat_map(move |hitch| [4_000, 5].map(|after| (way, steps, hitch, after)))).collect();
+        for (way, steps, hitch, after) in &ways {
             let _ = std::fs::remove_file(&file);
             let mut j = Journal::new(&f);
             j.loaded(1_000, 10_000, |_| Ok(())).unwrap();
             journal(Some(j));
             loaded(&[], 1_000, 10_000, ME);
-            let mut w = World { clock: 5_000, cash: 10_000, cars: 1, others: 0 };
+            let mut w = World { clock: 1_000 + after, cash: 10_000, cars: 1, others: 0 };
             // After each step: the world that a save would hold, and the file.
             let mut seen = vec![(w, std::fs::read_to_string(&file).unwrap())];
             for (i, step) in steps.iter().enumerate() {
@@ -499,7 +500,7 @@ mod tests {
                     for late in [0, 25_000] {
                         std::fs::write(&file, text).unwrap();
                         for again in 0..3 {
-                            let at = format!("{way}, clock back before step {hitch}: saved after step {saved}, ended after {ended}, {late} later, load {again}");
+                            let at = format!("{way}, {after} after the load, clock back before step {hitch}: saved after step {saved}, ended after {ended}, {late} later, load {again}");
                             let mut w = World { clock: world.clock + 2, ..*world };
                             let (back, told) = w.load(&f, late);
                             // Known: a part of a refund had come and the game ended in that very moment. Never too much, and it is said.
