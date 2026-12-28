@@ -1,0 +1,11 @@
+[package]
+name = "modsig"
+description = "Finds the title's script natives by id and its other functions and globals by signature, in the exe of any build."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+memchr = "2.8.3"

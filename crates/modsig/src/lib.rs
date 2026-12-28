@@ -16,8 +16,6 @@ pub mod resolve;
 pub mod table;
 pub mod vise;
 
-#[cfg(feature = "make")]
-pub mod make;
 
 pub use image::Image;
 pub use resolve::{Entry, Report, resolve, resolve_given};
