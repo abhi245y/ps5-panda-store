@@ -4,7 +4,17 @@ Panda Store is an unofficial port of [PandaMart by Leering](https://github.com/L
 
 You earn money in the story, buy cars, garages, homes and businesses, get income from them and buy more.
 
-The first test version is under [Releases](https://github.com/abhi245y/ps5-panda-store/releases). It is an early alpha, so errors can happen.
+The first test version is under [Releases](https://github.com/abhi245y/ps5-panda-store/releases). It is an early alpha: it can crash the game or the console, so make a backup of your saves first.
+
+## Pictures
+
+<table>
+<tr><td width="50%"><img src="docs/pictures/1-menu.jpg" alt="The menu of the mod over the game"><br>The menu</td><td width="50%"><img src="docs/pictures/6-inside.jpg" alt="The player in a room of a bought house"><br>Inside a bought home (East Grace House)</td></tr>
+<tr><td width="50%"><img src="docs/pictures/2-cars.jpg" alt="A list of cars with prices"><br>The list of cars</td><td width="50%"><img src="docs/pictures/3-bought.jpg" alt="The page of a car after the purchase"><br>A car is bought</td></tr>
+<tr><td width="50%"><img src="docs/pictures/4-phone.jpg" alt="The phone in the game with a list of vehicles"><br>The car in the game's own phone</td><td width="50%"><img src="docs/pictures/5-delivered.jpg" alt="The player beside the delivered car"><br>The car is delivered</td></tr>
+</table>
+
+These are pictures from our tests on a PS5. The two pictures of the car list and the purchase are cut to the left part of the screen: the part beside it shows a photograph, and photographs are not included.
 
 ## What works and what does not
 
