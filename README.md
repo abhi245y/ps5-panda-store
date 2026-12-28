@@ -12,17 +12,17 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 
 | Works (seen on the PS5) |
 | --- |
-| You can buy cars at the exact price. Three models were tried, and two of them were still in their garage after a restart. |
-| You can call a bought car with the game's own phone (Scooter Bros, My Vehicles, Request) and drive it. Two cars were tried. |
+| You can buy cars at the exact price. Four models were tried, and all that were looked at after a restart were still there. |
+| You can call a bought car with the game's own phone (Scooter Bros, My Vehicles, Request) and get in. Three cars were tried. |
 | You can buy a garage. It is still owned after a restart. |
 | You can go in and out of McClane Garage. |
-| You can buy homes at the exact price. 13 of 26 were tried. |
-| You can go into these homes: Leonida Keys Trailer, Port Gellhorn Motel Room, Pegassi Penthouse, East Grace House and RASPUTIN's vacation home (hold Triangle). |
+| You can buy homes at the exact price. 14 of 26 were tried. |
+| You can go into these homes: Leonida Keys Trailer, Port Gellhorn Motel Room, Gellhorn Motor Lodge, Pegassi Penthouse, East Grace House and RASPUTIN's vacation home (hold Triangle). |
 | You can go into 10th Ave Apartment and 9th Ave House. Their real doors open. |
 | You can sleep and save at the bed. This was tried in one home. |
 | You can buy one share of one business (Salon Belle). The money comes in and can be collected at the place. |
 | A save that does not own a home keeps its door locked. This was tried with two homes. |
-| The menu shows prices, details and photographs. The markers show on the map. |
+| The menu shows prices, details and photographs. It answers a button as fast as the game's own menu. The markers show on the map. |
 
 | Not tried yet |
 | --- |
@@ -32,7 +32,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | A real controller. The tests pressed the buttons with a program. |
 | Other system software. |
 | Sessions of many hours. |
-| These newest changes since the last run: going into a home without an 8 second wait, keeping the game's idle camera away while the menu is open, and the green purchase message. |
+| These newest changes since the last run: the list of your own vehicles under My Vehicles, "Yours" on a car that stands outside, and quicker scrolling. |
 
 | Does not work or is missing |
 | --- |

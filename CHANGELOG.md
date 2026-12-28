@@ -6,15 +6,17 @@ A port of PandaMart by Leering, version 8, to the PS5.
 
 Works in tests on a PS5 (system software 13.00, GTA VI 01.002.001):
 
-- Buy cars, garages, 13 homes and one business share at the exact price.
+- Buy cars, garages, 14 homes and one business share at the exact price.
 - The bought car comes by the game's own phone (Scooter Bros, My Vehicles, Request).
 - Money from the business.
-- Go into seven homes and one garage.
+- Go into eight homes and one garage. The wait at the door is gone (it was 8 seconds).
 - A menu with prices, details and photographs, opened with R3 and down.
 
 Written, not yet tried in the game:
 
-- The other 13 of the 26 homes. Nine homes open by their own real doors; three of those have been tried.
+- The other 12 of the 26 homes. Nine homes open by their own real doors; three of those have been tried.
+- My Vehicles lists the vehicles that are yours, also those standing outside.
+- Quicker scrolling through long lists; L1 and R1 skip 8 rows.
 - Upgrades of a business.
 - Most of the 17 garages and 14 businesses have not been visited one by one.
 
