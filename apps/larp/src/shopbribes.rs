@@ -467,6 +467,10 @@ pub(crate) fn detail(key: u32) -> Option<(String, String)> {
 pub(crate) fn live() -> Vec<(u32, menu::Live)> {
     let Ok(g) = STATE.try_lock() else { return Vec::new() };
     let Some(s) = g.as_ref() else {
+        #[cfg(feature = "ps5")]
+        if !crate::shop::named("shopbribes") {
+            return Vec::new(); // the part that would load it is not there: "Loading" for ever
+        }
         return vec![(CLEAR, menu::Live { button: Some("Clear wanted level".into()), disabled: true, tag: Some("Loading".into()), ..Default::default() })];
     };
     // A row that cannot be bought now: its button disabled with a short tag
