@@ -1177,7 +1177,7 @@ pub(crate) fn vehicle_price(key: u32) -> Option<u32> {
 /// Whether the prices are a test's ([`Read::test`]).
 #[cfg(feature = "ps5")]
 pub(crate) fn test_prices() -> bool {
-    VALUES.get_or_init(load).test
+    cfg!(feature = "testing") && VALUES.get_or_init(load).test
 }
 
 /// Reads the file's text. Never fails: what it cannot use is a fault and the

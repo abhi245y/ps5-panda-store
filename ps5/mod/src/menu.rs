@@ -631,6 +631,7 @@ const OPEN: u32 = 1 << 30;
 const CLOSE: u32 = 1 << 31;
 
 /// `<key>@<seconds>|...` in the order of time, the next one last.
+#[cfg(feature = "testing")]
 fn keys(text: &str) -> Vec<(u64, u32)> {
     let mut v: Vec<(u64, u32)> = text
         .split('|')
@@ -828,8 +829,11 @@ pub(crate) fn tick(image: usize) {
         Some(b) => b,
         None => {
             pages::only_pages();
-            st.keys = keys(&larp_core::given::var("LARP_TEST_KEYS").unwrap_or_default());
-            tracing::info!("menu: {} keys", st.keys.len());
+            #[cfg(feature = "testing")]
+            {
+                st.keys = keys(&larp_core::given::var("LARP_TEST_KEYS").unwrap_or_default());
+                tracing::info!("menu: {} keys", st.keys.len());
+            }
             *st.began.insert(now)
         }
     };

@@ -50,7 +50,7 @@ mod shopprompt;
 #[cfg(feature = "ps5")]
 #[path = "../../larp/src/shophelp.rs"]
 mod shophelp;
-#[cfg(feature = "ps5")]
+#[cfg(feature = "testing")]
 #[path = "../../larp/src/testmove.rs"]
 mod testmove;
 #[path = "../../larp/src/shophud.rs"]

@@ -5,6 +5,7 @@ set -eu
 export RUSTC_BOOTSTRAP=1 RUST_LIBC_UNSTABLE_FREEBSD_VERSION=11 CARGO_TARGET_DIR=/target PANDA_ENV=/dev/null
 export RUSTFLAGS="-Ztls-model=emulated -Crelocation-model=pic -Ctarget-cpu=x86-64"
 name=$1; shift
+case "$*" in *testing*) name=$name-testing ;; esac # seen in the log and in the start message; payload/build.sh looks at it
 cd /src/pengvin
 if ! cargo rustc --locked --release --crate-type staticlib -p phonemod-ps5 --target x86_64-unknown-freebsd -Zbuild-std=std,panic_unwind "$@" > /target/build.log 2>&1; then
     grep -E "^error" -A12 /target/build.log; exit 1

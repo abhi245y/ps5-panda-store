@@ -29,9 +29,12 @@ required-features = ["fakegame", "split"]
 [features]
 default = ["ps5"]
 ps5 = []
-fakegame = ["ps5"]
+fakegame = ["ps5", "testing"]
 # The mod in a payload of its own, with only ../split/helper.rs in the game.
 split = ["ps5"]
+# What only our own tests need (the player put somewhere, presses, prices for a test, a refused purchase, probes). Never in what
+# players get: ../payload/build.sh stops if it finds any of it there.
+testing = ["ps5"]
 
 [dependencies]
 larp-i18n.workspace = true
