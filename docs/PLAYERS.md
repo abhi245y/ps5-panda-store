@@ -60,6 +60,8 @@ Press the right stick (R3) and the down button together to open and close the me
 
 **Your home.** The icon on the map shows where you go in. That is not always the door you can see: at the Leonida Keys Trailer it is the end of the trailer away from the road. Stand there until "Hold Triangle: Enter" appears. To leave, stand where you came in.
 
+**Police areas.** Some story missions make the police guard an area of the map, and the game shows this area in red on the map. A home can lie inside such an area, as the Gellhorn Motor Lodge did in our test with a save at 43 percent of the story, where the police shot the player. The mod does not remove these areas or warn you about them, so look at the map before you go to a home.
+
 **Your bed.** Stand right beside the bed until "Hold Triangle: Sleep and save" appears. Choose the hour with left and right on the D-pad, then press Cross. Sleeping costs $1 of game money, because the payment makes the game save. It saves into the game's autosave, not into one of your own slots. Sleeping has been tried in one home.
 
 ## What it changes

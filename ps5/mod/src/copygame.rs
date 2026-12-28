@@ -1,6 +1,6 @@
 //! The game's own code on a copy of its memory, on this computer: `PS5_COPY=<folder>` for fakesplit.rs, a copy
 //! made by tools/copy_program.py. The natives are the real ones and see the world as it stood at the time of the copy;
-//! what they write stays in this process. The copies never leave the laptop, so this runs only there.
+//! what they write stays in this process. The copies are parts of the game: they are never given to anybody.
 //!
 //! What the copy lacks reads as zeros and is counted. Functions of the PS5's system are not there: the few that only
 //! look at memory are done here, every other answers 0. Nothing of the system's code is ever run.
@@ -140,7 +140,7 @@ unsafe extern "C" fn fault(signal: c_int, info: *const u64, context: *mut u64) {
             return;
         }
         // The display's tree is torn in the copy: the root's own list has two children, which belong to another, and
-        // eleven others name the root as their parent (seen on 2026-12-26 in snap-roam2, without the mod). So the
+        // eleven others name the root as their parent (seen without the mod too). So the
         // place for a new one, right in the game, lies behind that list. Here it becomes the list's end.
         if signal == 5 && *ip == (BASE + INSERT + 1) as u64 {
             let (one, two) = ((*di as *const u64).read(), (*di as *const u64).add(1).read());

@@ -14,7 +14,7 @@ name = "phonemod"
 path = "../../apps/phonemod/src/lib.rs"
 crate-type = ["staticlib", "rlib"]
 
-# The whole mod in a stand-in game, on the build server: ./test.sh
+# The whole mod in a stand-in game, on a PC with Linux: ps5/docker/local.sh tests
 [[bin]]
 name = "fakegame"
 path = "src/main.rs"
