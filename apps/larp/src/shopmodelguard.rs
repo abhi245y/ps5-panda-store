@@ -719,6 +719,7 @@ mod tests {
 
     /// The only test with the guard and the window of the session.
     #[test]
+    #[cfg_attr(not(windows), ignore = "asks Windows for a window or a module; our stand-ins for those stop the program")]
     fn the_window_tells_the_guard_of_the_session() {
         const CLOSE: u32 = 0x10;
         for (message, w, end) in [
@@ -768,6 +769,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "asks Windows for a window or a module; our stand-ins for those stop the program")]
     fn every_build_has_a_name_of_its_own() {
         let mut own = 0;
         // SAFETY: as in `build`.

@@ -1240,6 +1240,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "asks Windows for a window or a module; our stand-ins for those stop the program")]
     fn a_crash_does_not_keep_a_session_without_models() {
         with(Break::Nothing, PLENTY, |world, dir| {
             let said = |all: &[&str]| {
@@ -1273,6 +1274,7 @@ mod tests {
 
     /// `LARP_TEST_DND` is set in all our runs and for no player.
     #[test]
+    #[cfg_attr(not(windows), ignore = "asks Windows for a window or a module; our stand-ins for those stop the program")]
     fn models_are_the_default_and_only_a_test_run_has_the_switch() {
         const MODELS: &str = "models (default)";
         for (setting, dnd, switch, kind) in [
@@ -1326,6 +1328,7 @@ mod tests {
     /// The first line says what the houses of this session are made of, so it
     /// has to know of a folder that the title cannot take.
     #[test]
+    #[cfg_attr(not(windows), ignore = "uses Windows paths")]
     fn a_folder_that_the_title_cannot_take_means_single_parts_from_the_start() {
         let long = "C:/".to_owned() + &"a".repeat(219);
         for (folder, why) in [
