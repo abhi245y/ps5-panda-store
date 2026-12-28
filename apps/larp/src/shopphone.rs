@@ -547,6 +547,9 @@ pub(crate) fn install() {
     menu::set_hidden_part("pets", pet_hidden);
     menu::set_hidden_part("vehicle_manager", hidden);
     menu::set_live(initial, menu::money_now());
+    // What is not on the PS5 yet is not listed there.
+    #[cfg(feature = "ps5")]
+    menu::set_hidden_part("ps5", menu::catalog().iter().map(|e| e.key).chain(details.iter().map(|(_, d)| d.key)).filter(|k| !crate::shop::works(*k)).collect());
     menu::describe(details.into_iter().map(|(_, d)| d).collect());
     drive();
 }
@@ -1149,7 +1152,7 @@ fn live_tick(image: usize, handler: usize, now: u64) {
                 lines.push(format!("Garage spots: {spots}."));
                 lines.push(format!("Vehicles parked: {parked}."));
             }
-            menu::Live { edit_furniture: homes.contains(&e.key), tag: Some("Owned".into()), lines, button: Some("Owned".into()), disabled: true, price: Some("Owned".into()), ..Default::default() }
+            menu::Live { edit_furniture: cfg!(not(feature = "ps5")) && homes.contains(&e.key), tag: Some("Owned".into()), lines, button: Some("Owned".into()), disabled: true, price: Some("Owned".into()), ..Default::default() }
         } else {
             // (A yacht's text says how to have it brought: not twice, run 1091.)
             let mut lines = vec![if n > 1 { format!("You own {n} of these.") } else { "You own one of these.".to_owned() }];

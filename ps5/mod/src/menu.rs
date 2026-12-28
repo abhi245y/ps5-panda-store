@@ -82,7 +82,9 @@ fn wrap(text: &str, size: u32, room: f32) -> Vec<String> {
 /// The page's words name an Xbox controller's buttons and signs the game's font may lack.
 fn words(text: &str) -> String {
     let mut s = text.to_owned();
-    for (from, to) in [("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press X "), (" on your phone", ""), ("phonemod.log", "/data/pandamart/ps5-panda-store.log"), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "...")] {
+    for (from, to) in [("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press X "), (" on your phone", ""), ("phonemod.log", "/data/pandamart/ps5-panda-store.log"), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "..."),
+        // What the PS5 does not offer yet.
+        ("Find the airfield under Garages. ", ""), ("Own a business to open the Drugs tab. ", ""), (", or buy PandaMart itself", "")] {
         s = s.replace(from, to);
     }
     s
@@ -571,10 +573,10 @@ unsafe fn display_use(hud: usize) -> (u64, u64, u64) {
 
 // ---- What a test presses ----
 
-/// What an entry's button may ask the shop for: what [`crate::shop::sells`], and the list of parked vehicles. The parts behind the
-/// others are not proven on the PS5, and a test must not reach them by mistake. One after the other they come in here.
+/// What an entry's button may ask the shop for. The parts behind the others are not on the PS5 yet: the shop does not list
+/// them, and no press reaches them by mistake.
 fn works(asked: Option<u32>) -> bool {
-    asked.is_some_and(|k| crate::shop::sells(k) || crate::shop::garage_ui::only_looks(k))
+    asked.is_some_and(crate::shop::works)
 }
 
 /// Whether this press may go to the pages. `group`: the home page's cursor is on one; its other rows switch the prices
@@ -829,6 +831,7 @@ pub(crate) fn tick(image: usize) {
         Some(b) => b,
         None => {
             pages::only_pages();
+            app::only_a_part();
             #[cfg(feature = "testing")]
             {
                 st.keys = keys(&larp_core::given::var("LARP_TEST_KEYS").unwrap_or_default());
@@ -1114,6 +1117,13 @@ mod tests {
         for k in [0xcb7d_618d, boat, MED, crate::shopvalet::action_key(ASTEROPE).unwrap(), 0] {
             assert!(!works(Some(k)), "{k:#x}");
         }
+        // A business's upgrades and the page they are on; none of the drug operations', and not the design office's marker.
+        use crate::business::upgrades;
+        let ups: Vec<u32> = upgrades::rows().iter().map(|e| e.key).collect();
+        let (of_business, others): (Vec<u32>, Vec<u32>) = ups.iter().partition(|k| works(Some(**k)));
+        assert_eq!((of_business.len(), others.len()), (14 * 4, 7 * 4));
+        assert_eq!(of_business.iter().filter(|k| crate::shop::sells(**k)).count(), 14 * 3);
+        assert!(!works(Some(crate::shop::waypoint::DESIGN_OFFICE)));
         // My Vehicles: refresh, next and previous, but neither of the two that remove.
         let rows: Vec<u32> = garage_ui::rows().iter().map(|e| e.key).collect();
         assert_eq!(rows.iter().map(|k| works(Some(*k))).collect::<Vec<_>>(), [true, true, true, false, false]);
