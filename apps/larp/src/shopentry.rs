@@ -970,6 +970,8 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
     unsafe {
         let me = call(handler, &[]);
         if me[0] == 0 && me[1] == 0 {
+            #[cfg(feature = "ps5")]
+            doors::own::give_back(image);
             return;
         }
         let me = [me[0], me[1]];

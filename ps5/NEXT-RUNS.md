@@ -444,3 +444,20 @@ Stop: a sum that is not the expected one, a crash.
 
 Known and left (Codex 75 and 78): a refund that comes in two parts, with the clock set back, a save and the end of the game all at that moment: the player is told, the rest does not come by itself. And
 money earned that is exactly a price, spent within seconds, with the clock set back onto the second of an older save: that save gets the purchase.
+
+## Run "homes" (needs GRANTED, at most 60 minutes; what is left over gets a second turn)
+Build for tests (`split,testing`), the player's own settings plus the part `testmove`: menu, price and money are the ones a player has. The file `go` in the mod's
+folder puts the player at a home, so that the time goes into the doors. The ways on foot, the package and a normal save are run 24's.
+Money: slot 14 ($1,000,609,472), never another. By hand only into slot 14 or 15 (empty).
+
+0. Saves copied. Slot 14 loaded, mod sent. Three minutes in the penthouse, menu shut: the longest step of each minute beside run 23's there (up to 135 ms).
+1. **Before anything is bought:** `go` to 10th Ave: the lines "before" say each door's flags, number and place. A picture; the door is tried: it is shut.
+2. 10th Ave Apartment bought by the menu ($145,000): the money after it is exact. The door opens beside him, he walks in (picture), out, 20 m away: "GiveBack", the flags are the ones from before.
+3. The same with 9th Ave House ($290,000), RASPUTIN's vacation home ($475,000; its doors and its "Hold Triangle") and East Grace House beside it.
+4. Saved by hand into slot 14. Slot 13 loaded (none of these homes): at 10th Ave the doors are shut, the flags as before, no line "Open". Slot 14 again: open again.
+5. Set waypoint for the next home: the mark on the game's map is there. One upgrade at Salon Belle: the exact price, the day's money goes up.
+6. While there is time, each bought, looked at from outside, walked into, left: Southside, Salton, Capri, Hamlet, Kelly County, Lake Bonner, Leaf Links; then the homes with the mod's door nobody has been in yet:
+   Bayside, Vice Seven Condo, Vice Seven Sky Loft, Little Cuba, Star Point, Starfish, Watson, Key Lento (2), Tallaloko, Motel Suite, Motor Lodge.
+A home fails if: no way in within a minute, no floor, a black room, no way out, a door that stays open for slot 13. It is written down and left out of the alpha; the run goes on with the next one.
+The run stops: a sum that is not the expected one, a crash, a fall, a mission or a scene that begins by itself, something that moves without a press.
+Afterwards: the lines "before" replace KEYS' lines in `data/home-doors.tsv`, pictures of the new homes for the menu.

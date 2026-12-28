@@ -187,7 +187,8 @@ No Rust gameplay mod for GTA VI on PS5 was found, and no PS5 port of PandaMart i
   The steps after that did not run.
 - Upstream's own tests, v8 unchanged, on Linux (arlp-server): all 1,697 have a result: 1,673 passed, 16 ignored, 8 failed. None of
   the 8 says anything about the PS5 code: four need a real Windows window or module (our stand-ins stop there), three use Windows
-  paths, and `a_native_under_the_voyages_stub_is_still_called_by_the_title` needs AVX, which that processor lacks. These tests ran
+  paths, and `a_native_under_the_voyages_stub_is_still_called_by_the_title` needs AVX, which that processor lacks (seen 2026-12-28: with AVX it
+  crashes too, its second value is in rdx, as on Windows; left out for the PS5, whose build does not use that stub). These tests ran
   on v8, not on this fork. Script: `rest.sh` there, each slow test in its own process.
 
 ## Known limits of the map part (2026-12-25, found by Codex)

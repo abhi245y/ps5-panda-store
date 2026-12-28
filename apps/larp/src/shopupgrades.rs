@@ -454,7 +454,8 @@ pub(crate) fn op_line(i: usize) -> Option<String> {
 // Buying.
 
 struct State {
-    asked: Option<u32>,
+    /// The upgrade, and who pressed Buy (`shop::who`).
+    asked: Option<(u32, [u64; 3])>,
     /// The payment's ticket, the upgrade, its price, and who pays (`shop::who`).
     job: Option<(u64, u32, u32, [u64; 3])>,
     /// LARP_UPGRADES_BUY: (key, moment, done); read once.
@@ -484,8 +485,8 @@ fn test_buys() -> Vec<(u32, u64, bool)> {
         .collect()
 }
 
-/// The menu asked for row `key`: checked, then charged on the next tick.
-pub(crate) fn ask(key: u32) {
+/// The menu asked for row `key`: checked, then `who` is charged on the next tick.
+pub(crate) fn ask(key: u32, who: [u64; 3]) {
     let Some(row) = row_of(key) else { return };
     let (_, place) = place(row);
     let Some((name, _, price, bit)) = upgrade(row) else {
@@ -518,7 +519,7 @@ pub(crate) fn ask(key: u32) {
         menu::status("Another purchase is in progress. Try again in a moment.");
         return;
     }
-    s.asked = Some(key);
+    s.asked = Some((key, who));
     menu::status_args("Paying {0} for the {1} at {2}.", &[&money(i64::from(price)), &lower(&name), &place]);
 }
 
@@ -547,10 +548,19 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
     if s.asked.is_none() && s.job.is_none() {
         return;
     }
-    if let (Some(key), None) = (s.asked, s.job) {
+    if let (Some((key, asker)), None) = (s.asked, s.job) {
         s.asked = None;
         let Some(row) = row_of(key) else { return };
         let Some((name, _, price, _)) = upgrade(row) else { return };
+        // This tick may be another moment of the game than the press. What is asked from here on is asked for this player;
+        // shopmoney::start refuses if the game has changed the player since.
+        // SAFETY: by contract; reads.
+        let who = unsafe { crate::shop::who(image) };
+        if cfg!(feature = "ps5") && (!crate::shop::may_pay(Some(asker), who) || !crate::modsave::ready()) {
+            tracing::warn!("upgrades: {name} not started: another player or another save than at the press");
+            menu::status_args("The {0} not bought. {1}", &[&lower(&name), &"The game changed the player."]);
+            return;
+        }
         if menu::free() {
             set(row, true);
             menu::status_args("Added the {0} for free.", &[&lower(&name)]);
@@ -572,8 +582,7 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
         let purpose = if cfg!(feature = "ps5") { "a shop purchase" } else { "an upgrade" };
         // SAFETY: by contract.
         match unsafe { crate::shopmoney::start(image, inventory, Ask::Charge(price), purpose) } {
-            // SAFETY: by contract; reads.
-            Ok(t) => s.job = Some((t, key, price, unsafe { crate::shop::who(image) })),
+            Ok(t) => s.job = Some((t, key, price, who)),
             Err(e) => menu::status_args("The {0} not bought. {1}", &[&lower(&name), &e]),
         }
         return;

@@ -755,6 +755,8 @@ pub(crate) unsafe fn buy(image: usize, handler: usize, key: u32) -> String {
             tracing::info!("business: bought {name} free at clock {now}");
             return transfer(s, i, now, None);
         }
+        // Before the payment: shopmoney::start refuses if it is another player by then.
+        let who = crate::shop::who(image);
         let price = if i == COMPANY { company_price() } else { crate::shopconcierge::deal(BUSINESSES[i].price()) };
         let inventory = call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32;
         // On the PS5 what cannot be charged in full goes back as for a vehicle (shop::owe): the same receipts.
@@ -767,7 +769,7 @@ pub(crate) unsafe fn buy(image: usize, handler: usize, key: u32) -> String {
         match crate::shopmoney::start(image, inventory, Ask::Charge(price), purpose) {
             Ok(ticket) => {
                 tracing::info!("business: buying {name} for {}", money(i64::from(price)));
-                s.job = Some(Job { what: What::Buy { i, price, who: crate::shop::who(image) }, ticket });
+                s.job = Some(Job { what: What::Buy { i, price, who }, ticket });
                 format!("Buying {name} for {}.", money(i64::from(price)))
             }
             Err(why) => {

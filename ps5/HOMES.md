@@ -40,4 +40,4 @@ A home that fails in the run "homes" is left out of the alpha.
 - A door that is open already is not touched, and not shut either.
 - A door that the game shuts again while the owner stands there is opened three more times, then it is left to the game.
 - The mod cannot see that a mission is running. It touches only the doors in the list, and only for the owner.
-- A mod that is stopped beside an open door leaves it open until the game is closed.
+- When the mod is stopped, or the player is gone, it gives back what is open first. A door whose record cannot be read at that moment is tried again.
