@@ -582,6 +582,12 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
             menu::status_args("The {0} not bought. {1}", &[&lower(&name), &why]);
             return;
         }
+        // The disk took its time: still the same player, not only the same inventory's number.
+        // SAFETY: by contract; reads.
+        if cfg!(feature = "ps5") && unsafe { crate::shop::who(image) } != who {
+            menu::status_args("The {0} not bought. {1}", &[&lower(&name), &"The game changed the player."]);
+            return;
+        }
         let purpose = if cfg!(feature = "ps5") { "a shop purchase" } else { "an upgrade" };
         // SAFETY: by contract.
         match unsafe { crate::shopmoney::start(image, inventory, Ask::Charge(price), purpose) } {

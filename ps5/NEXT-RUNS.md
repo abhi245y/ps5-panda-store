@@ -458,9 +458,7 @@ Money: slot 14 ($1,000,609,472), never another. By hand only into slot 14 or 15 
 5. One upgrade at Salon Belle: the exact price, the day's money goes up.
 6. While there is time, each bought, looked at from outside, walked into, left: Southside, Salton, Capri, Hamlet, Kelly County, Lake Bonner, Leaf Links; then the homes with the mod's door nobody has been in yet:
    Bayside, Vice Seven Condo, Vice Seven Sky Loft, Little Cuba, Star Point, Starfish, Watson, Key Lento (2), Tallaloko, Motel Suite, Motor Lodge.
-7. **Last of all, after the save:** Set waypoint, once; the mark on the game's map is there. Not run anywhere before: the memory copy stops in it, because the game's own thread has a value there (`fs:0 - 0x198`)
-   that the copy has not: the script thread's own object. We call from a script. The function that opens doors goes through the same place, and KEYS uses that one in the game. The member's notes say of this function and of the one for map markers "caused PS5 FW 11.60 crash /
-   kernel panic"; the second one we use in every run without harm. If the game or the console stops here: the row is taken out of the menu.
+7. The motel room (Port Gellhorn) once by day: is it only dark at night? The PC version adds no lamps there, it is the game's own room.
 A home fails if: no way in within a minute, no floor, a black room, no way out, a door that stays open for slot 13. It is written down and left out of the alpha; the run goes on with the next one.
 The run stops: a sum that is not the expected one, a crash, a fall, a mission or a scene that begins by itself, something that moves without a press.
 Afterwards: the lines "before" replace KEYS' lines in `data/home-doors.tsv`, pictures of the new homes for the menu.
