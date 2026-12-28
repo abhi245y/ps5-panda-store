@@ -694,7 +694,8 @@ fn resumed_visit(
             TALLALOKO_BUNGALOW => 12.0,
             // PS5: a save by the bed is loaded in the bedroom, and the mod is started after that. Without the visit there is no
             // line to leave by. The room itself is compared below, so this is only not to ask at every step in the street.
-            _ if cfg!(feature = "ps5") && w.made.is_some() => 25.0,
+            // Not a business: it has a way in of its own, by which he may have come.
+            _ if cfg!(feature = "ps5") && is_home(w) => 25.0,
             _ => return false,
         };
         // Check the furnished rooms as well as the foyer of a large home.
@@ -1450,7 +1451,7 @@ mod resume_tests {
         // Outside at the door, or in another room: no visit.
         assert!(resumed_visit(bed, &owned, true, 7, |_| (0x5b501, 0, true)).is_none());
         assert!(resumed_visit(bed, &owned, true, 7, |_| (0x5b501, 0x77, true)).is_none());
-        for w in WAYS.iter().filter(|w| w.made.is_some() && !needs_ready_room(w.key) && w.key != PENTHOUSE) {
+        for w in WAYS.iter().filter(|w| is_home(w) && !needs_ready_room(w.key) && w.key != PENTHOUSE) {
             let [x, y, z, _] = w.inside();
             let visit = resumed_visit([x, y, z], &owned, true, 7, |_| (5, 5, true));
             assert!(matches!(visit, Some(Where::Inside { i, .. }) if WAYS[i].key == w.key), "{}", w.name);

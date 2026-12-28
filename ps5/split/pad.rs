@@ -196,7 +196,7 @@ pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut Data, s
     if k.handle != handle && (k.gone || !k.taken) && raw & SYSTEM == 0 && (raw != 0 || off != 0) {
         // Whoever presses something is the player, but not in the middle of the menu. What is down already is no press for the
         // menu: it may have been meant for the game.
-        if taken || k.door_at != 0 {
+        if taken || k.door_at != 0 || k.choice != 0 {
             give_back(k, k.handle, now);
         }
         // With no pad before it nothing was down: that one would have been the player's.
