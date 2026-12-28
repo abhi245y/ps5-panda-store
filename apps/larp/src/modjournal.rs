@@ -132,6 +132,13 @@ impl Journal {
         Ok(true)
     }
 
+    /// The same world goes on with its clock set back (`only_the_clock`): what holds is written with the new time at once. Else a
+    /// save made next would be from before the rows it belongs to, and a payment on its way not be found.
+    pub(crate) fn set_back(&mut self, clock: i64) -> std::io::Result<bool> {
+        let Some((cash, lines)) = self.last.as_ref().and_then(|r| Some((r.cash, r.lines.clone()?))) else { return Ok(false) };
+        self.now(clock, cash, &lines)
+    }
+
     /// At once: the state as it was last noted, with `own` in the place of all lines that begin with `tag`.
     pub(crate) fn only(&mut self, clock: i64, cash: i64, tag: &str, own: &[String]) -> std::io::Result<bool> {
         let Some(mut lines) = self.last.as_ref().and_then(|r| r.lines.clone()) else { return Ok(false) };

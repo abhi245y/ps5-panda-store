@@ -471,7 +471,11 @@ mod tests {
             // After each step: the world that a save would hold, and the file.
             let mut seen = vec![(w, std::fs::read_to_string(&file).unwrap())];
             for (i, step) in steps.iter().enumerate() {
-                w.clock += if i == *hitch { -22 } else { 5 };
+                w.clock += 5;
+                if i == *hitch {
+                    w.clock -= 27;
+                    super::super::set_back(w.clock);
+                }
                 match *step {
                     Begin(key, price) => begin_at(w.clock, w.cash, key, price, w.of(key)).unwrap(),
                     Cash(by) => w.cash += by,
