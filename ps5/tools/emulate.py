@@ -74,6 +74,12 @@ class Game:
         elif name == "vptest":
             x, y = (int.from_bytes(get(o), "little") for o in ops[:2]); flags = uc.reg_read(UC_X86_REG_EFLAGS) & ~0x8d5
             uc.reg_write(UC_X86_REG_EFLAGS, flags | (x & y == 0) << 6 | (~x & y == 0))
+        elif name in ("vucomiss", "vcomiss"):  # equal: ZF; below: CF; not a number: ZF, PF and CF
+            x, y = (struct.unpack("<f", get(o, 4)[:4])[0] for o in ops[:2]); flags = uc.reg_read(UC_X86_REG_EFLAGS) & ~0x8d5
+            uc.reg_write(UC_X86_REG_EFLAGS, flags | (0x45 if x != x or y != y else 0x40 if x == y else x < y))
+        elif name == "vpinsrw":
+            a = bytearray(get(ops[1], 16)); k = ops[3].imm & 7; a[2 * k:2 * k + 2] = get(ops[2], 2 if ops[2].type == X86_OP_MEM else 4)[:2]
+            uc.reg_write(reg(ops[0].reg), int.from_bytes(a, "little"))
         elif name in ("vmovd", "vmovq") and ops[0].type == X86_OP_REG:
             n = 4 if name == "vmovd" else 8; v = int.from_bytes(get(ops[1], n), "little"); uc.reg_write(reg(ops[0].reg), v)
         else:
@@ -119,6 +125,11 @@ def demo():
     # vmovups ymm0,[rsi]; vmovups [rsi+0x20],ymm0; vzeroupper; mov eax,[rsi+0x3c]; ret
     g.uc.mem_write(BASE, bytes.fromhex("c5fc1006 c5fc114620 c5f877 8b463c c3".replace(" ", ""))); g.uc.mem_write(BASE + 0x11c, b"\x2a\0\0\0")
     assert g.call(0, 0, BASE + 0x100) == 42
+    # vpinsrw xmm0,xmm0,[rsi],1; vmovups [rsi+0x20],xmm0; vucomiss xmm0,[rsi+4]; seta al; movzx eax,al; ret
+    g = Game(None); g.uc.mem_map(BASE, PAGE)
+    g.uc.mem_write(BASE, bytes.fromhex("c5f9ef c0 c5f9c40601 c5f8114620 c5f82e4604 0f97c0 0fb6c0 c3".replace(" ", "")))
+    g.uc.mem_write(BASE + 0x100, struct.pack("<If", 0x4000, 1.0)); assert g.call(0, 0, BASE + 0x100) == 1  # 0x40000000 is 2.0
+    g.uc.mem_write(BASE + 0x104, struct.pack("<f", 3.0)); assert g.call(0, 0, BASE + 0x100) == 0
     # The upper half goes: vmovups ymm0,[rsi]; vzeroupper (or vmovups xmm0,[rsi]); vmovups [rsi+0x20],ymm0; mov eax,[rsi+0x3c]; ret
     for clears in ("c5f877", "c5f81006"):
         g = Game(None); g.uc.mem_map(BASE, PAGE)
