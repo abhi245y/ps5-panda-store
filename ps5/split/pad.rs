@@ -65,6 +65,7 @@ pub struct Keep {
     gone: bool,
     down: u32,
     taken: bool,
+    taken_at: u64,
     /// The page on the screen, and since when.
     shown: u32,
     shown_at: u64,
@@ -83,7 +84,7 @@ pub struct Keep {
     choice: u32,
 }
 impl Keep {
-    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, shown: 0, shown_at: 0, beat_at: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4], door_at: 0, done: false, left: false, tap: 0, choice: 0 };
+    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, taken_at: 0, shown: 0, shown_at: 0, beat_at: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4], door_at: 0, done: false, left: false, tap: 0, choice: 0 };
 }
 
 /// "The system has taken the buttons": the game knows it and has its own way for it.
@@ -93,6 +94,9 @@ pub const UNKNOWN: u32 = 1 << 30;
 const READ_NS: u64 = 100_000_000;
 const SILENT_NS: u64 = 500_000_000;
 const DRAIN_NS: u64 = 2_000_000_000;
+const NUDGE_NS: u64 = 20_000_000_000;
+/// Two readings at least: the game reads 30 times a second.
+const NUDGE_LONG_NS: u64 = 70_000_000;
 pub const CROSS: u32 = 0x4000;
 const TRIANGLE: u32 = 0x1000;
 /// As on the PC (settings/menu.rs, DOOR_HOLD and TAP_GIVEN).
@@ -127,6 +131,17 @@ fn rest(data: &mut Data, which: u8) {
         if which & bit != 0 {
             data[at].fill(to);
         }
+    }
+}
+
+/// The right stick (left and right) while the menu is up: at rest, and every NUDGE_NS a moment to the right and as long back. The
+/// game sees no press meanwhile, takes the player for gone and sends its idle camera round behind the menu (run "homes": after
+/// some 50 s). `open`: how long the menu has been up.
+fn nudge(open: u64) -> u8 {
+    match (open % NUDGE_NS).checked_sub(NUDGE_NS - 2 * NUDGE_LONG_NS) {
+        None => 128,
+        Some(t) if t < NUDGE_LONG_NS => 128 + 56,
+        Some(_) => 128 - 56,
     }
 }
 
@@ -178,6 +193,9 @@ pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut Data, s
     let taken = p.want.load(Acquire) != 0 && shown != 0 && now.saturating_sub(k.beat_at) < SILENT_NS;
     if k.taken && !taken {
         give_back(k, k.handle, now);
+    }
+    if taken && !k.taken {
+        k.taken_at = now;
     }
     k.taken = taken;
     if result != 0 || data[0x4c] == 0 {
@@ -231,6 +249,7 @@ pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut Data, s
             p.pressed.fetch_or(new, Release);
             data[..4].fill(0);
             rest(data, 15);
+            data[6] = nudge(now.saturating_sub(k.taken_at));
             // Hidden already: what is still to be given back from the last time counts from the next closing.
             (k.door_at, k.tap, k.choice) = (0, 0, 0);
             return;
@@ -424,6 +443,30 @@ mod tests {
             assert_eq!(s.p.held.load(Relaxed), held, "{x}");
         }
         assert_eq!(s.p.pressed.load(Relaxed), (RIGHT | LEFT) << STICK);
+    }
+
+    #[test]
+    fn a_long_look_at_the_menu_is_no_absence() {
+        let mut s = Stand::new();
+        s.p.want.store(1, Relaxed);
+        let (mut right, mut left) = (0, 0);
+        for _ in 0..45_000 / 33 {
+            s.now += 33 * MS;
+            let mut d = pad(0, 128);
+            after(&s.p, &mut s.k, 7, 0, &mut d, 2, s.now, s.now);
+            assert_eq!((&d[..4], d[4], d[5], d[7]), (&[0; 4][..], 128, 128, 128));
+            (right, left) = (right + u32::from(d[6] > 128), left + u32::from(d[6] < 128));
+        }
+        assert!((4..=6).contains(&right) && right.abs_diff(left) <= 1, "twice, {right} readings to the right and {left} back");
+        assert_eq!(s.p.pressed.load(Relaxed), 0);
+        // Closed: nothing of the mod's any more.
+        s.p.want.store(0, Relaxed);
+        for _ in 0..25_000 / 33 {
+            s.now += 33 * MS;
+            let mut d = pad(0, 128);
+            after(&s.p, &mut s.k, 7, 0, &mut d, 2, s.now, s.now);
+            assert_eq!(d[6], 128);
+        }
     }
 
     #[test]

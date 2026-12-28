@@ -3562,7 +3562,7 @@ pub(crate) fn home_inside(key: u32) -> Option<[f32; 4]> {
 /// For shopentry.rs: the player has asked to go into home `key`: its room's
 /// props are made now, before he is moved (no props appear in his view).
 pub(crate) fn prepare(key: u32) {
-    if let Some(i) = table().iter().position(|r| r.home == Some(key)) {
+    if crate::shop::named("shoprooms") && let Some(i) = table().iter().position(|r| r.home == Some(key)) {
         *PREPARE.lock().unwrap_or_else(|e| e.into_inner()) = Some((i, None));
         tracing::info!("rooms: {} to be made for its door", table()[i].name);
     }
@@ -3588,6 +3588,10 @@ pub(crate) fn prepare_room(name: &str) {
 /// For shopentry.rs: whether home `key`'s room is ready (its props made or
 /// given up); true for a home with no room.
 pub(crate) fn prepared(key: u32) -> bool {
+    // Nobody makes rooms (the PS5, so far): nothing to wait for. Each entry took the whole 8 s of READY_WAIT_MS before.
+    if !crate::shop::named("shoprooms") {
+        return true;
+    }
     let Some(i) = table().iter().position(|r| r.home == Some(key)) else { return true };
     READY_ROOM.load(Ordering::Relaxed) == i as u64 + 1
 }
