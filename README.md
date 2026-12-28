@@ -22,7 +22,7 @@ The mod has its own menu, opened with R3 (press the right stick) and down. The m
 
 ## Known problem
 
-On 28 December 2026, the test PS5 (system software 13.00) crashed once, about two seconds after the player walked into Southside House, a home bought with the mod. The picture froze, the console went off and had to be started again, and the saved games were fine afterwards. We do not know the cause, or whether the house or the mod caused it, and it has not been tried again since it happened that one time. Please do not go into Southside House for now, and if you still want to try, save your game first.
+On 28 December 2026, the test PS5 (system software 13.00) crashed once, about two seconds after the player walked into Southside House, a home bought with the mod. The picture froze, the console went off and had to be started again, and the saved games were fine afterwards. We do not know the cause, or whether the house or the mod caused it, and it has not been tried again since it happened that one time. You can still buy the house, but if you want to test it, please save your game first, because the console may crash and need a restart. Then tell us what happened, whether it crashed or not.
 
 ## Requirements
 
