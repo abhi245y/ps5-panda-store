@@ -2232,12 +2232,10 @@ pub(crate) fn sells(key: u32) -> bool {
         || crate::business::upgrades::of_business(key)
 }
 
-/// What the PS5's menu lists at all: what it sells, the page a business's upgrades are on, the way there, and the list of
-/// parked vehicles.
+/// What the PS5's menu lists at all: what it sells, the page a business's upgrades are on, and the list of parked vehicles.
 #[cfg(feature = "ps5")]
 pub(crate) fn works(key: u32) -> bool {
     sells(key) || garage_ui::only_looks(key) || crate::business::upgrades::page_of(key).is_some_and(crate::business::is_business)
-        || waypoint::is_ours(key) && key != waypoint::DESIGN_OFFICE
 }
 
 fn garage_eligible(key: u32) -> Result<(), String> {

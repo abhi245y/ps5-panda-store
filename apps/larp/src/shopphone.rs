@@ -491,7 +491,7 @@ pub(crate) fn install() {
         } else if e.key == crate::shopentry::SKY_LOFT {
             (7, "An upper-floor lounge converted into a home. Hold Y at the street pickup west of the tower to go up.".to_owned(), "buildings")
         } else if crate::shopentry::OWN_DOORS.iter().any(|h| h.key == e.key) {
-            (7, "Walk up to its doors and they open for you. No garage spaces included.".to_owned(), "buildings")
+            (7, "The map shows where it is. Walk up to its doors and they open for you. No garage spaces included.".to_owned(), "buildings")
         } else if homes.iter().any(|h| h.0 == e.key) {
             (7, "A home with its own map blip. Hold Y at its door to go in.".to_owned(), "buildings")
         } else if let Some((_, number)) = numbered {
