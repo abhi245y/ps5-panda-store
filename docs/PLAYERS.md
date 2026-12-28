@@ -10,16 +10,16 @@ This is an early test version, so errors can happen. Please keep your own backup
 
 ## What you can do
 
-- Buy cars at the game's own prices. The game's own phone brings your car to you for a small fee: open Scooter Bros, then My Vehicles, then Request. A bought car does not stand in your garage.
+- Buy cars at the game's own prices. The game's own phone brings your car to you for a small fee or a daily Scooter Bros Premium credit: open Scooter Bros, then My Vehicles, then Request. A bought car does not stand in your garage.
 - Buy garages. There are 17.
 - Buy homes. There are 26. Nine of them open by their own doors. At the others you hold Triangle at the door.
 - Buy businesses that earn money for every day of the game. There are 14. You can collect the money at the place by holding Triangle.
 
 ## What has been tried
 
-On a PS5 these have worked: buying cars, garages, 13 homes and one business share at the exact price; cars and garages still there after a restart; calling the bought car with the phone; money from the business; going into seven homes and one garage; the menu.
+On a PS5 these have worked: buying cars, garages, 14 homes and one business share at the exact price; cars, garages and homes still there after a restart; calling the bought car with the phone; money from the business; going into eight homes and one garage; the menu.
 
-Written but not yet tried in the game: the other homes, most garages and businesses; most of the nine homes that open by their own doors; upgrades of a business. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
+Nobody has gone into these 17 homes yet: Bayside Apartment, Key Lento House, Key Lento Beach House, Watson Bay House, Vice Seven Condo, Vice Seven Sky Loft, Port Gellhorn Motel Suite, Star Point House, Little Cuba Upstairs, Starfish Island Mansion, Lake Tallaloko Bungalow, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. Also not tried: most garages and businesses, and upgrades of a business. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
 
 ## Known problem
 
@@ -55,7 +55,8 @@ Press the right stick (R3) and the down button together to open and close the me
 
 - Use the D-pad to move.
 - Press Cross to choose and Circle to go back.
-- Press L1 and R1 to switch between tabs.
+- Press L1 and R1 to switch between tabs. In a list they skip 8 rows.
+- My Vehicles lists the vehicles that are yours.
 
 **Your home.** The icon on the map shows where you go in. That is not always the door you can see: at the Leonida Keys Trailer it is the end of the trailer away from the road. Stand there until "Hold Triangle: Enter" appears. To leave, stand where you came in.
 
