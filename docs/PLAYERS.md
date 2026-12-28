@@ -91,7 +91,7 @@ To remove the mod, close the game and delete `/data/pandamart`. If you want to k
 
 ## When something is wrong
 
-The log is in `/data/pandamart/ps5-panda-store.log`. To choose a language, see [TRANSLATING.md](TRANSLATING.md).
+The log is in `/data/pandamart/ps5-panda-store.log` on the PS5. The log of the start before is next to it: `before-ps5-panda-store.log`. You can copy them with an FTP program or a file manager. To choose a language, see [TRANSLATING.md](TRANSLATING.md).
 
 | Message | What it means | What to do |
 |---|---|---|

@@ -107,6 +107,7 @@ static int run_seconds = SECONDS;
 #ifndef SELFTEST
 #include "saves.h"
 static bool with_screen; /* the part `menu` is asked for: only then is the second hook put in */
+static bool with_saves; /* the part `modsave`: without it no save is known and the menu stays shut */
 static bool with_pad, pad_on; /* and LARP_PAD=look or on: the third; only `on` opens the menu */
 /* As the system's libraries have them. */
 int sceUserServiceInitialize(void *);
@@ -188,19 +189,20 @@ static void read_settings(void) {
         *value++ = 0;
         p[strcspn(p, " \t")] = 0;
         if (!strcmp(p, "PS5_SECONDS")) run_seconds = atoi(value);
-        if (!strcmp(p, "LARP_PAD")) { value += strspn(value, " \t"); value[strcspn(value, " \t\r\n")] = 0; pad_on = !strcmp(value, "on"); with_pad = pad_on || !strcmp(value, "look"); }
+        if (!strcmp(p, "LARP_PAD")) { value += strspn(value, " \t"); for (size_t n = strlen(value); n && strchr(" \t\r\n", value[n - 1]);) value[--n] = 0; pad_on = !strcmp(value, "on"); with_pad = pad_on || !strcmp(value, "look"); }
         if (strcmp(p, "LARP_PARTS")) continue;
-        with_screen = false;
+        with_screen = with_saves = false;
         for (p = strtok(value, ",\r\n"); p; p = strtok(0, ",\r\n")) {
             p += strspn(p, " \t");
             with_screen |= !strncmp(p, "menu", 4) && !p[4 + strspn(p + 4, " \t")];
+            with_saves |= !strncmp(p, "modsave", 7) && !p[7 + strspn(p + 7, " \t")];
         }
     }
     if (f) fclose(f);
     if (run_seconds && (run_seconds < 10 || run_seconds > 600)) run_seconds = 60;
     char span[40] = "until the game is closed";
     if (run_seconds) snprintf(span, sizeof(span), "%d seconds", run_seconds);
-    if (!with_screen || !pad_on) tell("the menu is turned off in " SETTINGS ". Delete that file to get the standard settings back.");
+    if (!with_screen || !with_saves || !pad_on) tell("the menu is turned off in " SETTINGS ". Delete that file to get the standard settings back.");
     say("this run: %s%s", span, with_screen ? with_pad ? ", with the menu on the screen and the controller" : ", with the menu on the screen" : "");
 }
 #endif
@@ -210,8 +212,11 @@ static bool watch(void) {
     const char *why = "the time is up";
     uint32_t state = NEW, error = 0;
     uint64_t f[4] = {0};
-    bool joined = false, off = false, waited = false;
+    bool joined = false, off = false;
+#ifndef SELFTEST
+    bool waited = false;
     time_t from = seconds();
+#endif
     if (!run_seconds) alarm(0);
     for (time_t end = seconds() + run_seconds; !run_seconds || seconds() < end;) {
         usleep(100000);
@@ -230,7 +235,7 @@ static bool watch(void) {
 #endif
         }
 #ifndef SELFTEST
-        if (!joined && !waited && seconds() - from >= 30) {
+        if (!joined && !waited && !told && seconds() - from >= 30) {
             waited = true;
             tell("waits for the game. Load your story until you can walk.");
             told = false;

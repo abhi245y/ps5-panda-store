@@ -298,6 +298,7 @@ static bool show_log(void); /* the including file's */
 static void begin(const char *what) {
     pid = getpid();
     mkdir("/data/pandamart", 0777);
+    rename("/data/pandamart/" LOG_NAME, "/data/pandamart/before-" LOG_NAME); /* the start before this one: often the one that went wrong */
     log_file = fopen("/data/pandamart/" LOG_NAME, "w");
     say("%s, pid %d", what, pid);
 }
