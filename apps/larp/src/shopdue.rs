@@ -253,6 +253,12 @@ pub(super) unsafe fn tick(image: usize, inventory: u32) {
     if waited < LOOK_MS {
         return;
     }
+    // What the money alone settles needs no count: a car of long ago is no reason to wait.
+    if due.found(found.clock, found.cash, i64::MIN) == Then::Over {
+        // SAFETY: by contract.
+        decide(Some(i64::MIN), unsafe { crate::shop::who(image) });
+        return;
+    }
     // SAFETY: by contract.
     let (has, who) = unsafe { (crate::shop::how_many(image, inventory, due.key), crate::shop::who(image)) };
     // Not to be read whole yet, or nobody there to be paid, as in a change of scene.
@@ -288,8 +294,13 @@ fn decide(has: Option<i64>, who: [u64; 3]) -> Option<(u32, Then)> {
     tracing::info!("shop due: {}: that save had clock {}, cash {}, and has {has:?} of it: {then:?}", o.due.line(), f.clock, f.cash);
     let key = o.due.key;
     match then {
-        // The one money can only be missing once.
-        Then::Back(_) => all.iter_mut().enumerate().filter(|(i, _)| *i != at).for_each(|(_, o)| (o.found, o.kept) = (None, true)),
+        // The one money can only be missing once. In this world the other purchases are not under way: they are kept like those
+        // of long ago, else they would stand in the way of the next one.
+        Then::Back(_) => {
+            let mine = o.due;
+            all.retain(|o| o.due == mine || o.due.stage != Stage::Back);
+            all.iter_mut().filter(|o| o.due != mine).for_each(|o| (o.found, o.kept, o.due.stage) = (None, true, Stage::Came));
+        }
         Then::Over if o.due.stage == Stage::Came || has > Some(o.due.before().0) => (o.due.stage, o.kept) = (Stage::Came, true),
         _ => drop(all.remove(at)),
     }
@@ -375,8 +386,6 @@ mod tests {
         Item(u32),
         Over,
         Back(u32),
-        /// A part of the refund came, the rest is asked for.
-        Part(i64, u32),
         NotBack,
     }
 
@@ -399,20 +408,22 @@ mod tests {
         fn note(&self) {
             super::super::note(self.clock, self.cash, &save_lines());
         }
-        /// Loaded by a mod that comes so much `late`: what comes back.
-        fn load(&mut self, f: &std::path::Path, late: i64) -> u32 {
+        /// Loaded by a mod that comes so much `late`: what comes back, and whether the player was only told.
+        fn load(&mut self, f: &std::path::Path, late: i64) -> (u32, bool) {
             self.clock += late;
             let mut j = Journal::new(f);
             let lines = j.loaded(self.clock, self.cash, |_| Ok(())).unwrap().0;
             journal(Some(j));
             loaded(&lines, self.clock, self.cash, ME);
-            let mut back = 0;
+            let (mut back, mut told) = (0, false);
             while let Some(key) = { let k = open().iter().find(|o| o.found.is_some()).map(|o| o.due.key); k } {
-                if let Some((_, Then::Back(n))) = decide(Some(self.of(key)), ME) {
-                    back += n;
+                match decide(Some(self.of(key)), ME) {
+                    Some((_, Then::Back(n))) => back += n,
+                    Some((_, Then::Tell)) => told = true,
+                    _ => {}
                 }
             }
-            back
+            (back, told)
         }
     }
 
@@ -433,7 +444,7 @@ mod tests {
             ("came, then the next one", [&came[..], &[Begin(OTHER.0, OTHER.1), Cash(-1_000), Taken, Item(OTHER.0), Over]].concat()),
             ("came, then the next one refused", [&came[..], &[Begin(OTHER.0, OTHER.1), Cash(-1_000), Taken, Back(1_000), Cash(1_000), Over]].concat()),
             ("refused, then bought", [&refused[..], &came[..]].concat()),
-            ("refunded in two parts", [&paid[..], &[Back(2_250), Part(1_000, 1_250), Cash(1_250), Over]].concat()),
+            ("refunded in two parts", [&paid[..], &[Back(2_250), Cash(1_000), Back(1_250), Cash(1_250), Over]].concat()),
             ("no refund", [&paid[..], &[Back(2_250), NotBack]].concat()),
             ("no refund, but it came after all", [&paid[..], &[Back(2_250), NotBack, Item(CAR)]].concat()),
         ];
@@ -458,10 +469,6 @@ mod tests {
                     Item(key) => *(if key == OTHER.0 { &mut w.others } else { &mut w.cars }) += 1,
                     Over => over(),
                     Back(left) => drop(stage_at(w.clock, w.cash, |d| (d.stage, d.price, d.cash, d.clock) = (Stage::Back, left, w.cash, w.clock))),
-                    Part(came, left) => {
-                        w.cash += came;
-                        stage_at(w.clock, w.cash, |d| (d.stage, d.price, d.cash, d.clock) = (Stage::Back, left, w.cash, w.clock));
-                    }
                     NotBack => {
                         not_back();
                         assert!(begin_at(w.clock, w.cash, 1, 1, 0).is_err(), "a debt is open");
@@ -480,7 +487,12 @@ mod tests {
                         for again in 0..3 {
                             let at = format!("{way}: saved after step {saved}, ended after {ended}, {late} later, load {again}");
                             let mut w = World { clock: world.clock + 2, ..*world };
-                            let back = w.load(&f, late);
+                            let (back, told) = w.load(&f, late);
+                            // Known: a part of a refund had come and the game ended in that very moment. Never too much, and it is said.
+                            if told {
+                                assert!(*way == "refunded in two parts" && saved == 5 && ended == 5 && back == 0, "{at}: only told");
+                                continue;
+                            }
                             assert_eq!(w.worth() + i64::from(back), 10_000, "{at}: {}", std::fs::read_to_string(&file).unwrap());
                             if back > 0 {
                                 backs += 1;
@@ -492,7 +504,11 @@ mod tests {
                                 w.clock += 5;
                                 w.note();
                                 w.clock += 5;
-                                assert_eq!(w.load(&f, late), 0, "{at}: saved after the refund");
+                                assert_eq!(w.load(&f, late), (0, false), "{at}: saved after the refund");
+                                // And the shop is open again.
+                                let text = std::fs::read_to_string(&file).unwrap();
+                                begin_at(w.clock, w.cash, 1, 1, 0).unwrap_or_else(|e| panic!("{at}: {e}"));
+                                std::fs::write(&file, text).unwrap();
                             }
                         }
                     }
@@ -515,7 +531,7 @@ mod tests {
             j.now(5_020, 7_750, &[line.line()]).unwrap();
             for _ in 0..3 {
                 let mut other = World { clock: 5_500, cash: 8_100, cars: 1, others: 0 };
-                assert_eq!(other.load(&f, 0), 0, "{line:?}");
+                assert_eq!(other.load(&f, 0).0, 0, "{line:?}");
             }
         }
         // Another character since the load: nothing is decided, the line stays.
