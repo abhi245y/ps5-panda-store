@@ -96,12 +96,13 @@ unsafe fn worlds(image: usize, inventory: u32, me: [u64; 2]) -> u64 {
         return WORLDS.load(Ordering::Acquire);
     };
     let gone = looked.duration_since(at).as_millis() as u64;
-    // Another playthrough's save can be a little ahead in time: its things hang on another top item. Only told so far:
-    // whether Lucia and Jason have the same one is not known.
-    if top.is_some() && before.is_some() && top != before {
-        tracing::info!("mod state: another top item: {before:x?} -> {top:x?}, the player {}", if them == me { "the same" } else { "another" });
+    // Another playthrough's save can be a little ahead in time. The third part of an id is the save's: the same for all
+    // things of both characters (on the memory copy every one of 705 items had it).
+    let things = top.zip(before).is_some_and(|(a, b)| a[2] != b[2]);
+    if things {
+        tracing::info!("mod state: another save's things: {before:x?} -> {top:x?}, the player {}", if them == me { "the same" } else { "another" });
     }
-    let other = journal::another_world(was, clock, gone, minute, them == me);
+    let other = things || journal::another_world(was, clock, gone, minute, them == me);
     if other || journal::another_world(was, clock, gone, minute, false) {
         tracing::info!("mod state: the clock went from {was} to {clock} in {gone} ms, the player {}: {}", if them == me { "the same" } else { "another" }, if other { "another world" } else { "the same world" });
     }
@@ -833,7 +834,13 @@ pub(crate) unsafe fn tick(image: usize, handler: usize, now: u64) {
             let mut counted = COUNTED.lock().unwrap_or_else(|e| e.into_inner());
             let key = see.map(|s| (generation(), inventory, s));
             if collect || paid || !counted.as_ref().is_some_and(|c| still_counted(c, key, now)) {
-                *counted = Some((key, now, crate::shopmoney::stacks(image, inventory)));
+                let all = crate::shopmoney::stacks(image, inventory);
+                // He has money, yet no stack was found: not to be read just now. Nothing is noted, and it is tried again.
+                if all.is_empty() && see.is_some_and(|s| s != [0; 3]) {
+                    *counted = None;
+                    return;
+                }
+                *counted = Some((key, now, all));
             }
             let all = counted.as_ref().map(|c| c.2.clone()).unwrap_or_default();
             drop(counted);

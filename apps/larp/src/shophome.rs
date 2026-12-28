@@ -935,6 +935,11 @@ unsafe fn save_nudge(image: usize, me: [u64; 2], now: u64) {
     unsafe {
         let mut guard = NUDGE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(n) = guard.as_mut() else { return };
+        // Another save is coming into play: its money is not touched for a sleep in this one.
+        if cfg!(feature = "ps5") && !crate::modsave::ready() {
+            *guard = None;
+            return;
+        }
         if now > n.since + 30_000 {
             tracing::info!("home: no save seen 30 s after sleeping (step {})", n.step);
             *guard = None;
