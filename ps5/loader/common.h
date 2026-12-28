@@ -316,34 +316,9 @@ static bool same(uint32_t rva, const void *bytes, uint32_t n) {
     uint8_t now[32];
     return n <= sizeof(now) && read_game(GAME + rva, now, n) && !memcmp(now, bytes, n);
 }
-/* The version, by a sum (FNV-1a) over the game's whole read-only block: 16 MB of its texts and jump tables. Those hold the
-   distance to the code they lead to, so a program with its functions elsewhere has another sum. From the copy of 01.002.001
-   that every address of this port was found in; ../tools/version_sum.py works it out again. */
-enum { TABLES = 0x8f6c000, TABLES_SIZE = 0xf60000 };
-#define TABLES_SUM UINT64_C(0x959bc506ca73223e)
-static uint64_t sum_of(uint64_t sum, const unsigned char *bytes, uint32_t n) {
-    for (uint32_t i = 0; i < n; ++i) sum = (sum ^ bytes[i]) * UINT64_C(0x100000001b3);
-    return sum;
-}
 #define OTHER "refused: this mod is for GTA VI 01.002.001 only. The game that runs is %s"
 static char which_game[40];
-static bool known_version(void) {
-    enum { STEP = 1 << 20 };
-    unsigned char *part = malloc(STEP);
-    if (!part) { tell("refused: no memory in the loader"); return false; }
-    uint64_t sum = UINT64_C(0xcbf29ce484222325);
-    bool ok = true;
-    for (uint32_t at = 0; ok && at < TABLES_SIZE; at += STEP) {
-        uint32_t n = TABLES_SIZE - at < STEP ? TABLES_SIZE - at : STEP;
-        ok = read_game(GAME + TABLES + at, part, n);
-        if (ok) sum = sum_of(sum, part, n);
-    }
-    free(part);
-    if (!ok) tell("refused: the game's version cannot be read");
-    else if (sum != TABLES_SUM) { say("the sum of this version is %016llx", (unsigned long long)sum); tell("refused: the code of this game (%s) is not the one this mod was made for. Please send us the log", which_game); }
-    return ok && sum == TABLES_SUM;
-}
-/* The right game, reachable, and nobody else at our place. */
+#include "version.h"
 int sceKernelGetAppInfo(int, void *);
 /* "PPSA38500 01.002.001", for the log and for a refusal: every region has its own number. It decides nothing, the game's code does. */
 static char which_game[40] = "an unknown game";

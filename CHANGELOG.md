@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.2 (29 December 2026)
+
+- A patched game 01.002.001 is no longer refused. The mod looks whether at least nine tenths of the game's data and all functions it uses are as in our copy, and the log names what differs.
+- The log and a refusal name the title ID and the version of the game. The region was never checked.
+- Closing the game is no longer reported as an error.
+- The licence and the credit of CptnTrainer are in the package.
+
 ## 0.1.0-alpha.1 (28 December 2026)
 
 A port of PandaMart by Leering, version 8, to the PS5.
