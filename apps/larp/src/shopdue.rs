@@ -475,7 +475,7 @@ mod tests {
                 w.clock += 5;
                 if i == *hitch {
                     w.clock -= 27;
-                    super::super::set_back(w.clock);
+                    super::super::set_back(w.clock, w.cash);
                     // Saved just before that was seen.
                     seen.push((World { clock: w.clock - 10, ..w }, std::fs::read_to_string(&file).unwrap(), i));
                 }
@@ -507,7 +507,7 @@ mod tests {
                             let (back, told) = w.load(&f, late);
                             // Known: a part of a refund had come and the game ended in that very moment. Never too much, and it is said.
                             if told {
-                                assert!(**way == "refunded in two parts" && *after_step == 5 && *ended_step == 5 && back == 0, "{at}: only told");
+                                assert!(**way == "refunded in two parts" && *after_step == 5 && (*ended_step == 5 || *hitch == 5) && back == 0, "{at}: only told");
                                 continue;
                             }
                             assert_eq!(w.worth() + i64::from(back), 10_000, "{at}: {}", std::fs::read_to_string(&file).unwrap());

@@ -106,7 +106,9 @@ unsafe fn worlds(image: usize, inventory: u32, me: [u64; 2]) -> u64 {
     let only_clock = !things && READY.load(Ordering::Acquire) && journal::only_the_clock(was, clock, gone, them == me);
     if only_clock {
         tracing::info!("mod state: the game set its clock back from {was} to {clock}: the same world goes on");
-        set_back(clock);
+        // SAFETY: by contract.
+        let (clock, cash) = unsafe { moment(image, inventory) };
+        set_back(clock, cash);
     }
     let other = things || !only_clock && journal::another_world(was, clock, gone, minute, them == me);
     if other || journal::another_world(was, clock, gone, minute, false) {
@@ -261,10 +263,10 @@ fn note(clock: i64, cash: i64, lines: &[String]) -> bool {
     matches!(done, Some(Ok(true)))
 }
 
-/// The journal learns that the clock was set back to `clock`.
+/// The journal learns that the clock was set back to `clock`, with `cash` in the world then.
 #[cfg(all(feature = "ps5", feature = "split"))]
-fn set_back(clock: i64) {
-    if let Some(Err(e)) = JOURNAL.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|j| j.set_back(clock)) {
+fn set_back(clock: i64, cash: i64) {
+    if let Some(Err(e)) = JOURNAL.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|j| j.set_back(clock, cash)) {
         tracing::warn!("mod state: the journal was not written: {e}");
         WRITE_FAILED.store(true, Ordering::Release);
     }
