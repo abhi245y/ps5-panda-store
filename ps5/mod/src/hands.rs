@@ -41,6 +41,8 @@ pub fn pad() -> Option<&'static Pad> {
     Some(unsafe { &*c.add(super::channel::PAD_AT).cast() })
 }
 
+const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
+
 pub struct Hands {
     /// Down now, and went down while the menu had the pad.
     mine: u32,
@@ -72,7 +74,9 @@ impl Hands {
     /// The buttons down for the menu, twice in a row: one let go and pressed again between two looks is up in the first.
     /// What was down before the menu had the pad is not among them.
     pub fn down(&mut self, pressed: u32, held: u32) -> [u32; 2] {
-        let before = self.mine & held;
+        // A fresh Cross is for the row on the screen: a direction still held must not move on before it.
+        let still = if pressed & CROSS != 0 && pressed & DIRECTIONS == 0 { DIRECTIONS } else { 0 };
+        let before = self.mine & held & !still;
         let now = before | pressed;
         self.mine = now & held;
         [before & !pressed, now]
@@ -171,6 +175,9 @@ mod tests {
         assert_eq!(h.down(CROSS, CROSS), [0, CROSS]);
         h.forget(CROSS);
         assert_eq!(h.down(0, CROSS), [0, 0], "left out, and held on");
+        h.down(DOWN, DOWN);
+        assert_eq!(h.down(CROSS, CROSS | DOWN), [0, CROSS], "the row on the screen, not the next");
+        assert_eq!(h.down(0, DOWN), [0, 0], "down again only when pressed again");
     }
 
     #[test]

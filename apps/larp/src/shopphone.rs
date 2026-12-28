@@ -1102,12 +1102,15 @@ fn live_tick(image: usize, handler: usize, now: u64) {
     let mut counts = COUNTS.lock().unwrap_or_else(|e| e.into_inner());
     let of = [world, menu::status_number()];
     if !cfg!(feature = "ps5") || counts.1 != of || now >= counts.0 + 5000 {
-        // The game's count leaves out a vehicle that stands outside, for as long as it does (run "play": 34 listings, 33 the second
-        // the phone delivered the car). Such a one is a direct child of the personal storage (shopregistration.rs).
-        let storage = crate::shop::personal_storage();
-        // SAFETY: as above.
-        let out = if cfg!(feature = "ps5") { unsafe { crate::shop::children(image, inventory, storage) } } else { Vec::new() };
-        let out: Vec<u32> = out.iter().filter(|i| i.parent == storage).map(|i| i.id).collect();
+        // The game's count leaves out a purchase for as long as it stands outside (run "play": 34 listings, 33 the second the phone
+        // delivered the car). It is then a direct child of the personal storage (run 19a). The game's own vehicles there do count.
+        let out = if cfg!(feature = "ps5") {
+            let storage = crate::shop::personal_storage();
+            // SAFETY: as above.
+            unsafe { crate::shop::children(image, inventory, storage) }.iter().filter(|i| i.parent == storage).map(|i| i.id).collect()
+        } else {
+            Vec::new()
+        };
         *counts = (now, of, std::collections::BTreeMap::new(), out);
     }
     let mut live: Vec<(u32, menu::Live)> = Vec::new();
@@ -1161,7 +1164,8 @@ fn live_tick(image: usize, handler: usize, now: u64) {
             let (_, _, known, out) = &mut *counts;
             *known.entry(e.key).or_insert_with(|| {
                 let inside = unsafe { crate::shop::call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(e.key), 0])[0] as i64 };
-                inside.max(0) + out.iter().filter(|&&id| id == e.key).count() as i64
+                // ponytail: not the sum, which would count the game's own twice; of two bought alike with one outside it says one.
+                inside.max(out.iter().filter(|&&id| id == e.key).count() as i64)
             })
         };
         if n <= 0 {
@@ -1201,8 +1205,7 @@ fn live_tick(image: usize, handler: usize, now: u64) {
         };
         live.push((e.key, l));
     }
-    let out = std::mem::take(&mut counts.3);
-    counts.3.clone_from(&out);
+    let out = counts.3.clone();
     drop(counts);
     // What the game counts as his: the pages' "Owned" and "Call valet" hang on it.
     static OWNED_SEEN: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
