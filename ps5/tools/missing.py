@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes docs/MISSING.md: every place of the PC game that PandaMart uses and that has no PS5
+"""Writes ps5/program/MISSING.md (ignored by git): every place of the PC game that PandaMart uses and that has no PS5
 address yet, with the parts that need it and the PC's way to it. Run it after changing data/*.tsv."""
 import csv, re
 from pathlib import Path
@@ -51,5 +51,5 @@ for g in sorted({e[0] for e in everything}, key=lambda g: (WHAT[g][1], g)):
         users = [f for f, t in sources.items() if re.search(r"\b%s\b" % re.escape(name.split("::")[-1]), t)]
         out.append(f"| {name} | {kind} | {how} | {', '.join(users[:4])}{f' and {len(users) - 4} more' if len(users) > 4 else ''} |")
     out.append("")
-(PS5.parent / "docs" / "MISSING.md").write_text("\n".join(out), encoding="utf-8")
+(PS5 / "program" / "MISSING.md").write_text("\n".join(out), encoding="utf-8")
 print(len(everything), "open")

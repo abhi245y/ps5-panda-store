@@ -41,7 +41,7 @@ lets the game go on.
   gives up. For what must be undone whatever happens: `testmove` asks for "let the player go" before it holds them still. While that is open the
   payload does not take the hook out.
 - **The second hook** (part `menu` only): on the game's call that takes a screen movie. It draws the list in the shared memory (`paint.rs`)
-  and leaves only after the helper has said that nothing shows any more. MENU.md
+  and leaves only after the helper has said that nothing shows any more.
 - **If the payload dies** while the hook is in: the helper gives back what was owed within 0.1 s and from then on only passes calls on.
   Close the game normally; do not start the payload again before that. If a game function itself never returns, nothing outside can
   help: that is so on the PC too.
@@ -50,20 +50,3 @@ lets the game go on.
 - **The payload** (`payload/`): the loader, the whole mod as an ordinary program, the log. `ps5/docker/local.sh player` builds it.
 - **Money**: changes that belong together are one request (`shop::put_all`): all of them or none.
 - **No panic passes through a stub**: on a refusal the work thread stops for good, the rest of the payload lives on and takes the hook out.
-
-## Still open
-1. Solved in the game on 2026-12-25 (a test program, `ingame/`, no longer in the repository): it may map a 16 MB file of /data/pandamart, use all of it and run code in it, and its own
-   free memory stays the same (2,048 KB). Refused there: a socket file in /data (so no memory of the payload's by descriptor), shared memory
-   and JIT memory of the game's own. How fast an answer comes is not measured yet.
-2. The stand-in gives simple answers, so many paths never run there. Places that hand over addresses were searched by hand and in a review.
-   If the PS5 allows enough shared memory, putting the payload's whole heap in it removes most of this risk.
-3. `shophud` is off in this design: its text objects bring functions that the game calls. They belong into the helper.
-4. Callbacks and hooks of the names and phone parts: the same. They are refused on the PS5 today anyway (code cannot be read).
-
-## Order
-1. Measure the channel (test ready). 2. Helper and payload with only the tick, player and position. 3. The whole mod with all parts
-off. 4. Pointer arguments, with a check that refuses an unmarked one. 5. Parts, one at a time.
-
-If shared memory is refused: the payload can still read and write the game through the kernel as the debug tool does, slower.
-The other way, the whole mod inside the game in borrowed memory, stays possible only if the 16 MB test passes, and keeps the
-heap and thread limits.
