@@ -352,6 +352,18 @@ pub(crate) fn good(all: &[Item]) -> Vec<Item> {
     g
 }
 
+/// The money he sees: carried, and the two parts of the bank's figure. Two questions instead of one per stack.
+///
+/// # Safety
+/// As `call`.
+pub(crate) unsafe fn glance(image: usize, inventory: u32) -> Option<[i64; 3]> {
+    // SAFETY: by contract.
+    unsafe {
+        let [a, b] = shown_bank(image)?;
+        Some([call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(CASH), 0])[0] as i64, a, b])
+    }
+}
+
 pub(crate) fn total(all: &[Item]) -> i64 {
     all.iter().map(|c| c.count).sum()
 }
@@ -1170,6 +1182,9 @@ pub(crate) fn other_world() {
         *primary.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *wallet.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
+    // Which stacks the game refused or took: another save can have the same stack beside others.
+    FROZEN.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    TAKES.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 fn receipts(who: &str) -> (&str, &'static Mutex<Option<PrimaryChange>>, &'static Mutex<Option<WalletChange>>) {

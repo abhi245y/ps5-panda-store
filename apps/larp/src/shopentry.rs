@@ -579,21 +579,20 @@ pub(crate) fn stand_closer(name: &str) -> String {
     format!("To leave {name}, stand right where you came in.")
 }
 
-/// The home whose way in was told last, and since when.
-static HINT: Mutex<(Option<usize>, u64)> = Mutex::new((None, 0));
+/// The homes whose way in was told, and since when.
+static HINT: Mutex<Vec<(usize, u64)>> = Mutex::new(Vec::new());
 
 /// Where the mod lets him in is not always the door he sees (the trailer's is at its other end, run 20): told for 8 s when he
-/// comes within 15 m of it, and again only after he was 25 m away. `near`: the nearest of his homes and how far its way in is.
-fn way_hint(told: &mut (Option<usize>, u64), near: Option<(usize, f32)>, now: u64) -> Option<(usize, f32)> {
-    let Some((i, d)) = near.filter(|n| n.1 < 25.0) else {
-        told.0 = None;
-        return None;
-    };
-    // Two homes next door to each other: not in turn while he walks between them.
-    if d < 15.0 && told.0 != Some(i) && (told.0.is_none() || now >= told.1 + 60_000) {
-        *told = (Some(i), now);
+/// comes within 15 m of it on foot, and again only after he was 25 m away from that home, however he went there. `near`: his
+/// homes and how far the way into each is.
+fn way_hint(told: &mut Vec<(usize, u64)>, near: &[(usize, f32)], on_foot: bool, now: u64) -> Option<usize> {
+    told.retain(|t| near.iter().any(|n| n.0 == t.0 && n.1 < 25.0));
+    let &(i, _) = near.iter().filter(|n| on_foot && n.1 < 15.0).min_by(|a, b| a.1.total_cmp(&b.1))?;
+    if !told.iter().any(|t| t.0 == i) {
+        told.push((i, now));
     }
-    (d < 15.0 && told.0 == Some(i) && now < told.1 + 8_000).then_some((i, d))
+    let since = told.iter().find(|t| t.0 == i)?.1;
+    (now < since + 8_000).then_some(i)
 }
 
 /// How long the interior may take to be ready before the move anyway (run
@@ -1019,7 +1018,13 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
             // another world, or a character's deed on the next character.
             if s.session.0 != generation {
                 s.gym_pin = None; // An interior handle belongs to the old world.
+                s.pinned = None;
                 s.access = doors::Access::default();
+                // So does a visit. One that goes on in the new world is found again below, if the home is his there.
+                #[cfg(feature = "ps5")]
+                {
+                    s.at = Where::Outside;
+                }
             } else {
                 s.access.reset_player();
             }
@@ -1193,7 +1198,12 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                 match at_door {
                     Some((i, distance, heading)) => {
                         crate::shopprompt::offer(Source::Door, Some((distance, format!("Hold Y   Enter {}", WAYS[i].name))));
-                        *HINT.lock().unwrap_or_else(|e| e.into_inner()) = (Some(i), 0); // he knows it now
+                        {
+                            // He knows this one now.
+                            let mut told = HINT.lock().unwrap_or_else(|e| e.into_inner());
+                            told.retain(|t| t.0 != i);
+                            told.push((i, 0));
+                        }
                         if pressed || medical {
                             let mut interior = s.pinned.filter(|p| p.0 == i).map_or(0, |p| p.1);
                             if interior == 0 {
@@ -1213,13 +1223,13 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                             s.at = Where::Entering { i, since: now, interior, from };
                         }
                     }
-                    None if in_vehicle => crate::shopprompt::offer(Source::Door, None),
                     None => {
-                        let near = approaches(pos, &s.owned, ready)
+                        let near: Vec<_> = approaches(pos, &s.owned, ready)
                             .filter(|(i, ..)| is_home(&WAYS[*i]) && (pos[2] - WAYS[*i].street()[2]).abs() < 6.0)
-                            .min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, d, _)| (i, d));
-                        let hint = way_hint(&mut HINT.lock().unwrap_or_else(|e| e.into_inner()), near, now).filter(|_| cfg!(feature = "ps5"));
-                        crate::shopprompt::offer(Source::Door, hint.map(|(i, d)| (d, format!("To enter {}, go to its house icon on the map.", WAYS[i].name))));
+                            .map(|(i, d, _)| (i, d)).collect();
+                        let hint = way_hint(&mut HINT.lock().unwrap_or_else(|e| e.into_inner()), &near, !in_vehicle, now).filter(|_| cfg!(feature = "ps5"));
+                        // As if far away: a line with something to hold a button for always goes before it.
+                        crate::shopprompt::offer(Source::Door, hint.map(|i| (f32::MAX, format!("To enter {}, go to its house icon on the map.", WAYS[i].name))));
                     }
                 }
             }
@@ -1465,20 +1475,23 @@ mod resume_tests {
 
     #[test]
     fn the_way_in_is_told_once_for_each_visit() {
-        let mut t = (None, 0);
-        assert_eq!(way_hint(&mut t, Some((3, 20.0)), 50_000), None);
-        assert_eq!(way_hint(&mut t, Some((3, 14.0)), 51_000), Some((3, 14.0)));
-        assert_eq!(way_hint(&mut t, Some((3, 9.0)), 58_000), Some((3, 9.0)));
-        assert_eq!(way_hint(&mut t, Some((3, 9.0)), 59_000), None, "8 s are enough");
-        assert_eq!(way_hint(&mut t, Some((3, 24.0)), 60_000), None);
-        assert_eq!(way_hint(&mut t, Some((3, 14.0)), 61_000), None, "he did not go away");
-        assert_eq!(way_hint(&mut t, Some((3, 40.0)), 62_000), None);
-        assert!(way_hint(&mut t, Some((3, 14.0)), 63_000).is_some());
+        let mut t = Vec::new();
+        let one = |t: &mut Vec<_>, d: f32, now| way_hint(t, &[(3, d)], true, now);
+        assert_eq!(one(&mut t, 20.0, 50_000), None);
+        assert_eq!(one(&mut t, 14.0, 51_000), Some(3));
+        assert_eq!(one(&mut t, 9.0, 58_000), Some(3));
+        assert_eq!(one(&mut t, 9.0, 59_000), None, "8 s are enough");
+        assert_eq!(one(&mut t, 24.0, 60_000), None);
+        assert_eq!(one(&mut t, 14.0, 61_000), None, "he did not go away");
+        assert_eq!(way_hint(&mut t, &[(3, 40.0)], false, 62_000), None);
+        assert_eq!(way_hint(&mut t, &[(3, 14.0)], false, 63_000), None, "in a car nothing is told");
+        assert_eq!(one(&mut t, 14.0, 64_000), Some(3), "he was away, by car");
         // At the way in itself, or just out of the home: nothing to tell.
-        t = (Some(3), 0);
-        assert_eq!(way_hint(&mut t, Some((3, 5.0)), 70_000), None);
-        assert!(way_hint(&mut t, Some((4, 5.0)), 71_000).is_some(), "another home");
-        assert!(way_hint(&mut t, Some((3, 5.0)), 72_000).is_none() && way_hint(&mut t, Some((4, 5.0)), 73_000).is_some(), "not in turn");
+        t = vec![(3, 0)];
+        assert_eq!(way_hint(&mut t, &[(3, 5.0), (4, 9.0)], true, 70_000), None);
+        assert_eq!(way_hint(&mut t, &[(3, 9.0), (4, 5.0)], true, 71_000), Some(4), "another home");
+        assert_eq!(way_hint(&mut t, &[(3, 5.0), (4, 9.0)], true, 72_000), None);
+        assert_eq!(way_hint(&mut t, &[(3, 9.0), (4, 5.0)], true, 300_000), None, "not in turn, however long he stays");
     }
 
     #[cfg(feature = "ps5")]

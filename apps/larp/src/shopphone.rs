@@ -1045,14 +1045,15 @@ static LIVE_NEXT_MS: AtomicU64 = AtomicU64::new(0);
 /// stock), on the script thread: twice a second while the phone's vehicle
 /// app or the shop app shows, else every five seconds.
 fn live_tick(image: usize, handler: usize, now: u64) {
-    if now < LIVE_NEXT_MS.load(Ordering::Relaxed) || menu::catalog().is_empty() {
+    // Another save: what the rows show is that one's at once.
+    static WORLD: AtomicU64 = AtomicU64::new(0);
+    let world = crate::modsave::generation();
+    if now < LIVE_NEXT_MS.load(Ordering::Relaxed) && world == WORLD.load(Ordering::Relaxed) || menu::catalog().is_empty() || !crate::modsave::ready() {
         return;
     }
+    WORLD.store(world, Ordering::Relaxed);
     let busy = menu::phone() || menu::phone_app().0;
     LIVE_NEXT_MS.store(now + if busy { 500 } else { 5000 }, Ordering::Relaxed);
-    if !crate::modsave::ready() {
-        return;
-    }
     let money = crate::shopmoney::money;
     // SAFETY: on the hook's script thread, inside a native call; the
     // natives are this image's and only read.
@@ -1067,6 +1068,14 @@ fn live_tick(image: usize, handler: usize, now: u64) {
         }
         (inventory, crate::shopempire::phone_view(), crate::business::phone_accounts(image))
     };
+    // How many he has of each listing: some two hundred questions to the game, so on the PS5 not twice a second while the
+    // menu is open, but every 5 s, and at once after a purchase (the shop's status line changes) or a load.
+    static COUNTS: std::sync::Mutex<(u64, [u64; 2], std::collections::BTreeMap<u32, i64>)> = std::sync::Mutex::new((0, [0; 2], std::collections::BTreeMap::new()));
+    let mut counts = COUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    let of = [world, menu::status_number()];
+    if !cfg!(feature = "ps5") || counts.1 != of || now >= counts.0 + 5000 {
+        *counts = (now, of, std::collections::BTreeMap::new());
+    }
     let mut live: Vec<(u32, menu::Live)> = Vec::new();
     let homes: Vec<u32> = crate::shopentry::WAYS.iter().filter(|w| crate::shopentry::is_home(w)).map(|w| w.key).collect();
     let mut owned = Vec::new();
@@ -1114,7 +1123,7 @@ fn live_tick(image: usize, handler: usize, now: u64) {
         let n = if crate::shopentry::is_deed(e.key) {
             i64::from(crate::shopentry::owned(e.key))
         } else {
-            unsafe { crate::shop::call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(e.key), 0])[0] as i64 }
+            *counts.2.entry(e.key).or_insert_with(|| unsafe { crate::shop::call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(e.key), 0])[0] as i64 })
         };
         if n <= 0 {
             if let Some(k) = crate::shopvalet::action_key(e.key) { valet_hidden.push(k); }
@@ -1153,6 +1162,7 @@ fn live_tick(image: usize, handler: usize, now: u64) {
         };
         live.push((e.key, l));
     }
+    drop(counts);
     // What the game counts as his: the pages' "Owned" and "Call valet" hang on it.
     static OWNED_SEEN: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
     if let Ok(mut seen) = OWNED_SEEN.lock()
@@ -1177,8 +1187,21 @@ fn live_tick(image: usize, handler: usize, now: u64) {
     static BALANCE_SAVE: AtomicU64 = AtomicU64::new(u64::MAX);
     let save = crate::modsave::generation();
     let status = menu::status_number();
-    if BALANCE_SAVE.swap(save, Ordering::Relaxed) != save || now >= MONEY_AT.load(Ordering::Relaxed) || STATUS_SEEN.swap(status, Ordering::Relaxed) != status {
+    // On the PS5 every 3 s only a glance at the money, and all stacks when that has changed or after 10 s.
+    static GLANCE: std::sync::Mutex<(u64, Option<[i64; 3]>)> = std::sync::Mutex::new((0, None));
+    let mut look = BALANCE_SAVE.swap(save, Ordering::Relaxed) != save;
+    look |= STATUS_SEEN.swap(status, Ordering::Relaxed) != status;
+    if look || now >= MONEY_AT.load(Ordering::Relaxed) {
         MONEY_AT.store(now + 3000, Ordering::Relaxed);
+        // SAFETY: as above.
+        let seen = if cfg!(feature = "ps5") { unsafe { crate::shopmoney::glance(image, inventory) } } else { None };
+        let mut last = GLANCE.lock().unwrap_or_else(|e| e.into_inner());
+        look |= seen.is_none() || seen != last.1 || now >= last.0 + 10_000;
+        if look {
+            *last = (now, seen);
+        }
+    }
+    if look {
         // SAFETY: as above.
         let (mine, payable) = unsafe { crate::shopmoney::phone_money(image, inventory) };
         if MONEY.swap(mine as u64, Ordering::Relaxed) != mine as u64 {
@@ -1357,13 +1380,17 @@ pub(crate) unsafe fn garage_info(image: usize, inventory: u32, key: u32, home: b
 
 /// `garage_info` read again at most every 5 s per property.
 fn garage_cached(now: u64, key: u32, read: impl FnOnce() -> Option<(usize, usize)>) -> Option<(usize, usize)> {
-    static CACHE: std::sync::Mutex<Vec<(u32, u64, Option<(usize, usize)>)>> = std::sync::Mutex::new(Vec::new());
+    static CACHE: std::sync::Mutex<(u64, Vec<(u32, u64, Option<(usize, usize)>)>)> = std::sync::Mutex::new((0, Vec::new()));
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(c) = cache.iter().find(|c| c.0 == key && now < c.1 + 5000) {
+    let world = crate::modsave::generation();
+    if cache.0 != world {
+        *cache = (world, Vec::new());
+    }
+    if let Some(c) = cache.1.iter().find(|c| c.0 == key && now < c.1 + 5000) {
         return c.2;
     }
     let v = read();
-    cache.retain(|c| c.0 != key);
-    cache.push((key, now, v));
+    cache.1.retain(|c| c.0 != key);
+    cache.1.push((key, now, v));
     v
 }

@@ -345,6 +345,7 @@ unsafe extern "C" fn place_at(c: *const [*mut u64; 2]) {
 pub fn title(copy: &Path) {
     let program = copy.parent().expect("the copy lies beside the program");
     let live = map(copy, |_, _| true);
+    *LIVE.lock().unwrap() = live.clone();
     // The older copy of the program itself only for what the game cannot change, as tools/emulate.py does.
     let rest = map(program, |a, b| !live.iter().any(|&(c, d)| a < d && c < b));
     println!("the game's memory: {} pieces of the copy, {} of the program", live.len(), rest.len());
@@ -419,6 +420,78 @@ fn a_script() -> usize {
 pub fn clock_on() {
     // SAFETY: the seconds that _GET_SECONDS_SINCE_BASE_YEAR adds up, in the copy.
     unsafe { *((BASE + 0xdce_c6e8) as *mut i32) += 1 };
+}
+
+static LIVE: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
+
+/// How the game finds an item by its id (read at 0x1ed8600): Jenkins' hash of the 16 bytes, the low seven bits as a mark,
+/// the others as the group. A group is 16 marks (0x80: free) and 16 times (id, item).
+fn hash(id: [u64; 2]) -> u32 {
+    let mut h = 0u32;
+    for b in id.iter().flat_map(|v| v.to_le_bytes()) {
+        h = h.wrapping_add(b as i8 as u32);
+        h = h.wrapping_add(h << 10);
+        h ^= h >> 6;
+    }
+    h = h.wrapping_mul(9);
+    h ^= h >> 11;
+    h.wrapping_mul(0x8001)
+}
+
+/// Sorts the player's items anew by their ids.
+unsafe fn sort_items() {
+    let (mut table, mut groups) = (0usize, 0usize);
+    as_game_thread(|| {
+        // SAFETY: the game's own way to an inventory: (all of them, which one), then its items at +0x10.
+        unsafe {
+            let find: extern "C" fn(usize, u32) -> usize = std::mem::transmute(BASE + 0x1c6_81d0);
+            let items = ((find(((BASE + 0xdcd_bca8) as *const usize).read(), 0xc000_0002) + 0x10) as *const usize).read();
+            (table, groups) = (((items + 0x68) as *const usize).read(), ((items + 0x60) as *const u32).read() as usize);
+        }
+    });
+    assert!(groups.is_power_of_two());
+    // SAFETY: that many groups of 0x190 bytes; only this thread uses them now.
+    unsafe {
+        let mark = |g: usize, i: usize| (table + g * 0x190 + i) as *mut u8;
+        let entry = |g: usize, i: usize| (table + g * 0x190 + 16 + i * 24) as *mut [u64; 3];
+        let mut all = Vec::new();
+        for (g, i) in (0..groups).flat_map(|g| (0..16).map(move |i| (g, i))) {
+            if mark(g, i).read() < 0x80 {
+                all.push(entry(g, i).read_unaligned());
+            }
+            mark(g, i).write(0x80);
+        }
+        for e in &all {
+            let h = hash([e[0], e[1]]);
+            let (g, i) = (0..groups).map(|n| ((h >> 7) as usize + n) & (groups - 1)).flat_map(|g| (0..16).map(move |i| (g, i))).find(|&(g, i)| mark(g, i).read() == 0x80).unwrap();
+            mark(g, i).write(h as u8 & 0x7f);
+            entry(g, i).write_unaligned(*e);
+        }
+        println!("{} items sorted anew into {groups} groups", all.len());
+    }
+}
+
+/// Another save, as far as the mod can tell: every item's id has `new` where `old` was, which all ids of one save have in
+/// common, and the clock stands ten minutes earlier. How many places were changed.
+pub fn another_save(old: u32, new: u32) -> usize {
+    let mut n = 0;
+    for &(a, b) in LIVE.lock().unwrap().iter().filter(|r| r.0 >= CODE_END) {
+        for at in (a..b).step_by(4) {
+            // SAFETY: mapped for this process alone, writable, and only this thread uses it now.
+            unsafe {
+                if (at as *const u32).read() == old {
+                    (at as *mut u32).write(new);
+                    n += 1;
+                }
+            }
+        }
+    }
+    // SAFETY: as in `clock_on`; the items as above.
+    unsafe {
+        *((BASE + 0xdce_c6e8) as *mut i32) -= 600;
+        sort_items();
+    }
+    n
 }
 
 /// Runs `f` with thread-locals of the game's kind: zeros below the thread's block, so that its code
