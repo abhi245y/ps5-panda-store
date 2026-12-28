@@ -4,6 +4,8 @@
 //! `LARP_TEST_MOVE=<to>@<s>|...`: that many seconds after the save is known. `<to>` is a
 //! business's name or its beginning (its measured spot), or `x,y,z[,heading]`.
 //!
+//! While a run goes on, a new text in the file `go` in the mod's folder is a move at once: `<to>` alone.
+//!
 //! They are held still until the ground there had time to load; the helper in the game lets go by itself, also when
 //! this program is gone. If they are not there then, or fall afterwards, they are put back: so a move in the last
 //! 10 s of a run is not looked after. How: SPEC-warp.md of KEYS (own notes), the natives of shopgoto.rs.
@@ -48,9 +50,11 @@ struct State {
     me: [u64; 2],
     arrived: bool,
     stage: Stage,
+    /// The file `go` as it was last read, and when it is looked at again.
+    go: (Option<String>, u64),
 }
 
-static STATE: Mutex<State> = Mutex::new(State { began: None, moves: Vec::new(), now: None, from: [0.0; 3], me: [0; 2], arrived: false, stage: Stage::Idle });
+static STATE: Mutex<State> = Mutex::new(State { began: None, moves: Vec::new(), now: None, from: [0.0; 3], me: [0; 2], arrived: false, stage: Stage::Idle, go: (None, 0) });
 
 /// One `<to>@<s>`.
 fn read(text: &str) -> Option<Move> {
@@ -63,6 +67,19 @@ fn read(text: &str) -> Option<Move> {
     }
     let v: Vec<f32> = to.split(',').map(|n| n.trim().parse().ok().filter(|n: &f32| n.is_finite() && n.abs() < 10_000.0)).collect::<Option<_>>()?;
     (v.len() == 3 || v.len() == 4).then(|| Move { to: [v[0], v[1], v[2]], heading: v.get(3).copied(), at_ms })
+}
+
+/// What stands in the file `go`, if it is another text than the last one; the one from before the run counts as done.
+fn told(go: &mut (Option<String>, u64), now: u64) -> Option<String> {
+    if now < go.1 {
+        return None;
+    }
+    go.1 = now + 2_000;
+    let text = std::fs::read_to_string(std::path::Path::new(crate::ps5::FOLDER_HERE.get()?).join("go")).unwrap_or_default();
+    // A line that is not whole yet is on its way.
+    let new = text.is_empty() || text.ends_with('\n');
+    let before = if new { go.0.replace(text.clone()) } else { return None };
+    before.filter(|b| *b != text && !text.is_empty()).map(|_| text)
 }
 
 /// Whether `at` is the place `to`, and not under its ground.
@@ -134,6 +151,12 @@ pub(crate) fn tick(image: usize, handler: usize) {
     unsafe {
         match s.stage {
             Stage::Idle => {
+                if let Some(text) = told(&mut s.go, now) {
+                    match read(&format!("{}@0", text.trim())) {
+                        Some(m) => s.moves.push(m),
+                        None => tracing::warn!("test move: not understood: {}", text.trim()),
+                    }
+                }
                 if s.moves.last().is_none_or(|m| now - began < m.at_ms) {
                     return;
                 }

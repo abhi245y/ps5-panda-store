@@ -104,12 +104,12 @@ pub fn over(key: u32) {
     }
 }
 
-/// From any thread: the mod ends. True once every flag is as it was and the game has its own price table back;
+/// From any thread: the mod ends. True once every flag is as it was, the doors are given back and the game has its own price table back;
 /// that takes one more tick.
 pub fn end() -> bool {
     END.store(true, Release);
     // Never waits: the work thread may have been stopped for good while it held the lock.
-    OURS.try_lock().is_ok_and(|o| o.is_empty()) && crate::shop::costs_are_back() && crate::shophelp::is_clear()
+    OURS.try_lock().is_ok_and(|o| o.is_empty()) && crate::shop::costs_are_back() && crate::shophelp::is_clear() && crate::shoprooms::doors::own::none_open()
 }
 
 /// Whether the mod ends.
@@ -145,6 +145,7 @@ pub fn tick(image: usize) -> bool {
         unsafe {
             crate::shop::costs_back(image);
             crate::shophelp::clear(image);
+            crate::shoprooms::doors::own::give_back(image);
         }
     }
     if OURS.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {

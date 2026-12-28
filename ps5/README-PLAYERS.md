@@ -19,7 +19,7 @@ This is an early test version, so errors can happen. Please keep your own backup
 
 ## Not in this version
 
-Boats, planes, helicopters, staff, pets, guards, furniture and building your own house are not included yet. They appear in the menu, but they are greyed out.
+Boats, planes, helicopters, staff, pets, guards, furniture, building your own house and buying PandaMart itself are not included yet, so they are not in the menu.
 
 ## What you need
 

@@ -1930,7 +1930,7 @@ pub(crate) fn pressed(who: [u64; 3]) {
 }
 
 /// Whether a press by `asker` may be paid by `payer`. No asker: a test's own way in.
-fn may_pay(asker: Option<[u64; 3]>, payer: [u64; 3]) -> bool {
+pub(crate) fn may_pay(asker: Option<[u64; 3]>, payer: [u64; 3]) -> bool {
     asker.is_none_or(|a| a == payer)
 }
 
@@ -2704,7 +2704,7 @@ fn buy_now(now: u64) {
                     return;
                 }
                 if crate::business::upgrades::is_ours(key) {
-                    crate::business::upgrades::ask(key);
+                    crate::business::upgrades::ask(key, who(image));
                     return;
                 }
                 // ONE payment rule: the game's price is taken first through

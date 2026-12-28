@@ -7,7 +7,7 @@
 use super::{DOOR_TABLE, OBJECT_POOL, Pool, REQUEST_DOOR_FLAGS, call, panel, pool_from, read, read_u64, u32_at, u64_at};
 use crate::shopconfig::K;
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 /// A home without a door of the mod: it is entered by its own.
 pub(crate) struct Home {
@@ -91,6 +91,9 @@ const AT_ONCE: usize = 4;
 const AGAIN: u32 = 3;
 const AGAIN_MS: u64 = 5_000;
 
+/// What the mod has opened and not given back. Not in [`Keys`]: at the mod's end nothing but the giving back runs.
+static HELD: Mutex<Vec<Held>> = Mutex::new(Vec::new());
+
 struct Held {
     door: usize,
     since: u64,
@@ -106,8 +109,14 @@ enum Do {
     Forget,
 }
 
-/// `held`: opened by the mod, so often again, and whether that is long enough ago. `flags`: None if the game has no record.
-fn what(near: bool, held: Option<(u32, bool)>, flags: Option<u32>) -> Do {
+/// `held`: opened by the mod, so often again, and whether that is long enough ago. `flags`: None if the game has no record,
+/// Some(None) if it has one that cannot be read now: then it is asked again.
+fn what(near: bool, held: Option<(u32, bool)>, flags: Option<Option<u32>>) -> Do {
+    let flags = match flags {
+        Some(None) => return Do::Nothing,
+        Some(f) => f,
+        None => None,
+    };
     let shut = flags.is_none_or(|f| f & LOCKS != 0);
     match (near, held) {
         (true, None) if shut => Do::Open,
@@ -143,7 +152,6 @@ fn look(pool: Option<&Pool>, id: u64, record: usize) -> Option<(u32, Option<[f32
 #[derive(Default)]
 pub(crate) struct Keys {
     next: u64,
-    held: Vec<Held>,
     /// The home whose doors were written down last.
     written: Option<(u64, u32)>,
 }
@@ -168,29 +176,31 @@ impl Keys {
         }
         let home = home.filter(|&h| owned(h));
         let request = image + REQUEST_DOOR_FLAGS;
-        if home.is_none() && self.held.is_empty() || request == 0 {
+        let mut all = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        if home.is_none() && all.is_empty() || request == 0 {
             return;
         }
         let Some(records) = records(image) else { return };
         let pool = read_u64(image + OBJECT_POOL).and_then(|p| pool_from(OBJECT_POOL.key(), p as usize));
         let mut asked = 0;
         for (i, d) in doors().iter().enumerate() {
-            let held = self.held.iter().position(|h| h.door == i);
+            let held = all.iter().position(|h| h.door == i);
             if home != Some(d.home) && held.is_none() {
                 continue;
             }
-            let seen = records.get(&d.id).and_then(|&r| look(pool.as_ref(), d.id, r));
+            let record = records.get(&d.id).map(|&r| look(pool.as_ref(), d.id, r));
+            let seen = record.flatten();
             let reach = if held.is_some() { d.hold } else { d.reach };
             let near = home == Some(d.home) && match seen.and_then(|s| s.1).or(d.at) {
                 Some(at) => within(pos, at, reach),
                 None => centre(d.home).is_some_and(|at| within(pos, at, reach + UNPLACED)),
             };
-            let before = held.map(|h| (self.held[h].again, now >= self.held[h].since + AGAIN_MS));
-            let todo = what(near, before, seen.map(|s| s.0));
+            let before = held.map(|h| (all[h].again, now >= all[h].since + AGAIN_MS));
+            let todo = what(near, before, record.map(|r| r.map(|s| s.0)));
             let cells = match todo {
                 Do::Nothing => continue,
                 Do::Forget => {
-                    self.held.remove(held.unwrap_or_default());
+                    held.map(|h| all.remove(h));
                     continue;
                 }
                 Do::Open => OPEN,
@@ -199,9 +209,9 @@ impl Keys {
             // SAFETY: by contract; the native takes the id and four u32, finds the door's record or makes one.
             unsafe { call(request, &[d.id, cells[0], cells[1], cells[2], cells[3]]) };
             match (&todo, held) {
-                (Do::Open, None) => self.held.push(Held { door: i, since: now, again: 0 }),
-                (Do::Open, Some(h)) => (self.held[h].since, self.held[h].again) = (now, self.held[h].again + 1),
-                (_, Some(h)) => drop(self.held.remove(h)),
+                (Do::Open, None) => all.push(Held { door: i, since: now, again: 0 }),
+                (Do::Open, Some(h)) => (all[h].since, all[h].again) = (now, all[h].again + 1),
+                (_, Some(h)) => drop(all.remove(h)),
                 _ => {}
             }
             let after = records_flags(image, d.id);
@@ -213,6 +223,22 @@ impl Keys {
             }
         }
     }
+}
+
+/// Gives back what is still open, some of it in each step: at the mod's end, and while there is no player.
+///
+/// # Safety
+/// As [`Keys::tick`].
+pub(crate) unsafe fn give_back(image: usize) {
+    if !none_open() {
+        // SAFETY: by contract.
+        unsafe { Keys::default().tick(image, 0, 0, [0.0; 3], false, |_| false) };
+    }
+}
+
+/// Never waits: the thread that opens doors may have been stopped for good.
+pub(crate) fn none_open() -> bool {
+    HELD.try_lock().is_ok_and(|h| h.is_empty())
 }
 
 fn records_flags(image: usize, id: u64) -> Option<u32> {
@@ -258,19 +284,22 @@ mod tests {
     #[test]
     fn a_door_opens_only_for_the_owner_beside_it_and_goes_back_to_the_game() {
         // Beside it, locked, or not known to the game yet.
-        assert_eq!(what(true, None, Some(0x0100_0001)), Do::Open);
+        assert_eq!(what(true, None, Some(Some(0x0100_0001))), Do::Open);
         assert_eq!(what(true, None, None), Do::Open);
         // Open already: not ours, so it is not given back either.
-        assert_eq!(what(true, None, Some(0x0100_0000)), Do::Nothing);
-        assert_eq!(what(false, None, Some(1)), Do::Nothing);
+        assert_eq!(what(true, None, Some(Some(0x0100_0000))), Do::Nothing);
+        assert_eq!(what(false, None, Some(Some(1))), Do::Nothing);
         // He went, sold it or loaded another save.
-        assert_eq!(what(false, Some((0, false)), Some(0)), Do::GiveBack);
-        assert_eq!(what(false, Some((3, true)), Some(1)), Do::GiveBack);
+        assert_eq!(what(false, Some((0, false)), Some(Some(0))), Do::GiveBack);
+        assert_eq!(what(false, Some((3, true)), Some(Some(1))), Do::GiveBack);
         assert_eq!(what(false, Some((0, true)), None), Do::Forget, "no record is made for a door the new world does not have");
+        // Its record cannot be read just now: nothing, and it is not forgotten.
+        assert_eq!(what(false, Some((0, true)), Some(None)), Do::Nothing);
+        assert_eq!(what(true, None, Some(None)), Do::Nothing);
         // The game shut it again: some times, then it is left to the game.
-        assert_eq!(what(true, Some((0, false)), Some(1)), Do::Nothing);
-        assert_eq!(what(true, Some((2, true)), Some(1)), Do::Open);
-        assert_eq!(what(true, Some((3, true)), Some(1)), Do::Nothing);
-        assert_eq!(what(true, Some((0, true)), Some(0)), Do::Nothing);
+        assert_eq!(what(true, Some((0, false)), Some(Some(1))), Do::Nothing);
+        assert_eq!(what(true, Some((2, true)), Some(Some(1))), Do::Open);
+        assert_eq!(what(true, Some((3, true)), Some(Some(1))), Do::Nothing);
+        assert_eq!(what(true, Some((0, true)), Some(Some(0))), Do::Nothing);
     }
 }
