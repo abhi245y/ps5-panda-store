@@ -1,7 +1,7 @@
 # The doors of homes that open for their owner on the PS5: home, door, how near he has to be for it to open, and to stay open
 # (metres), and where it is, - if that is not known (then the mod asks the game where the door stands).
-# Where this comes from: taken over on 2026-12-28 from KEYS (data/doors.tsv), at the user's wish. Its list came through the Homestead mod
-# (CLEANROOM.md of KEYS). They are facts about the game, but the choice is somebody else's: see "Where the homes' doors come from" in docs/MISSING.md.
+# Where this comes from: taken over on 2026-12-28 from KEYS (data/doors.tsv). Its list came through the Homestead mod
+# (CLEANROOM.md of KEYS). They are facts about the game, but the choice is somebody else's: see "Where the homes' doors come from" in docs/HOMES.md.
 # A line measured with this mod in the game takes the place of one from there and gets the word "measured" at its end.
 398a64a7	7959a58df8257165	6	8	-4579.39	-2938.06	6.26
 398a64a7	382680e94d70948b	6	8	-4582.49	-2926.83	6.26
