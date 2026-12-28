@@ -21,6 +21,10 @@ On a PS5 these have worked: buying cars, garages, one home and one business shar
 
 Written but not yet tried in the game: most of the homes, garages and businesses, one by one; the nine doors of their own; upgrades of a business. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
 
+## Known problem
+
+On 28 December 2026, our test PS5 (system software 13.00) crashed once after the player walked into Southside House, a home bought with the mod. About two seconds after going in, the picture froze, and then the console went off and had to be started again. The saved games were fine afterwards. We do not know if the house or the mod caused it. It happened once and has not been tried again. Please stay out of Southside House for now, or save your game first if you still want to try.
+
 ## Not in this version
 
 The app on the game's own phone, furniture, staff, pets, guards, services, boats, aircraft, building your own house, buying PandaMart itself and a button that sets a waypoint. The markers on the map show you the places.

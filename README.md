@@ -20,6 +20,10 @@ Tests were on a PS5 with system software 13.00 and GTA VI 01.002.001 (PPSA38500)
 
 The mod has its own menu, opened with R3 (press the right stick) and down. The markers on the map show the places.
 
+## Known problem
+
+On 28 December 2026, the test PS5 (system software 13.00) crashed once, about two seconds after the player walked into Southside House, a home bought with the mod. The picture froze, the console went off and had to be started again, and the saved games were fine afterwards. We do not know the cause, or whether the house or the mod caused it, and it has not been tried again since it happened that one time. Please do not go into Southside House for now, and if you still want to try, save your game first.
+
 ## Requirements
 
 - A PS5 that already runs homebrew payloads, and a way to send an ELF file (a PS5 program) to it.
