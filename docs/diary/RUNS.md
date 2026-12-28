@@ -446,6 +446,8 @@ The way as a player goes it, without any test tool. Every sum in the log adds up
 | collected at Salon Belle, +$739 | $998,630,139 |
 | second taxi, $204 on the phone's screen, 4.05 miles | $998,629,935 |
 
+- Run 23 was not saved: slot 14 is still the save of 08:06 with $998,609,472. The $20,463 more at the end are 20,000 - 72 + 739 - 204. The next run starts at $998,609,472
+  again, and the sponsor's $20,000 come again some minutes after the load.
 - Out of the penthouse on foot: past the lion, the passage beside it, the red heart, the doors "SKY GARAGE", left of them hold Cross "Call my vehicle". About 3.5 minutes.
 - Motel room at Port Gellhorn: in after 8.1 s, out after 0.7 s to the place he came from. It is dark at night; the mod adds no lamps there.
 - Slot loaded again at the end: the money and what he owns are that save's.
