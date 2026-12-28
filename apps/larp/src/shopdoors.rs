@@ -5,6 +5,10 @@ use crate::modaddr::{internal, vise};
 use super::{Addr, OBJECT_POOL, Pool, call, entity_place, pool_from, read, read_u64, u32_at, u64_at};
 use crate::shopentry::{BELVILLE, STAR_POINT};
 
+#[cfg(feature = "ps5")]
+#[path = "shopowndoors.rs"]
+pub(crate) mod own;
+
 const DOOR_TABLE: Addr = internal::DOOR_TABLE;
 const REQUEST_DOOR_FLAGS: Addr = vise::OBJECT::_REQUEST_SET_DOOR_FLAGS;
 const SET_DOOR_OPEN_RATIO: Addr = vise::OBJECT::_SET_DOOR_OPEN_RATIO;
@@ -140,7 +144,8 @@ struct Approach {
 
 /// The same registry layout as shopgoto's door survey. Snapshot the matches
 /// before requesting any change; a door without a live handle is skipped.
-fn listed(image: usize, key: u32, opening: &[Approach]) -> Option<Vec<Door>> {
+/// `only`: the ids to look at, None for all of them.
+fn listed(image: usize, key: u32, opening: &[Approach], only: Option<&[u64]>) -> Option<Vec<Door>> {
     let pool = pool_from(OBJECT_POOL.key(), read_u64(image + OBJECT_POOL)? as usize)?;
     let head = read(image + DOOR_TABLE, 16)?;
     let groups = u32_at(&head, 0) as usize;
@@ -155,6 +160,9 @@ fn listed(image: usize, key: u32, opening: &[Approach]) -> Option<Vec<Door>> {
                 continue;
             }
             let id = u64_at(g, 0x10 + i * 16);
+            if only.is_some_and(|o| !o.contains(&id)) {
+                continue;
+            }
             let record = u64_at(g, 0x18 + i * 16) as usize;
             let Some(b) = read(record, 0x38) else { continue };
             let handle = u32_at(&b, 0x2c);
@@ -189,6 +197,9 @@ pub(crate) struct Access {
     refused: Vec<Door>,
     seen: Vec<Door>,
     opening: Vec<Approach>,
+    /// The ids the last look at all doors found, and when the next one is due (PS5: that is 1,250 questions to the game).
+    ids: Vec<u64>,
+    whole_at: u64,
 }
 
 impl Access {
@@ -221,12 +232,20 @@ impl Access {
         self.next = now + if matches!(key, BELVILLE | STAR_POINT) { 500 } else { 1000 };
         let request = image + REQUEST_DOOR_FLAGS;
         let drive = if matches!(key, BELVILLE | STAR_POINT) { image + SET_DOOR_OPEN_RATIO } else { 0 };
-        let Some(doors) = listed(image, key, &self.opening) else {
+        let whole = !cfg!(feature = "ps5") || now >= self.whole_at;
+        if !whole && self.ids.is_empty() {
+            return;
+        }
+        let Some(doors) = listed(image, key, &self.opening, (!whole).then_some(&self.ids[..])) else {
             if restore {
                 *self = Self::default();
             }
             return;
         };
+        if whole {
+            self.whole_at = now + 10_000;
+            self.ids = doors.iter().map(|d| d.id).collect();
+        }
         if !restore && (self.found != doors.len() || leaving) {
             self.found = doors.len();
             tracing::info!("shop doors: owned {key:08x} matched {} streamed panels", self.found);

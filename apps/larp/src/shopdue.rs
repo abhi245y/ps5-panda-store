@@ -536,6 +536,64 @@ mod tests {
         journal(None);
     }
 
+    /// The same for a home that only the mod keeps (a deed): the save has the money, the journal the home. It is his in the step
+    /// that sees the money gone, and noted in the next one.
+    #[test]
+    fn a_deed_paid_for_is_there_or_the_money_comes_back() {
+        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        const DEED: u32 = 0x504d_4809;
+        const PRICE: u32 = 2_250;
+        let f = folder("deed");
+        let file = f.join("journal.txt");
+        let state = |owned: bool| owned.then(|| format!("h {DEED:08x}")).into_iter().chain(save_lines()).collect::<Vec<_>>();
+        let now = |clock, cash, owned| {
+            let lines = state(owned);
+            super::super::JOURNAL.lock().unwrap().as_mut().unwrap().now(clock, cash, &lines).unwrap();
+        };
+        let mut j = Journal::new(&f);
+        j.loaded(1_000, 10_000, |_| Ok(())).unwrap();
+        journal(Some(j));
+        loaded(&[], 1_000, 10_000, ME);
+        // Clock, money and home of the world after each step, and the file.
+        let mut seen = Vec::new();
+        let mut step = |clock: i64, cash: i64, owned: bool| seen.push((clock, cash, owned, std::fs::read_to_string(&file).unwrap()));
+        now(5_000, 10_000, false);
+        step(5_000, 10_000, false);
+        begin_at(5_010, 10_000, DEED, PRICE, 0).unwrap();
+        step(5_010, 10_000, false);
+        step(5_020, 7_750, false); // the game took the money
+        step(5_030, 7_750, true); // seen, his
+        now(5_040, 7_750, true);
+        step(5_040, 7_750, true);
+        over();
+        now(5_050, 7_750, true);
+        step(5_050, 7_750, true);
+        let mut backs = 0;
+        for (saved, world) in seen.iter().enumerate() {
+            for (ended, (.., text)) in seen.iter().enumerate().skip(saved) {
+                std::fs::write(&file, text).unwrap();
+                let mut j = Journal::new(&f);
+                let lines = j.loaded(world.0 + 2, world.1, |_| Ok(())).unwrap().0;
+                journal(Some(j));
+                loaded(&lines, world.0 + 2, world.1, ME);
+                let owned = lines.iter().any(|l| *l == format!("h {DEED:08x}"));
+                let mut back = 0;
+                while open().iter().any(|o| o.found.is_some()) {
+                    match decide(Some(i64::from(owned)), ME) {
+                        Some((_, Then::Back(n))) => back += i64::from(n),
+                        Some((_, Then::Tell)) => panic!("saved after {saved}, ended after {ended}: only told"),
+                        _ => {}
+                    }
+                }
+                assert_eq!(world.1 + back + if owned { i64::from(PRICE) } else { 0 }, 10_000, "saved after {saved}, ended after {ended}: {text}");
+                backs += i64::from(back > 0);
+            }
+        }
+        assert_eq!(backs, 3, "the money was gone, the home not noted");
+        journal(None);
+        *open() = Vec::new();
+    }
+
     /// The next one was only begun when the game ended; the save is from before the first came. Its money comes back once, and
     /// what is spent later is no price of the second.
     #[test]

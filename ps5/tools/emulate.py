@@ -18,7 +18,7 @@ class Game:
         for folder in (PROGRAM / f"snap-{snap}", PROGRAM) if snap else ():  # the older program copy only for what cannot change
             index = json.loads((folder / "index.json").read_text()); prot = {i["file"]: i["prot"] for i in index}
             self.unreadable += [int(at, 16) for i in index for at in i["unreadable"]]
-            for f in sorted(folder.glob("*-*.bin")):
+            for f in sorted(folder.glob("[0-9a-f]*-[0-9a-f]*.bin")):
                 a, b = (int(x, 16) for x in f.stem.split("-"))
                 if f.stat().st_size != b - a: sys.exit(f"{f} is not whole")
                 if folder != PROGRAM or not prot[f.name] & 2: self.parts.append((a, b, f.open("rb")))
@@ -70,6 +70,7 @@ class Game:
             if o.type == X86_OP_MEM: return self.read(where(o), n)
             return (uc.reg_read(reg(o.reg)) & (1 << 8 * n) - 1).to_bytes(n, "little")
         if name == "vpmovmskb": uc.reg_write(reg(ops[0].reg), sum((b >> 7) << k for k, b in enumerate(get(ops[1]))))
+        elif name == "vmovmskpd": uc.reg_write(reg(ops[0].reg), sum((b >> 7) << k for k, b in enumerate(get(ops[1])[7::8])))
         elif name == "vptest":
             x, y = (int.from_bytes(get(o), "little") for o in ops[:2]); flags = uc.reg_read(UC_X86_REG_EFLAGS) & ~0x8d5
             uc.reg_write(UC_X86_REG_EFLAGS, flags | (x & y == 0) << 6 | (~x & y == 0))
@@ -78,7 +79,10 @@ class Game:
         else:
             a = get(ops[1]) if len(ops) > 1 else b""; b = get(ops[2]) if len(ops) > 2 and ops[2].type in (X86_OP_REG, X86_OP_MEM) else b""
             sign = lambda x: x - 256 if x > 127 else x
-            do = {"vmovdqu": lambda: a, "vmovdqa": lambda: a, "vmovups": lambda: a, "vmovaps": lambda: a, "vpbroadcastb": lambda: a[:1] * wide,
+            do = {"vmovdqu": lambda: a, "vmovdqa": lambda: a, "vmovups": lambda: a, "vmovaps": lambda: a, "vpbroadcastb": lambda: a[:1] * wide, "vpbroadcastd": lambda: a[:4] * (wide // 4), "vpcmpeqd": lambda: b"".join(b"\xff" * 4 if a[k:k + 4] == b[k:k + 4] else bytes(4) for k in range(0, wide, 4)),
+                  "vpblendd": lambda: b"".join((b if ops[3].imm >> k & 1 else a)[4 * k:4 * k + 4] for k in range(wide // 4)),
+                  "vpmovsxdq": lambda: b"".join(int.from_bytes(a[4 * k:4 * k + 4], "little", signed=True).to_bytes(8, "little", signed=True) for k in range(wide // 8)),
+                  "vpandn": lambda: bytes(~x & y & 255 for x, y in zip(a, b)),
                   "vpcmpeqb": lambda: bytes(255 * (x == y) for x, y in zip(a, b)), "vandps": lambda: bytes(x & y for x, y in zip(a, b)), "vpand": lambda: bytes(x & y for x, y in zip(a, b)), "vpor": lambda: bytes(x | y for x, y in zip(a, b)),
                   "vxorps": lambda: bytes(x ^ y for x, y in zip(a, b)),
                   "vpxor": lambda: bytes(x ^ y for x, y in zip(a, b)), "vpsignb": lambda: bytes((x * ((sign(y) > 0) - (sign(y) < 0))) & 255 for x, y in zip(a, b))}.get(name)

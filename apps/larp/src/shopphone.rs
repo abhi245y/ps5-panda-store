@@ -285,6 +285,21 @@ fn exact_photo_keys_and_subpage_fallbacks() {
     assert_eq!(photo(dir, "pets", 0x5054_ff0c, true), Some(dir.join("pets/5054ff0c.png")));
 }
 
+/// PS5: what to say of the homes whose own text speaks of things that are not there yet.
+fn ps5_home(key: u32) -> Option<&'static str> {
+    use crate::shopentry::{BELVILLE, MOTOR_LODGE, STARFISH_MANSION, TALLALOKO_BUNGALOW};
+    if !cfg!(feature = "ps5") {
+        return None;
+    }
+    Some(match key {
+        BELVILLE => "A furnished home with a pool and a fenced yard. Hold Y at the front door, or walk in by its own doors. No garage spaces included.",
+        MOTOR_LODGE => "A motel room in Port Gellhorn. Hold Y at the door to enter.",
+        STARFISH_MANSION => "Hold Y at the driveway gate or the front door to go in.",
+        TALLALOKO_BUNGALOW => "Hold Y at the double doors on the porch to go in.",
+        _ => return None,
+    })
+}
+
 /// Gives every catalogue row its group, line and picture (once, after the
 /// catalogue is offered).
 pub(crate) fn install() {
@@ -457,6 +472,8 @@ pub(crate) fn install() {
                 ),
                 "buildings",
             )
+        } else if let Some(about) = ps5_home(e.key) {
+            (7, about.to_owned(), "buildings")
         } else if e.key == crate::shopentry::BELVILLE {
             (7, "A furnished home with a pool and a fenced yard. Hold Y at the front door to enter. Customize it or make it your main home. No garage spaces included.".to_owned(), "buildings")
         } else if e.key == crate::shopentry::EAST_GRACE {
@@ -473,6 +490,8 @@ pub(crate) fn install() {
             (7, "Hold Y at the double doors on the porch. Make this your main home or keep it for weekends. Cats and dogs welcome.".to_owned(), "buildings")
         } else if e.key == crate::shopentry::SKY_LOFT {
             (7, "An upper-floor lounge converted into a home. Hold Y at the street pickup west of the tower to go up.".to_owned(), "buildings")
+        } else if crate::shopentry::OWN_DOORS.iter().any(|h| h.key == e.key) {
+            (7, "Walk up to its doors and they open for you. No garage spaces included.".to_owned(), "buildings")
         } else if homes.iter().any(|h| h.0 == e.key) {
             (7, "A home with its own map blip. Hold Y at its door to go in.".to_owned(), "buildings")
         } else if let Some((_, number)) = numbered {
@@ -1085,7 +1104,8 @@ fn live_tick(image: usize, handler: usize, now: u64) {
         *counts = (now, of, std::collections::BTreeMap::new());
     }
     let mut live: Vec<(u32, menu::Live)> = Vec::new();
-    let homes: Vec<u32> = crate::shopentry::WAYS.iter().filter(|w| crate::shopentry::is_home(w)).map(|w| w.key).collect();
+    let homes: Vec<u32> = crate::shopentry::WAYS.iter().filter(|w| crate::shopentry::is_home(w)).map(|w| w.key)
+        .chain(crate::shopentry::OWN_DOORS.iter().map(|h| h.key)).collect();
     let mut owned = Vec::new();
     let mut valet_hidden = Vec::new();
     let airfield = hangar::owned();

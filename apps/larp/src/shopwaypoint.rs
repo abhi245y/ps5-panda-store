@@ -42,6 +42,8 @@ fn destination(key: u32) -> Option<[f32; 3]> {
         // Delights collects indoors but has a separate street entrance.
         let [x, y, z, _] = b.spot;
         b.blip.unwrap_or([x, y, z])
+    } else if let Some(h) = shopentry::OWN_DOORS.iter().find(|h| h.key == key) {
+        h.at
     } else {
         // Use the outdoor door at ground level, as in shopmap.
         let [x, y, z, _] = shopentry::WAYS.iter().find(|w| w.key == key)?.street();

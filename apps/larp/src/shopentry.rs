@@ -377,6 +377,14 @@ pub(crate) const TALLALOKO_BUNGALOW: u32 = 0x504d_4808;
 pub(crate) const DEED_KEYS: [u32; 8] = [
     BELVILLE, EAST_GRACE, MOTOR_LODGE, SKY_LOFT, STAR_POINT, CUBA_UPSTAIRS, STARFISH_MANSION, TALLALOKO_BUNGALOW,
 ];
+/// PS5: homes that are entered by their own doors (shopowndoors.rs). They have no way in of the mod's, so no `Way`.
+#[cfg(feature = "ps5")]
+pub(crate) const OWN_DOORS: &[doors::own::Home] = doors::own::HOMES;
+#[cfg(not(feature = "ps5"))]
+pub(crate) const OWN_DOORS: &[OwnDoors] = &[];
+#[cfg(not(feature = "ps5"))]
+pub(crate) struct OwnDoors { pub(crate) key: u32, pub(crate) name: &'static str, pub(crate) at: [f32; 3], pub(crate) price: crate::shopconfig::K }
+
 static DEEDS: AtomicU32 = AtomicU32::new(0);
 
 // Keep the existing land bit at 31. Append upgrades below it without moving older saves.
@@ -388,6 +396,8 @@ const ISLAND_DEEDS: [u32; 6] = [
 fn deed_bit(key: u32) -> Option<u32> {
     if key == crate::shoprooms::gallery::KEY { return Some(1 << 16); }
     if let Some(i) = ISLAND_DEEDS.iter().position(|k| *k == key) { return Some(1 << (31 - i)); }
+    // From 8 on, past the gallery's 16.
+    if let Some(i) = OWN_DOORS.iter().position(|h| h.key == key) { return Some(1 << (DEED_KEYS.len() + i + usize::from(DEED_KEYS.len() + i >= 16))); }
     DEED_KEYS.iter().position(|k| *k == key).map(|i| 1 << i)
 }
 
@@ -402,7 +412,7 @@ pub(crate) fn needs_ready_room(key: u32) -> bool {
 }
 
 fn deed_lines(bits: u32) -> Vec<String> {
-    DEED_KEYS.iter().copied().chain([crate::shoprooms::gallery::KEY]).chain(ISLAND_DEEDS)
+    DEED_KEYS.iter().copied().chain(OWN_DOORS.iter().map(|h| h.key)).chain([crate::shoprooms::gallery::KEY]).chain(ISLAND_DEEDS)
         .filter(|&key| deed_bit(key).is_some_and(|bit| bits & bit != 0))
         .map(|key| format!("h {key:08x}")).collect()
 }
@@ -434,8 +444,8 @@ pub(crate) fn buy_deed(key: u32, price: u32) {
     } else if island {
         if crate::shopisland::refusal(key).is_some() { return; }
         crate::shopisland::upgrade(key).map_or(crate::shopisland::NAME, |(name, _)| name)
-    } else if let Some(w) = WAYS.iter().find(|w| w.key == key) {
-        w.name
+    } else if let Some(name) = WAYS.iter().find(|w| w.key == key).map(|w| w.name).or_else(|| OWN_DOORS.iter().find(|h| h.key == key).map(|h| h.name)) {
+        name
     } else {
         return;
     };
@@ -444,7 +454,7 @@ pub(crate) fn buy_deed(key: u32, price: u32) {
             // A purchased row leaves the enabled list. Keep a repeat press
             // on the free marker instead of the next unpaid improvement.
             larp_hle::settings::shop::focus_first_action(crate::shopisland::KEY);
-        } else if key == crate::shoprooms::gallery::KEY {
+        } else if key == crate::shoprooms::gallery::KEY || OWN_DOORS.iter().any(|h| h.key == key) {
             NEW_DEED.store(true, Ordering::Release);
             crate::shopmap::refresh();
         } else {
@@ -452,7 +462,8 @@ pub(crate) fn buy_deed(key: u32, price: u32) {
         }
         let paid = crate::shopmoney::money(i64::from(price));
         tracing::info!("shop house: done: {}: bought for {paid}, mod deed {key:08x}", name);
-        larp_hle::settings::shop::status(format!("{} is now yours, for {paid}.", name));
+        let how = if OWN_DOORS.iter().any(|h| h.key == key) { " Its doors open when you walk up to them." } else { "" };
+        larp_hle::settings::shop::status(format!("{name} is now yours, for {paid}.{how}"));
     }
 }
 
@@ -625,6 +636,8 @@ struct State {
     probed: Vec<usize>,
     session: (u64, [u64; 2]),
     access: doors::Access,
+    #[cfg(feature = "ps5")]
+    keys: doors::own::Keys,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -844,6 +857,8 @@ pub(crate) fn tick(image: usize, handler: usize) {
         *guard = Some(State {
             at: Where::Outside, shots: Vec::new(), owned: vec![false; WAYS.len()], owned_at: 0, pinned: None, gym_pin: None, doors_found: false, probing: None, probed: Vec::new(),
             session: (0, [0; 2]), access: doors::Access::default(),
+            #[cfg(feature = "ps5")]
+            keys: doors::own::Keys::default(),
         });
     }
     if let Some(s) = guard.as_mut() {
@@ -1097,8 +1112,21 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
             tracing::info!("shop entry: Starfish gym {gym:#x} released");
         }
         let owner = nearby_owner(pos, &s.owned, ready);
+        // PS5: the doors in the list of homes are looked after there, all the others here.
+        #[cfg(feature = "ps5")]
+        {
+            #[cfg(feature = "split")]
+            let free = crate::ps5::hands::at_leisure(image);
+            #[cfg(not(feature = "split"))]
+            let free = call(image + IN_ANY_VEHICLE, &[me[0], me[1], 0, 0, 0])[0] & 0xff == 0;
+            let has = &s.owned;
+            s.keys.tick(image, now, generation, pos, free, |key| {
+                ready && if is_deed(key) { owned(key) } else { WAYS.iter().position(|w| w.key == key).is_some_and(|i| has[i]) }
+            });
+        }
+        let owner_of_doors = owner.filter(|&i| !cfg!(feature = "ps5") || !matches!(WAYS[i].key, BELVILLE));
         if ready {
-            s.access.tick(image, now, owner.map(|i| WAYS[i].key), pos);
+            s.access.tick(image, now, owner_of_doors.map(|i| WAYS[i].key), pos);
         } else {
             s.access = doors::Access::default();
         }
@@ -1677,6 +1705,13 @@ mod belville_tests {
         assert_eq!(read_deeds(&["f 504d4801 1".into(), "h 398a64a7".into(), "h 504d4801 invalid".into(), "h 504d48ff".into()]), 0);
         assert_eq!(read_deeds(&["h 504d4801".into(), "h 504d4801".into()]), 1);
         assert!(DEED_KEYS.len() + ISLAND_DEEDS.len() <= u32::BITS as usize);
+        // Every deed has a bit of its own.
+        let all: Vec<u32> = DEED_KEYS.iter().copied().chain(OWN_DOORS.iter().map(|h| h.key)).chain([crate::shoprooms::gallery::KEY]).chain(ISLAND_DEEDS).collect();
+        assert_eq!(all.iter().filter_map(|&k| deed_bit(k)).fold(0, |b, bit| b | bit).count_ones() as usize, all.len());
+        for &key in &all {
+            let bits = deed_bit(key).unwrap() | 1 << 31;
+            assert_eq!(read_deeds(&deed_lines(bits)), bits, "{key:08x}");
+        }
         assert!(!needs_ready_room(crate::shopisland::KEY));
         for bits in (0..(1u32 << DEED_KEYS.len())).flat_map(|b| [b, b | (1 << 31)]) {
             let lines = deed_lines(bits);
