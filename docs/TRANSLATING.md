@@ -1,32 +1,31 @@
-# PandaMart language settings
+# Languages
 
-The mod includes 13 language catalogs. It follows your game or system language by default. To choose a language, add one line to `phonemod.ini` beside the mod and restart the game.
+The mod has 13 language tables. English is used unless you choose another language. Choosing a language has not been tried on a PS5.
+
+To choose one, add a line to `/data/pandamart/phonemod.ini` on the console and start the mod again:
 
 ```ini
 LARP_PANDAMART_LANG=es-MX
 ```
 
-Available tags are `de-DE`, `en-US`, `es-ES`, `es-MX`, `fr-FR`, `it-IT`, `ko-KR`, `pl-PL`, `pt-BR`, `pt-PT`, `ru-RU`, `zh-CN` and `zh-TW`. Delete the line or use `auto` to follow the game again.
+The tags are `de-DE`, `en-US`, `es-ES`, `es-MX`, `fr-FR`, `it-IT`, `ko-KR`, `pl-PL`, `pt-BR`, `pt-PT`, `ru-RU`, `zh-CN` and `zh-TW`. A tag the mod does not know gives English. `PHONEMOD_LANG` and `LARP_GAME_LANGUAGE` are read too; the first one set in the order `LARP_PANDAMART_LANG`, `PHONEMOD_LANG`, `LARP_GAME_LANGUAGE` counts.
 
-Check the `phonemod: language` line in `phonemod.log` to see which catalog loaded. Some product names, descriptions and prompts still appear in English. Fonts for Chinese or Korean must be available on your system.
+Some lines stay in English, also in the PS5's menu. Whether the game's font can show letters outside plain English in the menu is not tested.
 
-## Selection order
-
-1. `LARP_PANDAMART_LANG`
-2. `PHONEMOD_LANG`
-3. `LARP_GAME_LANGUAGE`
-4. The Windows user locale or the first available Linux locale from `LC_ALL`, `LC_MESSAGES`, `LANG`
-
-For each setting, the process environment takes precedence over the matching INI entry. Blank values, `auto` and `system` skip to the next setting. Unsupported languages use English.
+The log `/data/pandamart/ps5-panda-store.log` has a `phonemod: language` line that names the table in use.
 
 ## Translating a line
 
-The built-in tables live in [crates/larp-i18n/lang](crates/larp-i18n/lang). To change a few lines locally, create `lang/<tag>.tsv` beside the mod, using the exact catalog tag. Save as UTF-8 with one English key and its translation per line, separated by one tab. An entry in `lang/es-MX.tsv` could read
+The built-in tables are in [crates/larp-i18n/lang](../crates/larp-i18n/lang). To change a few lines without a build, create `lang/<tag>.tsv` in the mod's folder (`/data/pandamart/lang/`), with the exact tag. This is not tried on a PS5 either. Save it as UTF-8, one English key and its translation on each line, separated by one tab. A line in `lang/es-MX.tsv` could be
 
 ```text
 Buy	Comprar
 ```
 
-Keep numbered placeholders such as `{0}` and `{1}` exactly once per occurrence in the original, in any order. Preserve plural forms separated by `|`. A line beginning with `#` is a comment. In the translation, use `\n` for a line break. Files larger than 1 MiB and malformed rows are ignored. For duplicate keys the last valid row wins. Restart the game to reload.
+- Keep numbered placeholders such as `{0}` and `{1}` as often as the original has them, in any order.
+- Keep plural forms separated by `|`.
+- A line that begins with `#` is a comment.
+- Write `\n` for a line break.
+- Files larger than 1 MiB and broken lines are ignored. If a key is there twice, the last good line wins.
 
-For source changes run `cargo test -p larp-i18n` from the workspace root. Treat English labels as stable keys for the shop. Translate them at display time so sorting, purchase checks and saved IDs stay unchanged.
+The English text is the key: the mod translates it only when it shows it, so sorting, purchase checks and saved IDs do not change.

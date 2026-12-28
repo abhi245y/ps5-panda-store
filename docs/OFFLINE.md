@@ -6,9 +6,10 @@ Three stands, from quick to real. None needs the console.
 |---|---|---|---|
 | Small tests | `unit`, the crates' own tests | the mod's rules, layout, reading of settings | anywhere |
 | Stand-in game | `fakesplit`: every native gives a simple answer | two processes, locks, a killed payload, no foreign address is handed over, the menu is always hidden again | anywhere |
-| **Copied game** | `fakesplit` with `PS5_COPY=<copy>`: the game's own code runs on a copy of its memory | the natives' argument order, what they answer for the real save, the places in memory | the laptop only |
+| **Copied game** | `fakesplit` with `PS5_COPY=<copy>`: the game's own code runs on a copy of its memory | the natives' argument order, what they answer for the real save, the places in memory | only where a copy of the game's memory is |
 
-`docker/tests.sh` builds them on the Oracle server for an ordinary PC and brings them to `mod/build/tests/`.
+`ps5/docker/local.sh tests` builds them with Docker, for a 64-bit PC with Linux, into `ps5/mod/build/tests/`. `ps5/docker/tests.sh` does the same on
+another computer over SSH.
 
 ```sh
 cd ps5/mod/build/tests
@@ -16,7 +17,7 @@ PS5_PARTS=modsave,menu PS5_SECONDS=6 ./fakesplit                                
 PS5_COPY=~/.../ps5/program/snap-roam2 PS5_PARTS=modsave,tellmoney PS5_SECONDS=6 ./fakesplit  # copied game
 ```
 
-The copies are the owner's own game: git-ignored, never uploaded, not on a server, not given to a reviewer.
+The copies are of your own game: git-ignored, never uploaded, not on a server, not given to a reviewer.
 
 ## The copied game (`mod/src/copygame.rs`)
 - It maps the copy and the program at the game's own addresses in a process of its own; writes stay in that process.

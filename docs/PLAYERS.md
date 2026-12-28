@@ -1,9 +1,8 @@
-<!-- DRAFT for the package. Homes, businesses and the run without a time limit are not proven on a PS5 yet
-     (ALPHA.md, runs 19 to 24): change this text to what those runs show. -->
+<!-- DRAFT for the package. No release exists yet. Change this text to what the last runs show (ALPHA.md). -->
 
 # Panda Store for PS5
 
-Panda Store is an unofficial port of [PandaMart by Leering](https://github.com/Leering/PandaMart), which is licensed under GPL-3.0-or-later. This port has the same licence. It is not affiliated with Rockstar Games, Take-Two or Sony.
+Panda Store is an unofficial port of [PandaMart by Leering](https://github.com/Leering/PandaMart), which is licensed under GPL-3.0-or-later. This port has the same licence. It is not affiliated with Rockstar Games, Take-Two or Sony. In the game its menu is called PandaMart.
 
 The idea is simple. You earn money in the story and buy cars, garages, homes and businesses. You get income from what you own, and then you buy more. What you buy stays yours in your save.
 
@@ -11,23 +10,28 @@ This is an early test version, so errors can happen. Please keep your own backup
 
 ## What you can do
 
-- Buy cars, motorbikes and service vehicles at the game's own prices.
-- A vehicle you bought waits in one of your garages. The game's own phone brings it to you for a small fee: open Scooter Bros, then My Vehicles, then Request.
-- Buy 17 garages.
-- Buy 7 homes, go in by holding Triangle, and sleep in a bed there.
-- Buy 14 businesses that earn money for every day of the game. The money goes to your BuckMe account by itself, or you can collect it early at the place by holding Triangle.
+- Buy cars at the game's own prices. The game's own phone brings your car to you for a small fee: open Scooter Bros, then My Vehicles, then Request. A bought car does not stand in your garage.
+- Buy garages. There are 17.
+- Buy homes. There are 26. Nine of them open by their own doors. At the others you hold Triangle at the door.
+- Buy businesses that earn money for every day of the game. There are 14. You can collect the money at the place by holding Triangle.
+
+## What has been tried
+
+On a PS5 these have worked: buying cars, garages, one home and one business share at the exact price, still there after a restart; calling the bought car with the phone; money from the business; going in and out of two homes and one garage; the menu.
+
+Written but not yet tried in the game: most of the homes, garages and businesses, one by one; the nine doors of their own; upgrades of a business. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
 
 ## Not in this version
 
-Boats, planes, helicopters, staff, pets, guards, furniture, building your own house and buying PandaMart itself are not included yet, so they are not in the menu.
+The app on the game's own phone, furniture, staff, pets, guards, services, boats, aircraft, building your own house, buying PandaMart itself and a button that sets a waypoint. The markers on the map show you the places.
 
 ## What you need
 
-- A PS5 that already runs homebrew payloads.
+- A PS5 that already runs homebrew payloads (programs you send to the console).
 - GTA VI version 01.002.001. Other versions are refused, and nothing is changed then.
 - System software 13.00 is the only one this has been tried on.
 - [ps5debug-NG](https://github.com/Pharaoh2k/ps5debug-NG) running on the console. It is licensed under GPL-3.0 and is not part of this package.
-- A way to send an ELF file to the console.
+- A way to send an ELF file (a PS5 program) to the console.
 
 ## Install
 
@@ -35,7 +39,7 @@ Boats, planes, helicopters, staff, pets, guards, furniture, building your own ho
 2. Start GTA VI and load your story until you can walk.
 3. Send `ps5-panda-store.elf`.
 
-If you want to see pictures, you can also copy `photos.bin` into `/data/pandamart/`.
+Pictures in the menu need a file `photos.bin` in `/data/pandamart/`. It is made with `ps5/tools/photos.py` from the photographs of PandaMart's release. Without it the menu has no pictures.
 
 When the mod is ready, a message at the left of the screen says so and names the two buttons that open the menu.
 
@@ -51,7 +55,7 @@ Press the right stick (R3) and the down button together to open and close the me
 
 **Your home.** The icon on the map shows where you go in. That is not always the door you can see: at the Leonida Keys Trailer it is the end of the trailer away from the road. Stand there until "Hold Triangle: Enter" appears. To leave, stand where you came in.
 
-**Your bed.** Stand right beside the bed until "Hold Triangle: Sleep and save" appears. Choose the hour with left and right on the D-pad, then press Cross. Sleeping costs $1 of game money, because the payment makes the game save. It saves into the game's autosave, not into one of your own slots.
+**Your bed.** Stand right beside the bed until "Hold Triangle: Sleep and save" appears. Choose the hour with left and right on the D-pad, then press Cross. Sleeping costs $1 of game money, because the payment makes the game save. It saves into the game's autosave, not into one of your own slots. Sleeping has been tried in one home.
 
 ## What it changes
 
@@ -77,7 +81,7 @@ To remove the mod, close the game and delete `/data/pandamart`. If you want to k
 
 ## When something is wrong
 
-The log is in `/data/pandamart/ps5-panda-store.log`.
+The log is in `/data/pandamart/ps5-panda-store.log`. To choose a language, see [TRANSLATING.md](TRANSLATING.md).
 
 | Message | What it means |
 | --- | --- |

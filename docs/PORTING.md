@@ -1,6 +1,6 @@
 # How this port is made
 
-Rules for every change. diary/PLAN.md says what comes next, MISSING.md what is still to be found.
+Rules for every change. [diary/PLAN.md](diary/PLAN.md) says what comes next, [MISSING.md](MISSING.md) what is still to be found.
 
 ## Code
 
@@ -31,8 +31,8 @@ Fields inside structures are separate facts: the PC's offsets are not taken as t
 
 | Step | Where | Shows |
 |---|---|---|
-| 1. Upstream's own tests | arlp-server | the gameplay rules still work |
-| 2. `mod/test.sh`, whole mod in a stand-in game | arlp-server | it starts, parts tick, nothing missing is called |
+| 1. `unit` and `lists` (`ps5/docker/local.sh tests`) | a PC | the gameplay rules still work |
+| 2. `fakesplit`, whole mod in a stand-in game | a PC | it starts, parts tick, nothing missing is called |
 | 3. Self test | PS5, outside the game | the image, its imports and the console's libraries fit |
 | 4. In game, read only | PS5, spare save | natives and structures are what we think |
 | 5. In game, one part, changing things | PS5, spare save | that part works |
@@ -44,13 +44,13 @@ that shows it.
 ## Each run in the game
 
 - One question per run, written down before with the answer that counts as a pass.
-- Independent review of the change first. The user says yes to the run. Console turn from the coordinator.
-- Copy of the story saves. The spare save is never the user's own progress.
+- A second, independent review of the change first. The maintainer agrees to the run.
+- Copy of the story saves. The spare save is never your own progress.
 - Console log recorded from before the load. Checksum of the build noted with the result.
 - Close-game fix in place before the save loads. Frame generation, KEYS and other mods off.
-- Afterwards: hook out and read back, results in diary/PLAN.md, console handed back.
+- Afterwards: hook out and read back, results in [diary/PLAN.md](diary/PLAN.md) or [diary/RUNS.md](diary/RUNS.md).
 
 ## Publishing
 
-GPL-3.0-or-later with upstream's NOTICE and credits. No game code, program copies or save files in the repository.
+GPL-3.0-or-later with upstream's licence and credits. No game code, program copies or save files in the repository.
 XeMo is credited for the native database. Unofficial, story mode only.

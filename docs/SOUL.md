@@ -1,6 +1,6 @@
 # The soul of PandaMart
 
-The user's text, passed on by the Coordinator session on 2026-12-28. Every decision about the PS5 port is measured against it.
+The maintainer's text of 2026-12-28. Every decision about the PS5 port is measured against it.
 
 PandaMart turns GTA VI from a mission-driven game into a persistent life and empire simulator. Not only buying houses or spawning cars, but giving money,
 ownership and progress a purpose.
@@ -20,4 +20,4 @@ The phone app is the central interface to all of it.
 collection, an island a retreat. Achievement, ambition, attachment, freedom, immersion; never an outside cheat menu.
 
 **For the first build given to others:** it should work well and smoothly on any console, as much as possible. Errors are okay in an alpha, but it must not be
-completely broken, and it must not lack the soul of the actual mod. No rush. Publishing needs the user's own yes.
+completely broken, and it must not lack the soul of the actual mod. No rush. Publishing needs the maintainer's own yes.

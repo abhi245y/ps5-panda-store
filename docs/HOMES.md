@@ -5,7 +5,7 @@
 
 ## Where the homes' doors come from
 
-The user decided on 2026-12-28: "take all the homes which are available and working on keys."
+The maintainer decided on 2026-12-28: "take all the homes which are available and working on keys."
 
 | What | Where it comes from |
 |---|---|
@@ -16,7 +16,7 @@ The user decided on 2026-12-28: "take all the homes which are available and work
 | The table of doors in the game (`DOOR_TABLE`) and the numbers of seven of Belville's doors in it | Found and read here (copy `roam2`) |
 
 A build for tests writes down every door it can see near one of these homes: number, position, flags ("shop doors: before"). A line measured so takes the
-place of the one from KEYS and gets the word `measured`. What is still from KEYS on the day of publishing is the user's decision.
+place of the one from KEYS and gets the word `measured`. What is still from KEYS on the day of publishing is the maintainer's decision.
 
 ## What was seen in the game
 

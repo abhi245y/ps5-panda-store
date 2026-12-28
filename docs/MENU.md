@@ -1,7 +1,9 @@
 # The shop's menu on the PS5
 
-State, 2026-12-26: **seen in the game** (build 7127da6, runs 2 to 4 in diary/RUNS.md): pages, real names, real prices, $5,077. Driven by test
-keys only; nothing can be bought. Since then, not yet on the PS5: the second window, the game's own button pictures, the vehicle values.
+State, 2026-12-26: **seen in the game** (build 7127da6, runs 2 to 4 in [diary/RUNS.md](diary/RUNS.md)): pages, real names, real prices, $5,077. Driven by test
+keys only at that time, and nothing could be bought yet. Since then, tried on the PS5: buying cars, garages, one home and one business share, and the
+photographs, by a virtual controller (a program that presses buttons). The diary records no check of the game's own button pictures
+or the vehicle values on the PS5.
 
 ## How it works
 
@@ -44,7 +46,7 @@ Two checks that KEYS does not have (2026-12-26):
 ## Sources
 
 The way through the display's movie, the five functions, the place of the hook and the way to find the movie are from the
-owner's own project KEYS (`ps5-homestead`: ENGINE.md, GAME-UI.md; facts and notes, own code here). Checked again here:
+KEYS project (`ps5-homestead`: ENGINE.md, GAME-UI.md; facts and notes, own code here). Checked again here:
 
 | What | Offset (01.002.001) | Checked |
 |---|---|---|
@@ -59,7 +61,7 @@ KEYS stays a clean-room project: nothing of PandaMart goes there.
 
 ## Trying it without a PS5
 
-- `mod/test-split.sh modsave,menu` runs the pages, the list and the helper's drawing with a stand-in movie
+- `PS5_PARTS=modsave,menu` with `fakesplit` ([OFFLINE.md](OFFLINE.md)) runs the pages, the list and the helper's drawing with a stand-in movie
   (`mod/src/fakemovie.rs`), which stops at anything the real one could not use and at anything still on the screen at the end.
 - `PS5_LISTS=folder` keeps every list, `tools/drawlist.py` makes pictures of them. `PS5_KEYS` says what is pressed.
 - In the game: `LARP_PARTS=modsave,menu` and `LARP_TEST_KEYS=open@20|down@22|ok@24|back@27|close@30` in phonemod.ini.
@@ -104,15 +106,13 @@ only classes that were in use when the copy was made can be created there. So th
   some starts, on others not. So this asks once for 256 KB: two places, each with one texture made once. The next photograph is written into the place that
   is not shown. Nothing is given back while the game runs, so nothing can point at memory that is gone. A new start in the same run of the game finds its
   dictionary again and takes the places over. Refused, or anything looks different from KEYS' notes: no photographs in that run, the rest of the menu stays.
-- **Only the PS5 can answer** whether the new dots show in a loader that already has its picture: KEYS never wrote over a texture in use. The third photograph
-  of a run is the first that needs it. If the old one stays, the way out is a texture for each photograph shown.
-- **The file:** `tools/photos.py` makes `photos.bin` (30 MB, 246 photographs: vehicles, buildings, pets and the few others) out of the release's `catalog` folder, on the
-  laptop. It belongs into /data/pandamart. Neither goes into this repository, and whether it may go out with an alpha is a question for the user (diary/PLAN.md).
+- **Writing over a place** works: in run 6 the right photograph showed also where a place had been written over ([diary/RUNS.md](diary/RUNS.md)).
+- **The file:** `ps5/tools/photos.py` makes `photos.bin` (30 MB, 246 photographs: vehicles, buildings, pets and the few others) out of the release's `catalog` folder, on your
+  computer. It belongs into /data/pandamart. Neither goes into this repository, and whether it may go out with an alpha is a question for the maintainer ([diary/PLAN.md](diary/PLAN.md)).
 
 ## The controller: design
 
-In the code since 2026-12-27 (`split/pad.rs` in the game, `mod/src/hands.rs` in the payload), tried in the game with a virtual pad in run 12b. The user has seen pictures of the menu
-and wants this before homes and businesses. `LARP_PAD=look`: the hook only counts. `LARP_PAD=on`: the menu takes the pad while it shows. Neither: no hook.
+In the code since 2026-12-27 (`split/pad.rs` in the game, `mod/src/hands.rs` in the payload), tried in the game with a virtual pad in run 12b. `LARP_PAD=look`: the hook only counts. `LARP_PAD=on`: the menu takes the pad while it shows. Neither: no hook.
 
 **Where.** The game reads each pad at 0x84123b0 through the import slot 0xa3ea780 (one other caller, 0x6f52802). Its caller takes the answer 0
 as "well" and then looks at "connected" (+0x4c): the kind that gives the present state, not a count of readings, so the name noted earlier, scePadRead, was wrong. Replacing that pointer is a
@@ -155,7 +155,7 @@ the menu would also act in the game.
 | Payload stopped in order | flag off, buttons let go or 2 s, pointer put back, only then the helper goes: the same order as the screen's hook |
 | Payload killed | the beat stops, given back after 500 ms; the hook stays and only passes on |
 
-**Opening.** On the PC the page opens with the phone. Here two buttons together open it and close it, `LARP_PAD_OPEN=r3+down` until the user chooses (right is "detonate explosives" on foot) (KEYS has
+**Opening.** On the PC the page opens with the phone. Here two buttons together open it and close it, `LARP_PAD_OPEN=r3+down` unless the settings say otherwise (right is "detonate explosives" on foot) (KEYS has
 L3+R3). The game sees those two as well, once, when it opens. It opens only on foot, alive, free, in no cutscene; when that ends the menu closes.
 
 **Seen in run 12a:** 30 readings a second of one pad, never two at once, from many threads. A reading counts only when no newer one of that pad has begun
@@ -179,14 +179,12 @@ without the mod ("went on without the mod" in the log). Nothing to change.
 ## Not there yet
 
 - **The controller** works in the game with a virtual pad (run 12b); the real one is not tried yet: "The controller: design" below.
-- **Buying and settings, all but two.** Select works for road vehicles ("Buy", "Buy another") and for the list in My Vehicles (refresh, next,
-  previous); not yet pressed in the game. Every other row that would buy, call, open a link or change a setting is grey, says "Not in this test version yet"
+- **Some rows.** A row that would buy, call, open a link or change a setting and is not let in yet is grey, says "Not in this test version yet"
   and its press is left out (`menu.rs`, `works`). One part after another is let in there once it is proven.
-- **Photographs** are built and not yet tried on the PS5: "Photographs" above.
 
 ## What FruitBasket would make easier
 
 FruitBasket (GPL-3.0; notes only, no code of it is here) lets a mod add a real app to the game's phone: lists, focus, buttons,
 back and sounds come from the game. With it this file's points 2 to 4 and the controller would not be needed, and the shop would
 look as on the PC. Against it: the player needs FruitBasket as well, and its licence question (diary/PLAN.md, "Licences") is the
-owner's to decide.
+maintainer's to decide.

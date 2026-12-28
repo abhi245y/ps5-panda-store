@@ -125,6 +125,10 @@ fn matches_position(at: [f32; 3], xy: u64) -> bool {
 /// # Safety
 /// Must run on the shop's native script thread with the current title image.
 pub(crate) unsafe fn mark(image: usize, key: u32) {
+    // Nor by a test's key: see install.
+    if cfg!(feature = "ps5") {
+        return;
+    }
     let Some(at) = target(key) else {
         menu::status("This listing has no confirmed entrance.");
         return;

@@ -420,7 +420,8 @@ impl State {
             last_sweep: None,
             recent_road: Vec::new(),
             reserve_phase: 0,
-            marks: parse("LARP_BRIBES_WAYPOINT").into_iter().map(|(a, t)| (a, t, false)).collect(),
+            // Not on the PS5: see shopwaypoint::install.
+            marks: parse("LARP_BRIBES_WAYPOINT").into_iter().filter(|_| !cfg!(feature = "ps5")).map(|(a, t)| (a, t, false)).collect(),
             probes: parse("LARP_BRIBES_PROBE").into_iter().map(|(a, t)| (a, t, false)).collect(),
             arms: parse("LARP_BRIBES_ARM").into_iter().map(|(a, t)| (a, t, false)).collect(),
             score: 0,
