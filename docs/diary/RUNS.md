@@ -435,12 +435,22 @@ Slot 14 may be written over; slots 1 to 13 not. Stop: a sum that is not the expe
 - The game set its clock back by 2 to 22 of its seconds four times in the same world; the mod took it for a load. Now it does not (`only_the_clock`), the journal notes it.
 - The game's own sponsor pays $20,000 some minutes after slot 14 is loaded.
 
-## Run 23: the way as a player goes it (needs GRANTED, about 45 minutes, nothing bought, nothing saved by hand)
-Player build 2133b96: the test tools are not in it, `../payload/build.sh` looks for them.
-1. Slot 14, the payload as a player sends it. From the penthouse to the street on foot; run 17 saw a car lift with "Street". Not found in 12 minutes: that is the finding.
-2. The Thrax by the phone or a taxi, to the salon, collect. Then to the motel room, in and out.
-3. In the log: a clock set back is the same world.
-Stop: a sum that is not the expected one, a crash.
+## Run 23, 2026-12-28 11:12-12:05, PS5 A (13.00, 01.002.001), player build 2133b96, nothing bought, nothing saved by hand: passed, no crash
+The way as a player goes it, without any test tool. Every sum in the log adds up:
+
+| What | Cash the mod reads |
+|---|---|
+| slot 14 loaded | $998,609,472 (and $2,000,000 that are the other character's) |
+| the game's own sponsor, +$20,000 | $998,629,472 |
+| first taxi, $72 | $998,629,400 |
+| collected at Salon Belle, +$739 | $998,630,139 |
+| second taxi, $204 on the phone's screen, 4.05 miles | $998,629,935 |
+
+- Out of the penthouse on foot: past the lion, the passage beside it, the red heart, the doors "SKY GARAGE", left of them hold Cross "Call my vehicle". About 3.5 minutes.
+- Motel room at Port Gellhorn: in after 8.1 s, out after 0.7 s to the place he came from. It is dark at night; the mod adds no lamps there.
+- Slot loaded again at the end: the money and what he owns are that save's.
+- The mod's longest step 135 ms, inside the penthouse; up to 18 steps of 50 ms and more in a minute there. The game itself stood still for 6.8 ms at most.
+- The game went on after the mod was ended by the stop file.
 
 Known and left (Codex 75 and 78): a refund that comes in two parts, with the clock set back, a save and the end of the game all at that moment: the player is told, the rest does not come by itself. And
 money earned that is exactly a price, spent within seconds, with the clock set back onto the second of an older save: that save gets the purchase.
