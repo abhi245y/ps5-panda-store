@@ -26,7 +26,8 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 
 | Not tried yet |
 | --- |
-| The other homes, garages and businesses. |
+| Going into these 17 homes: Bayside Apartment, Key Lento House, Key Lento Beach House, Watson Bay House, Vice Seven Condo, Vice Seven Sky Loft, Port Gellhorn Motel Suite, Star Point House, Little Cuba Upstairs, Starfish Island Mansion, Lake Tallaloko Bungalow, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. |
+| Most garages and businesses. |
 | Business upgrades. |
 | Motorbikes and service vehicles. |
 | A real controller. The tests pressed the buttons with a program. |
