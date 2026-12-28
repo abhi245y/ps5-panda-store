@@ -282,13 +282,16 @@ struct Side {
     text: String,
     /// The photograph, once it is in the game (photos.rs): its dictionary and its number there.
     picture: Option<(i64, i32)>,
+    /// None yet, and its place says so: beside the other homes the window would jump, and its own page looks unfinished.
+    waits: bool,
 }
 
 /// The bar's full length: a round number a little above the fastest car of the shop's list.
 const FASTEST: f32 = 200.0;
 
 /// `c` with what the game says of it. None when beside its own page there is only the name left to say.
-fn side(c: app::Chosen, specs: super::specs::Specs, picture: Option<(i64, i32)>) -> Option<Side> {
+/// `photos`: there are photographs in this run.
+fn side(c: app::Chosen, specs: super::specs::Specs, picture: Option<(i64, i32)>, photos: bool) -> Option<Side> {
     let mut facts = Vec::new();
     if let Some(v) = specs.class {
         facts.push(("Class".to_owned(), v.to_owned(), None));
@@ -312,15 +315,16 @@ fn side(c: app::Chosen, specs: super::specs::Specs, picture: Option<(i64, i32)>)
     }
     let (price, owned) = (c.price, c.owned);
     let price = if owned.as_deref() == Some(price.as_str()) || price.starts_with("Owned") { String::new() } else { price };
-    let bare = c.page && facts.is_empty() && picture.is_none();
-    (!bare).then(|| Side { key: c.key, kicker: c.group, title: c.name, price, owned, facts, text: text.join(" "), picture })
+    let waits = photos && picture.is_none() && c.group == "Homes";
+    let bare = c.page && facts.is_empty() && picture.is_none() && !waits;
+    (!bare).then(|| Side { key: c.key, kicker: c.group, title: c.name, price, owned, facts, text: text.join(" "), picture, waits })
 }
 
 fn beside(s: &mut Sheet, d: &Side) {
     let [px, py, pw, most] = SIDE;
     let (x, w) = (px + EDGE, pw - 2.0 * EDGE);
     let photo = [px + 24.0, py + 28.0, pw - 48.0, (pw - 48.0) * 9.0 / 16.0];
-    let head = if d.picture.is_some() { photo[1] + photo[3] + 18.0 } else { TOP };
+    let head = if d.picture.is_some() || d.waits { photo[1] + photo[3] + 18.0 } else { TOP };
     let facts: f32 = d.facts.iter().map(|f| if f.2.is_some() { 66.0 } else { 48.0 }).sum();
     let begin = head + 98.0 + if d.price.is_empty() && d.owned.is_none() { 0.0 } else { 48.0 };
     let mut lines = wrap(&words(&d.text), NOTE, w / 1.04);
@@ -338,8 +342,15 @@ fn beside(s: &mut Sheet, d: &Side) {
     let tall = (begin + facts + text + 28.0 - py).min(most);
     s.fill([px, py, pw, tall], 18.0, BACK);
     s.fill([px + 18.0, py, pw - 36.0, 4.0], 0.0, SOLID | GREEN);
-    if let Some((dictionary, texture)) = d.picture {
+    if d.picture.is_some() || d.waits {
         s.fill(photo, 0.0, 0xff15_171c);
+    }
+    if d.waits {
+        let say = "No photograph yet";
+        let wide = width(say, 24, false);
+        s.text([photo[0] + (photo[2] - wide) / 2.0, photo[1] + photo[3] / 2.0 - 17.0, wide + 8.0, 34.0], 24, DIM, LEFT, false, say);
+    }
+    if let Some((dictionary, texture)) = d.picture {
         s.0.picture = Picture { dictionary, texture, wide: super::photos::WIDE, high: super::photos::HIGH, x: photo[0], y: photo[1], w: photo[2], h: photo[3] };
     }
     s.text([x, head, w, 30.0], 23, GREEN, LEFT, false, &d.kicker);
@@ -911,7 +922,7 @@ pub(crate) fn tick(image: usize) {
         // SAFETY: on the work thread within a tick.
         let beside = page.as_ref().filter(|_| !first).and_then(|_| app::at_cursor()).map(|c| unsafe { (super::specs::of(image, c.key), c) }).and_then(|(v, c)| {
             let picture = super::photos::show(image, c.key);
-            side(c, v, picture)
+            side(c, v, picture, super::photos::any())
         });
         if moved || changed || beside != st.side {
             st.side = beside.clone();
@@ -1002,6 +1013,7 @@ mod tests {
             facts: (0..n % 9).map(|i| (format!("Fact {i}"), "V".repeat(40), (i % 2 == 0).then_some(3.0))).collect(),
             text: "Words of the shop. ".repeat(n % 100),
             picture: (n % 4 < 2).then_some((9, 1)),
+            waits: n % 4 == 2,
         }
     }
 
@@ -1064,13 +1076,19 @@ mod tests {
     fn beside_an_entrys_own_page_only_the_price_is_said_again() {
         let c = app::Chosen { key: 1, name: "Comet".into(), group: "Cars".into(), price: "$100".into(), owned: None, about: "A car.".into(), lines: vec!["Doors: 2.".into(), "It is fast.".into()], picture: None, page: false };
         let v = crate::ps5::specs::Specs { class: Some("Sports car"), mph: Some(174), kg: Some(1700) };
-        let d = side(c.clone(), v, None).unwrap();
+        let d = side(c.clone(), v, None, true).unwrap();
         assert_eq!((d.facts.len(), d.text.as_str(), d.price.as_str()), (4, "A car. It is fast.", "$100"));
         let c = app::Chosen { page: true, ..c };
-        assert_eq!(side(c.clone(), Default::default(), None), None);
-        assert!(side(c.clone(), Default::default(), Some((9, 1))).is_some(), "a photograph alone is worth the window");
-        let d = side(c, v, None).unwrap();
+        assert_eq!(side(c.clone(), Default::default(), None, true), None);
+        assert!(side(c.clone(), Default::default(), Some((9, 1)), true).is_some(), "a photograph alone is worth the window");
+        let d = side(c.clone(), v, None, true).unwrap();
         assert_eq!((d.facts.len(), d.text.as_str(), d.price.as_str()), (3, "", "$100"));
+        // A home without a photograph keeps its place, on its own page too; without any photographs there is no such place.
+        let home = app::Chosen { group: "Homes".into(), ..c };
+        let l = sheet(&Page::default(), side(home.clone(), Default::default(), None, true).as_ref());
+        assert!(written(&l).contains("No photograph yet"));
+        assert!(!side(home.clone(), Default::default(), Some((9, 1)), true).unwrap().waits);
+        assert_eq!(side(home, Default::default(), None, false), None);
     }
 
     const ASTEROPE: u32 = 0xcac3_4113;
