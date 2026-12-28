@@ -470,12 +470,14 @@ mod tests {
             loaded(&[], 1_000, 10_000, ME);
             let mut w = World { clock: 1_000 + after, cash: 10_000, cars: 1, others: 0 };
             // After each step: the world that a save would hold, and the file.
-            let mut seen = vec![(w, std::fs::read_to_string(&file).unwrap())];
+            let mut seen = vec![(w, std::fs::read_to_string(&file).unwrap(), 0)];
             for (i, step) in steps.iter().enumerate() {
                 w.clock += 5;
                 if i == *hitch {
                     w.clock -= 27;
                     super::super::set_back(w.clock);
+                    // Saved just before that was seen.
+                    seen.push((World { clock: w.clock - 10, ..w }, std::fs::read_to_string(&file).unwrap(), i));
                 }
                 match *step {
                     Begin(key, price) => begin_at(w.clock, w.cash, key, price, w.of(key)).unwrap(),
@@ -493,10 +495,10 @@ mod tests {
                 if !matches!(step, Cash(_) | Item(_)) {
                     w.note();
                 }
-                seen.push((w, std::fs::read_to_string(&file).unwrap()));
+                seen.push((w, std::fs::read_to_string(&file).unwrap(), i + 1));
             }
-            for (saved, (world, _)) in seen.iter().enumerate() {
-                for (ended, (_, text)) in seen.iter().enumerate().skip(saved) {
+            for (saved, (world, _, after_step)) in seen.iter().enumerate() {
+                for (ended, (_, text, ended_step)) in seen.iter().enumerate().skip(saved) {
                     for late in [0, 25_000] {
                         std::fs::write(&file, text).unwrap();
                         for again in 0..3 {
@@ -505,7 +507,7 @@ mod tests {
                             let (back, told) = w.load(&f, late);
                             // Known: a part of a refund had come and the game ended in that very moment. Never too much, and it is said.
                             if told {
-                                assert!(**way == "refunded in two parts" && saved == 5 && ended == 5 && back == 0, "{at}: only told");
+                                assert!(**way == "refunded in two parts" && *after_step == 5 && *ended_step == 5 && back == 0, "{at}: only told");
                                 continue;
                             }
                             assert_eq!(w.worth() + i64::from(back), 10_000, "{at}: {}", std::fs::read_to_string(&file).unwrap());
