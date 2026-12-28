@@ -42,7 +42,9 @@ def at(folder, rva, n):
             if start <= rva + GAME < end:
                 with p.open("rb") as f:
                     f.seek(rva + GAME - start)
-                    return f.read(n)
+                    b = f.read(n)
+                    assert len(b) == n, p
+                    return b
 
 
 def table(name, items, width):

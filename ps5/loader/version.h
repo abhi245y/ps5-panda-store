@@ -30,7 +30,7 @@ static bool look_at(uint32_t at, uint32_t size, uint32_t piece, const uint32_t *
     return true;
 }
 /* Nine pieces of ten are ours. The log gets the places that are not. */
-static bool mostly_ours(const char *what, uint32_t at, uint32_t piece, const bool *other, int count) {
+static bool mostly_ours(const char *what, uint32_t at, uint32_t size, uint32_t piece, const bool *other, int count) {
     int sum = 0, lines = 0;
     for (int i = 0; i < count; ++i) sum += other[i];
     say("%d of %d pieces of the game's %s are not as in our 01.002.001", sum, count, what);
@@ -38,7 +38,8 @@ static bool mostly_ours(const char *what, uint32_t at, uint32_t piece, const boo
         if (!other[i]) continue;
         int from = i;
         while (i + 1 < count && other[i + 1]) ++i;
-        say("  other %s from %#x to %#x", what, at + (uint32_t)from * piece, at + (uint32_t)(i + 1) * piece);
+        uint32_t end = (uint32_t)(i + 1) * piece;
+        say("  other %s from %#x to %#x", what, at + (uint32_t)from * piece, at + (end < size ? end : size));
         ++lines;
     }
     return sum <= count / 10;
@@ -46,9 +47,9 @@ static bool mostly_ours(const char *what, uint32_t at, uint32_t piece, const boo
 /* A patched 01.002.001. The code is full of distances to its data, so code that is mostly ours has its data where we know it. */
 static bool patched_version(const bool other[PAGES]) {
     static bool other_code[BLOCKS];
-    if (!mostly_ours("data", TABLES, PAGE, other, PAGES)) { tell(OTHER, which_game); return false; }
+    if (!mostly_ours("data", TABLES, TABLES_SIZE, PAGE, other, PAGES)) { tell(OTHER, which_game); return false; }
     if (!look_at(0, TABLES, BLOCK, code_sums, other_code, 0)) return false;
-    if (!mostly_ours("code", 0, BLOCK, other_code, BLOCKS)) { tell(OTHER, which_game); return false; }
+    if (!mostly_ours("code", 0, TABLES, BLOCK, other_code, BLOCKS)) { tell(OTHER, which_game); return false; }
     int changed = 0, count = sizeof(places) / sizeof(*places);
     for (int i = 0; i < count; ++i) {
         unsigned char now[64];
