@@ -1193,7 +1193,9 @@ fn live_tick(image: usize, handler: usize, now: u64) {
             let mut lines = vec![if n > 1 { format!("You own {n} of these.") } else { "You own one of these.".to_owned() }];
             if let Some(k) = crate::shopvalet::action_key(e.key) {
                 let mut action = crate::shopvalet::live(e.key);
-                lines.append(&mut action.lines);
+                if !cfg!(feature = "ps5") {
+                    lines.append(&mut action.lines); // about the valet; on the PS5 the listing's own text says how to get it
+                }
                 live.push((k, action));
             }
             menu::Live {
