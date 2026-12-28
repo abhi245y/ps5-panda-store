@@ -1,6 +1,6 @@
 #!/bin/sh
 # Links libphonemod.a for the PS5 into the flat image the loader places.
-# Usage: link.sh LIBRARY ENTRY [OUT folder]. See ../ingame/build.sh for the why of each step.
+# Usage: link.sh LIBRARY ENTRY [OUT folder].
 set -eu
 . "${PANDA_ENV:-/dev/null}"
 here=$(cd "$(dirname "$0")" && pwd); rust=$1; entry=$2; out=${3:-$here/target}; lib=$PS5_PAYLOAD_SDK/target/lib

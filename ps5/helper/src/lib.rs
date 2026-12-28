@@ -84,7 +84,7 @@ fn free() -> u64 {
 }
 
 /// Maps the payload's file where the payload has it. Once, at the first hook call. Of the four ways tried in the
-/// game (../../ingame, 2026-12-25) this is the one it allows, and it takes nothing of the game's own memory.
+/// game this is the one it allows, and it takes nothing of the game's own memory.
 fn join() -> bool {
     let want = CONTROL.shared.load(Relaxed) as *mut c_void;
     // SAFETY: a path; then a new mapping whose address is only a wish, given back when it is another.

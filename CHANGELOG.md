@@ -11,15 +11,19 @@ Works in tests on a PS5 (system software 13.00, GTA VI 01.002.001):
 - Money from the business.
 - Go into eight homes and one garage. The wait at the door is gone (it was 8 seconds).
 - A menu with prices, details and photographs, opened with R3 and down.
+- My Vehicles lists the vehicles that are yours, also those standing outside.
 
 Written, not yet tried in the game:
 
 - The other 12 of the 26 homes. Nine homes open by their own real doors; three of those have been tried.
-- My Vehicles lists the vehicles that are yours, also those standing outside.
+- Homes show their own names on the map, not only "Safehouse".
+- Hints at a door stay on the screen and no longer blink every 8 seconds. How to get out is said once.
 - Quicker scrolling through long lists; L1 and R1 skip 8 rows.
 - Upgrades of a business.
 - Most of the 17 garages and 14 businesses have not been visited one by one.
 
 Safety: the mod copies your saves before its first start and refuses other versions of the game.
+
+The licences of all libraries in the program are listed in the file `LICENSES/LIBRARIES.txt`.
 
 Not there: the app on the game's own phone, furniture, staff, pets, guards, services, boats and aircraft, building a house, buying PandaMart itself, a bought car standing in its garage, a waypoint button.

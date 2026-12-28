@@ -199,8 +199,6 @@ struct App {
     repeat: Option<(u32, Instant, Instant)>,
     notice: Option<(String, Instant)>,
     notice_refused: bool,
-    /// What was asked for last that costs money, and when.
-    paid: Option<(u32, Instant)>,
     /// The number of the shop's status line last shown.
     status_seen: u64,
     /// The app's icon shows on the phone's home screen (the app closed),
@@ -1163,19 +1161,6 @@ mod navigation_tests {
     }
 
     #[test]
-    fn a_press_too_many_buys_no_second_car() {
-        let (mut app, t) = (App::default(), Instant::now());
-        let ms = |n| t + Duration::from_millis(n);
-        assert!(app.pays(1, t));
-        assert!(!app.pays(1, ms(300)));
-        assert!(!app.pays(1, ms(1400)), "a press that does not count does not move the time either");
-        assert!(app.pays(1, ms(1600)), "Buy another");
-        assert!(app.pays(2, ms(1700)), "something else");
-        app.notice_refused = true;
-        assert!(app.pays(2, ms(1800)), "after a refusal at once");
-    }
-
-    #[test]
     fn buying_pandamart_requires_a_fresh_second_press_at_the_displayed_price() {
         let mut app = App { level: Level::Item, item: shop::PANDAMART, held: CONFIRM, ..Default::default() };
         let quote = Some(500_000_000);
@@ -1333,21 +1318,6 @@ fn moved(at: usize, n: usize, act: u32) -> usize {
     }
 }
 
-/// The same thing is asked for again only after this time: "Buy another" stands under the cursor as soon as the first is paid, and
-/// a press too many would buy a second car. After a refusal at once.
-const TWICE: Duration = Duration::from_millis(1500);
-
-impl App {
-    /// Whether a press on something with a price counts.
-    fn pays(&mut self, key: u32, now: Instant) -> bool {
-        let twice = !self.notice_refused && self.paid.is_some_and(|(k, at)| k == key && now.duration_since(at) < TWICE);
-        if !twice {
-            self.paid = Some((key, now));
-        }
-        !twice
-    }
-}
-
 fn act_on(act: u32) {
     let action = with(|a| a.pandakea.as_mut().map(|browser| browser.act(act, &shop::furniture::store())));
     if let Some(action) = action {
@@ -1451,7 +1421,7 @@ fn act_on(act: u32) {
                     a.item = to;
                     a.item_at = 0;
                 } else if act & CONFIRM != 0 {
-                    if let Some(x) = live.get(a.item_at).filter(|x| x.value.is_none() || a.pays(x.key, Instant::now())) {
+                    if let Some(x) = live.get(a.item_at) {
                         let name = groups.iter().flat_map(|g| &g.items).find(|i| i.0 == a.item).map_or_else(|| title_of(a.item), |i| i.1.clone());
                         shop::ask(x.key);
                         let mut what = tr(&x.label).to_lowercase();

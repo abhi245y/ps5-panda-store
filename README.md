@@ -16,6 +16,9 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | You can call a bought car with the game's own phone (Scooter Bros, My Vehicles, Request) and get in. Three cars were tried. |
 | You can buy a garage. It is still owned after a restart. |
 | You can go in and out of McClane Garage. |
+| The shop refuses a car if you have no free garage spot. It takes no money then. |
+| My Vehicles lists the vehicles that are yours. A car that stands outside still shows "Yours". |
+| In one test on a normal story save, we bought a garage, a car and a motel on the same day. The player then died, we saved by hand and we restarted the game. All three were still owned. |
 | You can buy homes at the exact price. 14 of 26 were tried. |
 | You can go into these homes: Leonida Keys Trailer, Port Gellhorn Motel Room, Gellhorn Motor Lodge, Pegassi Penthouse, East Grace House and RASPUTIN's vacation home (hold Triangle). |
 | You can go into 10th Ave Apartment and 9th Ave House. Their real doors open. |
@@ -33,7 +36,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | A real controller. The tests pressed the buttons with a program. |
 | Other system software. |
 | Sessions of many hours. |
-| These newest changes since the last run: the list of your own vehicles under My Vehicles, "Yours" on a car that stands outside, and quicker scrolling. |
+| The three newest changes: the names of homes on the map, the hint at a door that no longer blinks, and quicker scrolling with L1 and R1. |
 
 | Does not work or is missing |
 | --- |
@@ -45,6 +48,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | Buying PandaMart itself. |
 | A waypoint button. |
 | Nine homes have no photograph. |
+| The mod gives no warning when a home lies in an area that the police guard in the story. |
 | Other versions of the game are refused. |
 
 ## Known problem
@@ -164,4 +168,4 @@ The older full list of credits is in the repository's history and at the upstrea
 
 ## Licence
 
-GPL-3.0-or-later. See [LICENSE](LICENSE). Leering's own files in PandaMart are under the MIT licence: [LICENSES/PandaMart-MIT.txt](LICENSES/PandaMart-MIT.txt). [LICENSES/PandaMart-NOTICE.txt](LICENSES/PandaMart-NOTICE.txt) is the notice of PandaMart version 8, unchanged; it lists which files these are and what else the source comes from.
+GPL-3.0-or-later. See [LICENSE](LICENSE). Leering's own files in PandaMart are under the MIT licence: [LICENSES/PandaMart-MIT.txt](LICENSES/PandaMart-MIT.txt). [LICENSES/PandaMart-NOTICE.txt](LICENSES/PandaMart-NOTICE.txt) is the notice of PandaMart version 8, unchanged; it lists which files these are and what else the source comes from. [LICENSES/LIBRARIES.txt](LICENSES/LIBRARIES.txt) lists the libraries built into the program, with their licences.
