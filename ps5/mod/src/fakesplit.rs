@@ -32,8 +32,30 @@ fn shared(n: usize) -> *mut u8 {
 
 /// Where a native was given an address that means nothing to the game.
 static UNMARKED: Mutex<BTreeMap<(usize, usize), u32>> = Mutex::new(BTreeMap::new());
+/// PS5_OTHER="20:3b287f7e:NEW": after 20 s another save is in play; the ids of the first one have the first number in
+/// them, those of the other one the second.
+fn other_save() -> Option<(f32, [u32; 2])> {
+    let text = std::env::var("PS5_OTHER").ok()?;
+    let mut parts = text.split(':');
+    let when = parts.next().unwrap().parse().unwrap();
+    Some((when, [(); 2].map(|()| u32::from_str_radix(parts.next().expect("seconds:old:new"), 16).unwrap())))
+}
+/// Natives that were asked about a thing of the first save, by the world it was in: before the mod had taken the second
+/// one, and after.
+static OLD_THINGS: Mutex<[BTreeMap<usize, u32>; 2]> = Mutex::new([BTreeMap::new(), BTreeMap::new()]);
 pub fn only_shared(at: usize, args: &[u64]) {
     let base = MAPPED.load(Relaxed);
+    static OTHER: std::sync::LazyLock<Option<(f32, [u32; 2])>> = std::sync::LazyLock::new(other_save);
+    if let Some((_, [old, _])) = *OTHER {
+        let world = usize::from(crate::modsave::generation() > 1 && crate::modsave::ready());
+        for &v in args.iter().filter(|v| (base..base + SHARED_BYTES - 16).contains(&(**v as usize))) {
+            // SAFETY: inside the shared memory; an id is four numbers, the third is the save's.
+            let id = unsafe { (v as *const [u32; 4]).read_unaligned() };
+            if id[0] == 0x8000_0000 && id[1] == 0 && id[2] == old {
+                *OLD_THINGS.lock().unwrap()[world].entry(at).or_default() += 1;
+            }
+        }
+    }
     for (i, &v) in args.iter().enumerate() {
         let v = v as usize;
         let mut out = 0u8;
@@ -543,7 +565,13 @@ fn the_mod_runs_beside_the_game() {
             // PS5_PAUSE="8-11": the game runs no script then, as in its own pause menu, but still reads the pad.
             let pause = std::env::var("PS5_PAUSE").ok().map(|p| p.split_once('-').map(|(a, b)| a.parse().unwrap()..b.parse().unwrap()).unwrap());
             let began = Instant::now();
+            let mut other = other_save();
             while Instant::now() < end {
+                // SAFETY: an atomic in the mapped channel. Between two ticks, as a load is for the mod.
+                if let Some((_, [old, new])) = other.filter(|o| began.elapsed().as_secs_f32() > o.0 && unsafe { (*c).turn.load(Acquire) } == IDLE) {
+                    println!("another save: {} places changed", copygame::another_save(old, new));
+                    other = None;
+                }
                 let one = Instant::now();
                 if !pause.as_ref().is_some_and(|p: &std::ops::Range<f32>| p.contains(&began.elapsed().as_secs_f32())) {
                     hook(c);
@@ -619,6 +647,18 @@ fn the_mod_runs_beside_the_game() {
         println!("UNMARKED ADDRESS: {name} argument {arg}, {n} times");
     }
     println!("ticks: {}, slowest tick: {} us", outside::TICKS.load(Relaxed), CONTROL.slowest.load(Relaxed));
+    if other_save().is_some() {
+        let old = OLD_THINGS.lock().unwrap();
+        let name = |at: &usize| names.iter().find(|n| n.1 + base == *at).map_or("?", |n| n.0);
+        println!("things of the first save asked for: {} times before", old[0].values().sum::<u32>());
+        for (at, n) in &old[1] {
+            println!("OLD SAVE: {} was asked for a thing of the first save, {n} times", name(at));
+        }
+        // An answer's buffer is asked with again as it is: only what goes in counts, so `out` arguments are cleared by their callers.
+        assert!(old[0].values().sum::<u32>() > 0, "the first save's number is not the one given");
+        assert!(crate::modsave::generation() > 1, "the mod did not see the other save");
+        assert!(old[1].is_empty(), "something of the first save is still in use");
+    }
     if let Some(p) = &journal {
         std::fs::copy(folder.join("journal.txt"), p).unwrap();
     }

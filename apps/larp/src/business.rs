@@ -639,7 +639,7 @@ pub(crate) fn daily_outstanding() -> bool {
 /// # Safety
 /// Called on the script thread by modsave with its save guard held and
 /// the active inventory sampled between money requests.
-pub(crate) unsafe fn deposit_due(image: usize, inventory: u32, all: &[crate::shop::Item], now: u64) -> Option<Vec<crate::shop::Item>> {
+pub(crate) unsafe fn deposit_due(image: usize, inventory: u32, now: u64) -> Option<Vec<crate::shop::Item>> {
     if OFF.load(Ordering::Relaxed) || !CHECKED.load(Ordering::Relaxed)
         || !crate::modsave::ready() || menu::world_ms().is_none() {
         return None;
@@ -668,6 +668,7 @@ pub(crate) unsafe fn deposit_due(image: usize, inventory: u32, all: &[crate::sho
     }
     // SAFETY: same idle inventory, still in the save guard. No second
     // destination for a short, missing or refused request.
+    let all = &unsafe { crate::shopmoney::stacks(image, inventory) };
     match unsafe { daily::begin(image, inventory, all, due, now) } {
         Some(daily::Start::Extended(paid, after)) => {
             booked(s, &batch, paid, due, clock);

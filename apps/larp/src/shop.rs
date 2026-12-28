@@ -967,6 +967,16 @@ pub(crate) mod slow {
     thread_local! {
         static NOW: Cell<Option<(&'static str, Instant)>> = const { Cell::new(None) };
         static MOST: Cell<(&'static str, u32)> = const { Cell::new(("", 0)) };
+        /// Per part since the last [`table`]: questions to the game, how often the game went on meanwhile, the longest time.
+        static ALL: std::cell::RefCell<std::collections::BTreeMap<&'static str, [u32; 3]>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+        static ASKED: Cell<[u32; 2]> = const { Cell::new([0; 2]) };
+    }
+
+    fn asked() -> [u32; 2] {
+        #[cfg(feature = "split")]
+        return crate::ps5::outside::asked();
+        #[cfg(not(feature = "split"))]
+        [0; 2]
     }
 
     fn end() {
@@ -975,12 +985,29 @@ pub(crate) mod slow {
             if us > MOST.get().1 {
                 MOST.set((name, us));
             }
+            let (was, now) = (ASKED.get(), asked());
+            ALL.with_borrow_mut(|all| {
+                let row = all.entry(name).or_default();
+                row[0] += now[0].wrapping_sub(was[0]);
+                row[1] += now[1].wrapping_sub(was[1]);
+                row[2] = row[2].max(us);
+            });
         }
     }
 
     pub(super) fn next(name: &'static str) {
         end();
+        ASKED.set(asked());
         NOW.set(Some((name, Instant::now())));
+    }
+
+    /// The parts that asked the game most since the last time, for the log.
+    pub(crate) fn table() -> String {
+        let mut all: Vec<_> = ALL.with_borrow_mut(std::mem::take).into_iter().filter(|r| r.1[0] > 0).collect();
+        all.sort_by_key(|r| std::cmp::Reverse(r.1[0]));
+        let sum = all.iter().fold([0; 2], |s, r| [s[0] + r.1[0], s[1] + r.1[1]]);
+        let parts: Vec<_> = all.iter().take(8).map(|(n, r)| format!("{n} {} {} {}", r[0], r[1], r[2])).collect();
+        format!("{} questions to the game, it went on meanwhile {} times; per part (both, longest us): {}", sum[0], sum[1], parts.join(", "))
     }
 
     /// At the end of a tick: its slowest part and that part's microseconds.
@@ -3853,6 +3880,19 @@ pub(crate) const HOMES: [u32; 11] = [
     0xd6b5_e984, 0xa59c_c17f, 0xe1c8_3441, 0x5cb1_c6eb, 0x5c49_5342, 0xbaaa_e931, 0x0190_d798, 0xeb56_e815, 0x93e5_91d7, 0x0078_45b8, 0xdf58_5731,
 ];
 pub(crate) const SECOND_COLLECTION: u32 = 0xf773_fc77;
+
+/// The item all of a player's things hang on; another playthrough's save has another one.
+///
+/// # Safety
+/// As `call`.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) unsafe fn top_item(image: usize, inventory: u32) -> Option<[u32; 4]> {
+    let mut key = [0u32; 16];
+    let mut out = [0u32; 64];
+    // SAFETY: by contract; both buffers are larger than what the native uses.
+    let ok = unsafe { call(image + GUID_FROM_ITEMID, &[u64::from(inventory), key.as_mut_ptr() as u64, 0x48c5_8e62, 0xa121_2100, out.as_mut_ptr() as u64]) };
+    (ok[0] & 0xff != 0 && out[0] == 0x8000_0000).then(|| [out[0], out[1], out[2], out[3]])
+}
 
 /// The second property collection of this save, if it has one.
 ///

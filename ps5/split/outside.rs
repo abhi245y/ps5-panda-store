@@ -66,6 +66,7 @@ fn wait_for(c: *mut Channel, state: u32) -> bool {
 
 /// One request; `fill` writes its fields. The answer's `ok` and result cells.
 fn ask(c: *mut Channel, op: u32, at: usize, args: &[u64]) -> (bool, [u64; 4]) {
+    ASKED.fetch_add(1, Relaxed);
     // SAFETY: we have the turn, so nobody else uses the fields.
     unsafe {
         (*c).op = op;
@@ -143,9 +144,24 @@ pub fn in_one_go<R>(f: impl FnOnce() -> R) -> R {
         }
     };
     ask_for(STAY);
+    let began = std::time::Instant::now();
     let r = f();
     ask_for(LEAVE);
+    STOOD.fetch_max(began.elapsed().as_micros().min(u128::from(u32::MAX)) as u32, Relaxed);
     r
+}
+
+static ASKED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// How many requests there were, and how often the helper let the game go on during a tick.
+pub fn asked() -> [u32; 2] {
+    // SAFETY: an atomic in the mapped channel.
+    [ASKED.load(Relaxed), channel().map_or(0, |c| unsafe { (*c).late.load(Relaxed) })]
+}
+
+/// The longest time the game's script thread stood still in one [`in_one_go`], in microseconds, since the last question.
+static STOOD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub fn stood() -> u32 {
+    STOOD.swap(0, Relaxed)
 }
 
 /// The native at `at` is called with these (at most four) `args` in `ms` milliseconds, by the helper alone: also when

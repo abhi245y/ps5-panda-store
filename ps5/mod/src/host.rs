@@ -230,6 +230,19 @@ fn tick(folder: &'static str) {
             crate::shop::host_tick();
             let us = began.elapsed().as_micros().min(u128::from(u32::MAX)) as u32;
             let (part, of) = crate::shop::slow::take();
+            // Once a minute: what the mod costs the game.
+            #[cfg(feature = "split")]
+            {
+                static MINUTE: Mutex<Option<(std::time::Instant, [u32; 2])>> = Mutex::new(None);
+                let mut minute = MINUTE.lock().unwrap_or_else(|e| e.into_inner());
+                let (since, slow) = minute.get_or_insert((began, [0; 2]));
+                slow[0] += u32::from(us >= 50_000);
+                slow[1] = slow[1].max(us);
+                if since.elapsed().as_secs() >= 60 {
+                    say(&format!("a minute: {} ticks of 50 ms and more, longest {} us; the game stood still for {} us at most; {}", slow[0], slow[1], outside::stood(), crate::shop::slow::table()));
+                    *minute = None;
+                }
+            }
             // Each new worst one from 2 ms on, so only a few lines.
             if us > CONTROL.slowest.fetch_max(us, Relaxed) && us >= 2_000 {
                 say(&format!("slowest tick so far: {us} us, of that {part} {of} us"));

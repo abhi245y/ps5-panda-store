@@ -323,6 +323,8 @@ pub(crate) fn bed_camera() -> Option<([[f32; 3]; 4], [f32; 3])> {
 /// by the load itself).
 pub(crate) fn reset_lie() {
     wardrobe::reset();
+    // The $1 that makes the game save after sleeping belongs to the world he slept in.
+    *NUDGE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     if let Ok(mut g) = LIE.lock() {
         if let Some(l) = g.as_ref() {
             tracing::info!("home: a load ends the lie-down (stage {})", l.stage);
