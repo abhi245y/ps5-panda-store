@@ -46,7 +46,7 @@ static void say(const char *format, ...) {
 /* A message of the console's own, on the screen: a payload manager shows nothing of what is printed. */
 typedef struct { char reserved[45], message[3075]; } Notice;
 int sceKernelSendNotificationRequest(int, Notice *, size_t, int);
-static bool told; /* whether there was one */
+static bool told, told_why; /* whether there was one, and one that says why it ends */
 static void tell(const char *format, ...) __attribute__((format(printf, 1, 2)));
 static void tell(const char *format, ...) {
     char line[400];
@@ -56,6 +56,7 @@ static void tell(const char *format, ...) {
     va_end(a);
     say("%s", line);
     told = true;
+    told_why |= !strncmp(line, "refused: ", 9);
 #ifndef SELFTEST
     static Notice n;
     memset(&n, 0, sizeof(n));
@@ -340,7 +341,9 @@ static bool known_version(void) {
 }
 /* The right game, reachable, and nobody else at our place. */
 static bool game_ready(void) {
+    say("step: looking for the game");
     if (!find_game()) { tell("refused: GTA VI is not running, or more than one game is"); return false; }
+    say("step: the game is process %d; asking ps5debug", pid);
     if (!connect_debug()) { tell("refused: ps5debug does not answer on port 744"); return false; }
     /* 01.003.001 lies elsewhere. Asked of the list of its memory, not of its code: that must not be read on newer systems. */
     int there = held(GAME, 1);
@@ -352,6 +355,7 @@ static bool game_ready(void) {
     int32_t to_lock = LOCK - (EVENT + 5);
     memcpy(stock + 1, &to_lock, 4);
     if (!same(EVENT, stock, 5)) { tell("refused: another mod (KEYS?) already uses this place"); return false; }
+    say("step: looking at the game's version");
     return known_version();
 }
 /* The image as it must lie in the first free place near the game; sets `base`. */
@@ -386,7 +390,7 @@ static bool hook_in(void) {
     say("placed at %#llx, hooking", (unsigned long long)base);
     hooked = true;
     if (write_game(GAME + EVENT + 1, ours + 1, 4) && same(EVENT, ours, 5)) return true;
-    say("the hook did not go in");
+    tell("refused: the hook did not go in");
     return false;
 }
 /* Only what is ours: another mod may have come after us. */

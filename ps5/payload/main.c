@@ -89,7 +89,7 @@ static _Noreturn void leave(bool ok, const char *what) {
     if (*shared_file) unlink(shared_file);
     show_log();
     say("%s %s", what, ok ? "PASSED" : "FAILED");
-    if (!ok && !told && !game_closed) tell("stopped because of an error. The log says more: /data/pandamart/" LOG_NAME);
+    if (!ok && !told_why && !game_closed) tell("stopped because of an error. The log says more: /data/pandamart/" LOG_NAME);
     _exit(!ok);
 }
 
@@ -107,7 +107,7 @@ static int run_seconds = SECONDS;
 #ifndef SELFTEST
 #include "saves.h"
 static bool with_screen; /* the part `menu` is asked for: only then is the second hook put in */
-static bool with_pad; /* and LARP_PAD=look or on: the third */
+static bool with_pad, pad_on; /* and LARP_PAD=look or on: the third; only `on` opens the menu */
 /* As the system's libraries have them. */
 int sceUserServiceInitialize(void *);
 int sceUserServiceGetForegroundUser(int *);
@@ -131,7 +131,8 @@ static bool saves_kept(void) {
     if (setenv("PANDA_PROFILE", profile, 1)) { tell("refused: %s", strerror(errno)); return false; } /* the mod keeps a journal for each */
     time_t now = time(0);
     struct tm t;
-    if (!gmtime_r(&now, &t) || !strftime(day, sizeof(day), "%Y%m%d-%H%M%S", &t)) return false;
+    if (!gmtime_r(&now, &t) || !strftime(day, sizeof(day), "%Y%m%d-%H%M%S", &t)) { tell("refused: no copy of your saves: the console's time is not known"); return false; }
+    say("step: copying your saves");
     mkdir("/data/pandamart/saves", 0777);
     snprintf(from, sizeof(from), "/user/home/%x/savedata_prospero/%s", (unsigned)user, title);
     snprintf(list, sizeof(list), "/system_data/savedata_prospero/%x/db/user/savedata.db", (unsigned)user);
@@ -187,7 +188,7 @@ static void read_settings(void) {
         *value++ = 0;
         p[strcspn(p, " \t")] = 0;
         if (!strcmp(p, "PS5_SECONDS")) run_seconds = atoi(value);
-        if (!strcmp(p, "LARP_PAD")) { value += strspn(value, " \t"); with_pad = !strncmp(value, "look", 4) || !strncmp(value, "on", 2); }
+        if (!strcmp(p, "LARP_PAD")) { value += strspn(value, " \t"); value[strcspn(value, " \t\r\n")] = 0; pad_on = !strcmp(value, "on"); with_pad = pad_on || !strcmp(value, "look"); }
         if (strcmp(p, "LARP_PARTS")) continue;
         with_screen = false;
         for (p = strtok(value, ",\r\n"); p; p = strtok(0, ",\r\n")) {
@@ -199,7 +200,7 @@ static void read_settings(void) {
     if (run_seconds && (run_seconds < 10 || run_seconds > 600)) run_seconds = 60;
     char span[40] = "until the game is closed";
     if (run_seconds) snprintf(span, sizeof(span), "%d seconds", run_seconds);
-    if (!with_screen || !with_pad) tell("the menu is turned off in " SETTINGS ". Delete that file to get the standard settings back.");
+    if (!with_screen || !pad_on) tell("the menu is turned off in " SETTINGS ". Delete that file to get the standard settings back.");
     say("this run: %s%s", span, with_screen ? with_pad ? ", with the menu on the screen and the controller" : ", with the menu on the screen" : "");
 }
 #endif
@@ -209,14 +210,15 @@ static bool watch(void) {
     const char *why = "the time is up";
     uint32_t state = NEW, error = 0;
     uint64_t f[4] = {0};
-    bool joined = false, off = false;
+    bool joined = false, off = false, waited = false;
+    time_t from = seconds();
     if (!run_seconds) alarm(0);
     for (time_t end = seconds() + run_seconds; !run_seconds || seconds() < end;) {
         usleep(100000);
         show_log();
         if (!alive()) { game_closed = true; say("the game was closed"); return began && !missing; }
         if ( !get(AT(state), &state) || !get(AT(error), &error)) return false;
-        if (state == FAILED) { say("the helper did not get the shared memory: %s (%u)", error ? strerror((int)error) : "another address", error); return false; }
+        if (state == FAILED) { tell("refused: the game did not get the memory it shares with the mod: %s (%u)", error ? strerror((int)error) : "another address", error); return false; }
         if (state == READY && !joined) {
             joined = true;
             say("the helper has the shared memory");
@@ -227,6 +229,13 @@ static bool watch(void) {
             }
 #endif
         }
+#ifndef SELFTEST
+        if (!joined && !waited && seconds() - from >= 30) {
+            waited = true;
+            tell("waits for the game. Load your story until you can walk.");
+            told = false;
+        }
+#endif
         panda_figures(f);
         uint32_t mod = __atomic_load_n(&CONTROL.state, __ATOMIC_ACQUIRE);
         if (mod > RUNNING || f[3]) { off = true; why = mod == REFUSED ? "THE MOD REFUSED TO START" : mod == PANICKED ? "THE MOD PANICKED" : "THE MOD IS OFF"; break; }
@@ -303,7 +312,7 @@ static void screen_in(void) {
     uint64_t ours = base + IMAGE_screen_hook;
     if (!screen_known() || !screen_is(GAME + SCREEN_TAKE)) { tell("no menu: the game's screen functions are not the known ones, or another mod uses them"); return; }
     screen_hooked = true; /* also when the write fails half way */
-    if (!write_game(GAME + SCREEN_SLOT, &ours, 8) || !screen_is(ours)) say("the screen's hook did not go in");
+    if (!write_game(GAME + SCREEN_SLOT, &ours, 8) || !screen_is(ours)) tell("no menu: the screen's hook did not go in");
     else say("the screen's hook is in");
 }
 /* Before take_out, while the helper still works: everything off the screen, then the game's own function back. */
@@ -353,7 +362,7 @@ static void pad_in(void) {
     if (!read_game(GAME + PAD_SLOT, &now, 8) || !in_pad_library(now)) { tell("no controller for the menu: the place where the game reads it is not the system's (%#llx). Another mod, or restart the game", (unsigned long long)now); return; }
     if (!write_game(AT(original_pad), &now, 8)) { tell("no controller for the menu: the helper cannot be told"); return; }
     pad_theirs = now; /* also when the write fails half way */
-    if (!write_game(GAME + PAD_SLOT, &ours, 8) || !pad_is(ours)) say("the controller's hook did not go in");
+    if (!write_game(GAME + PAD_SLOT, &ours, 8) || !pad_is(ours)) tell("no controller for the menu: its hook did not go in");
     else say("the controller's hook is in");
 }
 /* The first to go, while the helper still works: the game gets its pad, and what is still down is let go or 2 s pass. */
@@ -389,6 +398,7 @@ int main(void) {
     if (!game_ready() || !saves_kept()) return 1;
     find_modules();
     uint32_t size = 0;
+    say("step: putting the helper into the game");
     unsigned char *image = prepare_near(&size);
     if (!image || !share() || !start_mod(GAME, CODE_END)) leave(false, "START");
     Control *c = (void *)(image + IMAGE_CONTROL);
