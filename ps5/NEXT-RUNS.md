@@ -328,7 +328,7 @@ Stands there: a bought car comes by phone and has its place in the garage once i
 Does not stand there: the room is the question, not the record. Stop there, no try with written values.
 
 ## Run 19b, after 19a: the journal over a restart, and a home's door (about 15 minutes, no purchase)
-Build 23baf0a (sha256 a2196fd1ed7d87d0…; not 8dd15e4: PS5 builds of that night before 23baf0a may hold old code), settings `runs/19b.ini`. First the old `journal.txt` is copied to `journal-15c5b66e.txt` (only this console has an old one).
+Build 23baf0a (sha256 a2196fd1ed7d87d0…; not 8dd15e4: PS5 builds of that night before 23baf0a may hold old code), settings `runs/19b.ini`. First the old `journal.txt` is copied to `journal-<profile>.txt` (only this console has an old one).
 0. The first line of the log on the console must say "build 23baf0a". Anything else: stop.
 1. New in this build, seen for the first time: the copy of the saves in `/data/pandamart/saves/` (14 files and the list; compared with the laptop's copy), and the profile's own journal.
 2. Slot 12 (or 10): the log takes the state of the garage as sure, and the row of the garage stays the same after the load (before: 401 became f8000401).
@@ -344,7 +344,7 @@ Build: the one after Codex's review. No settings file of ours: the mod writes it
 
 ## Run 21: the first purchases of the alpha (about 30 minutes)
 Same build and settings as run 20 (the player's own; no `PS5_SECONDS`, no test prices, no test keys). Slot 11 is loaded (finished save, about $998.8 million). List and prices: `ALPHA.md`.
-1. Before each Buy: name and price on the page, money before. After it: money after = before less the price exactly, "Yours", and in `journal-15c5b66e.txt` a line `due KEY PRICE HAD CASH CLOCK 3`
+1. Before each Buy: name and price on the page, money before. After it: money after = before less the price exactly, "Yours", and in `journal-<profile>.txt` a line `due KEY PRICE HAD CASH CLOCK 3`
    (for the business none stays).
 2. Order: partnership, garage (Mitchel if McClane is owned), Primo, Thrax if a spot is free, home (Bayside if the motel room is owned).
 3. After the last one: save by hand into the empty slot 14 (13 was used in run 20). The button must say Save.
