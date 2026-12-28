@@ -40,6 +40,11 @@ pub struct Pad {
     pub door: AtomicU32,
     /// How often Triangle was held long enough at such a line.
     pub through: AtomicU32,
+    /// Written by the payload: 1, a line asks to choose something with CHOICE (the hour to wake up at a bed). A press of these
+    /// is then not the game's, the rest of the pad stays his.
+    pub choose: AtomicU32,
+    /// Those that went down meanwhile. The hook only adds; the payload swaps it for 0.
+    pub chosen: AtomicU32,
 }
 
 /// What stays hidden from the game on one pad, although the menu is closed: each button, stick and trigger until it was let
@@ -74,9 +79,11 @@ pub struct Keep {
     left: bool,
     /// Until then the game gets the tap it did not get.
     tap: u64,
+    /// Of CHOICE: went down for a choice and is still down.
+    choice: u32,
 }
 impl Keep {
-    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, shown: 0, shown_at: 0, beat_at: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4], door_at: 0, done: false, left: false, tap: 0 };
+    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, shown: 0, shown_at: 0, beat_at: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4], door_at: 0, done: false, left: false, tap: 0, choice: 0 };
 }
 
 /// "The system has taken the buttons": the game knows it and has its own way for it.
@@ -98,6 +105,8 @@ pub const UP: u32 = 0x10;
 pub const RIGHT: u32 = 0x20;
 pub const DOWN: u32 = 0x40;
 pub const LEFT: u32 = 0x80;
+const CIRCLE: u32 = 0x2000;
+const CHOICE: u32 = LEFT | RIGHT | CROSS | CIRCLE;
 
 /// What is not at rest: 1 the left stick, 2 the right one, 4 and 8 the triggers.
 fn away(data: &Data) -> u8 {
@@ -192,7 +201,7 @@ pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut Data, s
         }
         // With no pad before it nothing was down: that one would have been the player's.
         (k.handle, k.down) = (handle, if k.handle < 0 { 0 } else { u32::MAX });
-        (k.door_at, k.tap) = (0, 0);
+        (k.door_at, k.tap, k.choice) = (0, 0, 0);
     }
     let mine = k.handle == handle;
     if mine {
@@ -223,10 +232,16 @@ pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut Data, s
             data[..4].fill(0);
             rest(data, 15);
             // Hidden already: what is still to be given back from the last time counts from the next closing.
-            (k.door_at, k.tap) = (0, 0);
+            (k.door_at, k.tap, k.choice) = (0, 0, 0);
             return;
         }
         given = at_door(p, k, raw, new, now);
+        k.choice &= raw; // to the end of the press, also when the choice is over
+        if choosing(p, beat_at, now) {
+            k.choice |= new & CHOICE;
+            p.chosen.fetch_or(new & CHOICE, Release);
+        }
+        given &= !k.choice;
         data[..4].copy_from_slice(&given.to_le_bytes());
     }
     if let Some(h) = k.hide.iter_mut().find(|h| h.handle == handle) {
@@ -246,6 +261,11 @@ unsafe impl Sync for Own {}
 static OWN: Own = Own(UnsafeCell::new(Keep::NEW));
 static BUSY: AtomicBool = AtomicBool::new(false);
 static TURNS: [AtomicU32; 8] = [const { AtomicU32::new(0) }; 8];
+/// Whether a choice takes CHOICE now.
+fn choosing(p: &Pad, beat_at: u64, now: u64) -> bool {
+    p.choose.load(Acquire) != 0 && now.saturating_sub(beat_at) < SILENT_NS
+}
+
 /// How many readings of this pad (or one that shares its place) have begun.
 fn turns(handle: i32) -> &'static AtomicU32 {
     &TURNS[handle as usize % TURNS.len()]
@@ -269,6 +289,8 @@ fn door_for(word: u64, handle: i32, now: u64) -> u64 {
     let over = (word as u32).wrapping_sub((now / 1_000_000) as u32) as i32 <= 0;
     if word >> 32 & 0x3fff_ffff != handle as u64 & 0x3fff_ffff || word >> 62 == TAPPED && over { 0 } else { word >> 62 }
 }
+/// `Keep.choice`, for the same readings.
+static CHOSEN: AtomicU32 = AtomicU32::new(0);
 /// Until then something is kept from the game: for a reading that finds the hook at work.
 static GUARD: AtomicU64 = AtomicU64::new(0);
 /// The payload's last beat (upper half) and when a reading first saw it, in ms (lower half): in one word, so that no reading, in
@@ -313,6 +335,11 @@ pub fn reading(p: &Pad, turn: u32, handle: i32, result: i32, data: &mut Data, lo
                 data[..4].fill(0);
                 rest(data, 15);
             }
+            // The first moment of a press for a choice, or the rest of one.
+            let kept = CHOSEN.load(Acquire) | if choosing(p, life(beat, now), now) { CHOICE } else { 0 };
+            for (d, k) in data.iter_mut().zip(kept.to_le_bytes()) {
+                *d &= !k;
+            }
             // Triangle is in the second byte. One of these must not break a hold or a tap in two, also while the rest is hidden.
             match door_for(DOOR.load(Acquire), handle, now) {
                 KEPT => data[1] &= !(TRIANGLE >> 8) as u8,
@@ -332,6 +359,7 @@ pub fn reading(p: &Pad, turn: u32, handle: i32, result: i32, data: &mut Data, lo
     let beat_at = life(beat, now);
     after(p, k, handle, result, data, shown, beat_at, now);
     DOOR.store(door_word(if k.door_at != 0 { KEPT } else if now < k.tap { TAPPED } else { 0 }, k.handle, k.tap), Release);
+    CHOSEN.store(k.choice, Release);
     // Also when all was let go: a late reading may still hold the press that closed the menu.
     let hidden = k.hide.iter().map(|h| h.until).max().unwrap_or(0);
     // Never less: a late reading may have seen the menu come up while this one was at work.
@@ -342,7 +370,6 @@ pub fn reading(p: &Pad, turn: u32, handle: i32, result: i32, data: &mut Data, lo
 #[cfg(test)]
 mod tests {
     use super::*;
-    const CIRCLE: u32 = 0x2000;
     const L2: u32 = 1 << 8;
     const MS: u64 = 1_000_000;
 
@@ -742,6 +769,29 @@ mod tests {
             }
         }
         assert_eq!([street(&mut s, 10, 0, true), street(&mut s, 10, TRIANGLE, true)], [0, TRIANGLE], "no tap after a hold; then it is the game's");
+    }
+
+    #[test]
+    fn a_choice_takes_its_four_buttons_and_leaves_the_rest() {
+        let mut s = Stand::new();
+        assert_eq!(s.read(CROSS, 20), (CROSS, 20));
+        s.p.choose.store(1, Relaxed);
+        assert_eq!(s.read(CROSS, 20), (CROSS, 20), "down since before: the game's");
+        assert_eq!(s.p.chosen.load(Relaxed), 0);
+        s.read(0, 128);
+        assert_eq!(s.read(RIGHT | UP, 20), (UP, 20), "he can still walk away");
+        s.read(0, 128);
+        assert_eq!(s.p.chosen.swap(0, Relaxed), RIGHT, "the stick is no choice");
+        assert_eq!(s.read(CROSS, 128), (0, 128));
+        assert_eq!(s.p.chosen.swap(0, Relaxed), CROSS);
+        s.p.choose.store(0, Relaxed); // asleep: the rest of the press is not the game's either
+        assert_eq!(s.read(CROSS, 128), (0, 128));
+        assert_eq!((s.read(0, 128), s.read(CROSS, 128)), ((0, 128), (CROSS, 128)));
+        assert_eq!(s.p.chosen.load(Relaxed), 0);
+        // The payload is gone: the game has its buttons.
+        s.p.choose.store(1, Relaxed);
+        s.read(0, 128);
+        assert_eq!(s.late(600, CIRCLE, 128), (CIRCLE, 128));
     }
 
     #[test]

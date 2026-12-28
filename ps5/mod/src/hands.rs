@@ -96,6 +96,15 @@ impl Hands {
         p.door.store(u32::from(asks), Release);
     }
 
+    /// The mod asks to choose something, with buttons that are then not the game's: they go to `take`.
+    pub fn choose(&self, p: &Pad, asks: bool, take: impl FnOnce(u32)) {
+        let chosen = p.chosen.swap(0, AcqRel);
+        if asks && p.choose.load(Relaxed) != 0 {
+            take(keys(chosen));
+        }
+        p.choose.store(u32::from(asks), Release);
+    }
+
     /// For the log: what the first run on the console is to find out.
     pub fn tell(&mut self, p: &Pad, now: u64) {
         if now < self.next {

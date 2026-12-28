@@ -549,7 +549,9 @@ unsafe fn choose_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bo
             return true;
         }
         let (h, m) = (call(image + CLOCK_HOURS, &[])[0] as u32 % 24, call(image + CLOCK_MINUTES, &[])[0] as u32 % 60);
-        let line = format!("{}   Sleep until {}   Left/Right  Change   A  Sleep   B  Back", clock_text(h, m), clock_text(c.hour, 0));
+        // On the PS5 a changed line is a new text that comes in anew: not at every minute of the game.
+        let clock = if cfg!(feature = "ps5") { String::new() } else { format!("{}   ", clock_text(h, m)) };
+        let line = format!("{clock}Sleep until {}   Left/Right  Change   A  Sleep   B  Back", clock_text(c.hour, 0));
         crate::shopprompt::offer(Source::Home, Some((0.0, line)));
         true
     }

@@ -675,12 +675,15 @@ fn resumed_visit(
     owned: &[bool],
     ready: bool,
     now: u64,
-    inspect: impl FnOnce([f32; 4]) -> (i32, i32, bool),
+    mut inspect: impl FnMut([f32; 4]) -> (i32, i32, bool),
 ) -> Option<Where> {
     if !ready {
         return None;
     }
-    let (i, w) = WAYS.iter().enumerate().find(|(i, w)| {
+    let center = |w: &Way| if matches!(w.key, STARFISH_MANSION | TALLALOKO_BUNGALOW) {
+        [w.interior[0], w.interior[1], w.interior[2], 0.0]
+    } else { w.inside() };
+    let mut near: Vec<_> = WAYS.iter().enumerate().filter(|(i, w)| {
         let radius = match w.key {
             VICE_SEVEN_CONDO => 10.0,
             SKY_LOFT => 22.0,
@@ -697,16 +700,17 @@ fn resumed_visit(
         // Check the furnished rooms as well as the foyer of a large home.
         // The native interior must still match the entrance below.
         let floors = if matches!(w.key, STAR_POINT | STARFISH_MANSION | TALLALOKO_BUNGALOW) { 6.0 } else { 3.0 };
-        let center = if matches!(w.key, STARFISH_MANSION | TALLALOKO_BUNGALOW) {
-            [w.interior[0], w.interior[1], w.interior[2], 0.0]
-        } else { w.inside() };
-        owned.get(*i) == Some(&true) && (pos[2] - w.interior[2]).abs() < floors
-            && flat(pos, center) < radius && (w.approach(pos).1.is_none() || (cfg!(feature = "ps5") && beside_the_door(w.key)))
-    })?;
-    let anchor = upper_room(w.key, pos).map_or_else(|| w.shell_anchor(), |([x, y, z], _)| [x, y, z, 0.0]);
-    let (interior, here, on_foot_and_loaded) = inspect(anchor);
-    (on_foot_and_loaded && interior != 0 && here == interior)
-        .then(|| Where::Inside { i, interior, from: w.street(), since: now })
+        owned.get(*i) == Some(&true) && (pos[2] - w.interior[2]).abs().min((pos[2] - center(w)[2]).abs()) < floors
+            && flat(pos, center(w)) < radius && (w.approach(pos).1.is_none() || (cfg!(feature = "ps5") && beside_the_door(w.key)))
+    }).collect();
+    // Two homes can be that close together: the room decides, the nearest is asked first.
+    near.sort_by(|a, b| flat(pos, center(a.1)).total_cmp(&flat(pos, center(b.1))));
+    near.into_iter().find_map(|(i, w)| {
+        let anchor = upper_room(w.key, pos).map_or_else(|| w.shell_anchor(), |([x, y, z], _)| [x, y, z, 0.0]);
+        let (interior, here, on_foot_and_loaded) = inspect(anchor);
+        (on_foot_and_loaded && interior != 0 && here == interior)
+            .then(|| Where::Inside { i, interior, from: w.street(), since: now })
+    })
 }
 
 // GuardDrive: the lawn at the blip is a full storey below the veranda.
@@ -1437,8 +1441,9 @@ mod resume_tests {
     fn a_start_beside_the_bed_of_any_home_finds_the_way_out() {
         let owned = vec![true; WAYS.len()];
         let trailer = WAYS.iter().find(|w| w.key == 0x3bbf_01dd).unwrap();
-        // Beside its bed, two metres from the door outside (run 20).
-        let bed = [-2678.6, -6052.6, 3.9];
+        // The room is so small that all of it is beside the door outside (run 20).
+        let [x, y, ..] = trailer.street();
+        let bed = [x, y, trailer.interior[2]];
         assert!(trailer.approach(bed).1.is_some());
         let visit = resumed_visit(bed, &owned, true, 7, |_| (0x5b501, 0x5b501, true));
         assert!(matches!(visit, Some(Where::Inside { i, from, .. }) if WAYS[i].key == trailer.key && from == trailer.street()));
@@ -1473,7 +1478,7 @@ mod resume_tests {
             assert_eq!((which, interior, from, since), (i, shell, door, 1234));
             assert!(flat(pos, WAYS[which].inside()) < NEAR);
             assert!(resumed_visit(pos, &owned, false, 0, |_| unreachable!()).is_none());
-            assert!(resumed_visit([door[0], door[1], door[2]], &owned, true, 0, |_| unreachable!()).is_none());
+            assert!(resumed_visit([door[0], door[1], door[2]], &owned, true, 0, |_| (7, 0, true)).is_none());
             owned[i] = false;
             assert!(resumed_visit(pos, &owned, true, 0, |_| unreachable!()).is_none());
             owned[i] = true;
