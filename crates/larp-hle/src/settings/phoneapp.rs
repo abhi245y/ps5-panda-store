@@ -1020,6 +1020,10 @@ impl App {
         let at = self.list_key.and_then(|k| groups.get(self.group)?.items.iter().position(|i| i.0 == k));
         if let Some(at) = at.filter(|_| self.level != Level::Home) {
             self.list_at = at + 1;
+        } else if self.level == Level::List && let Some(g) = groups.get(self.group) && self.list_at > g.items.len() {
+            // It was the last one and is gone, as from My Vehicles.
+            self.list_at = g.items.len();
+            self.mark(groups);
         }
     }
 
@@ -1113,6 +1117,12 @@ mod navigation_tests {
         (a.list_key, a.list_at) = (Some(9), 2);
         a.follow(&list([1, 2, 3]));
         assert_eq!(a.list_at, 2);
+        // The last of a list that has become shorter: on the one that is last now, and on the sort row of an empty one.
+        (a.list_key, a.list_at) = (Some(9), 4);
+        a.follow(&list([1, 2, 3]));
+        assert_eq!((a.list_key, a.list_at), (Some(3), 3));
+        a.follow(&[Group::default()]);
+        assert_eq!((a.list_key, a.list_at), (None, 0));
     }
 
     #[test]
@@ -1723,8 +1733,9 @@ fn redraw() {
                 }
                 let chosen = (!enabled.is_empty()).then(|| first_button + a.item_at.min(enabled.len() - 1));
                 // "Listing 3 of 9 Â· Homes": its place in its group's list.
-                let kicker = groups
-                    .iter()
+                let kicker = groups.get(a.group)
+                    .into_iter()
+                    .chain(&groups)
                     .find_map(|g| {
                         let at = g.items.iter().position(|i| i.0 == a.item)?;
                         let (of_at, of, group) = ((at + 1).to_string(), g.items.len().to_string(), group_word(&g.name));
@@ -1737,7 +1748,7 @@ fn redraw() {
                     .map(|p| groups.iter().flat_map(|g| &g.items).find(|i| i.0 == p).map_or_else(|| title_of(p), |i| i.1.clone()));
                 let back_to = parent_name
                     .map(|n| tr(&n))
-                    .or_else(|| groups.iter().find(|g| g.items.iter().any(|i| i.0 == a.item)).map(|g| group_word(&g.name)))
+                    .or_else(|| groups.get(a.group).into_iter().chain(&groups).find(|g| g.items.iter().any(|i| i.0 == a.item)).map(|g| group_word(&g.name)))
                     .or_else(|| Some(tr("Back")));
                 Page {
                     title: tr(&name),
