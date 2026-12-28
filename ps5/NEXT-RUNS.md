@@ -426,3 +426,21 @@ Stop: a price or a sum that is not the expected one, a question about overwritin
 5. Slot 13 loaded, then slot 14, mod running: nothing of one in the other, no money moves.
 6. Ten minutes measured in the finished save: aim, no tick above 70 ms; compare with run 21.
 Slot 14 may be written over; slots 1 to 13 not. Stop: a sum that is not the expected one, no way out of the room, a crash.
+
+### Run 22, 2026-12-28 09:11-09:38, PS5 A, build 8792094: PASSED but for the 70 ms, nothing bought, nothing saved by hand
+- Slot 14 as a player finds it: $998,609,472, 28 listings, salon and motel there. Slot 13 with the mod running: $78,137, 7 listings, no salon; slot 14 again: all as before.
+- Salon: $103 asked, $103 came. Motel room: in after 8 s, out after 0.7 s at the same place. Thrax by the phone: delivered, "Lucia's Thrax", driven (too hard: into a fence and an SUV).
+- Salon, Thrax and motel ran with `testmove`: the way there as a player is not proven.
+- Longest step of the mod per minute 68 to 134 ms with the menu in use, 12 to 68 ms without (first minute 177, a load 229); the game itself was held 8.5 ms at most. Left so: only the menu answers a little later.
+- The game set its clock back by 2 to 22 of its seconds four times in the same world; the mod took it for a load. Now it does not (`only_the_clock`), the journal notes it.
+- The game's own sponsor pays $20,000 some minutes after slot 14 is loaded.
+
+## Run 23: the way as a player goes it (needs GRANTED, about 45 minutes, nothing bought, nothing saved by hand)
+Player build 2133b96: the test tools are not in it, `../payload/build.sh` looks for them.
+1. Slot 14, the payload as a player sends it. From the penthouse to the street on foot; run 17 saw a car lift with "Street". Not found in 12 minutes: that is the finding.
+2. The Thrax by the phone or a taxi, to the salon, collect. Then to the motel room, in and out.
+3. In the log: a clock set back is the same world.
+Stop: a sum that is not the expected one, a crash.
+
+Known and left (Codex 75 and 78): a refund that comes in two parts, with the clock set back, a save and the end of the game all at that moment: the player is told, the rest does not come by itself. And
+money earned that is exactly a price, spent within seconds, with the clock set back onto the second of an older save: that save gets the purchase.
