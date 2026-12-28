@@ -1481,7 +1481,8 @@ mod resume_tests {
             assert!(resumed_visit(pos, &owned, false, 0, |_| unreachable!()).is_none());
             assert!(resumed_visit([door[0], door[1], door[2]], &owned, true, 0, |_| (7, 0, true)).is_none());
             owned[i] = false;
-            assert!(resumed_visit(pos, &owned, true, 0, |_| unreachable!()).is_none());
+            // A home next door may be asked; it is another room.
+            assert!(resumed_visit(pos, &owned, true, 0, |_| (7, shell, true)).is_none());
             owned[i] = true;
         }
     }
