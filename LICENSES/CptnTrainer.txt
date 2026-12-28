@@ -1,0 +1,47 @@
+What this program has from CptnTrainer
+
+    CptnMath — CptnTrainer
+    https://github.com/CptnMathh/CptnTrainer
+    Copyright (C) 2025-2026 CptnMath
+
+1. Code
+
+PandaMart's own notice says: "parts of PandaMart are adapted from his work,
+with his permission". The parts of this program that are adapted from
+CptnTrainer stay under the GNU Affero General Public License, version 3, with
+CptnTrainer's additional terms. The full text is in CptnTrainer-AGPL-3.0.txt.
+The rest of the program is under the GPL-3.0-or-later. Section 13 of both
+licences allows the two to be combined. Nothing here comes from CptnTrainer's
+Editor Mode.
+
+These source files name CptnTrainer and say at the place what comes from it:
+
+    apps/larp/src/shopbribes.rs
+    apps/larp/src/shopdealerstock.rs
+    apps/larp/src/shopempire.rs
+    apps/larp/src/shopentry.rs
+    apps/larp/src/shopfitness.rs
+    apps/larp/src/shopgoto.rs
+    apps/larp/src/shopguards.rs
+    apps/larp/src/shopphotos.rs
+    apps/larp/src/shoprooms.rs
+    apps/larp/src/shopstretch.rs
+    crates/modsig/src/table.rs
+
+Changes: PandaMart wrote these parts in Rust, and its source says that it
+measured the addresses again. This port (December 2026) uses the addresses of
+the PS5 game.
+
+2. Map data
+
+Some map points (garages, homes and other places) are from "CptnTrainer GTA VI
+map data". They were compared with its version 20261128-090807.
+
+    Attribution: CptnTrainer map (https://CptnTrainer/map). Upstream data:
+    GTAVIMap by Jean Ropke (https://jeanropke.github.io/GTAVIMap/), subject to
+    the rights of the game's owners.
+    Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+
+Changes: only some of the points were taken. They were written into Rust tables
+and matched with item keys of the game. Other points in these tables are not
+from there.
