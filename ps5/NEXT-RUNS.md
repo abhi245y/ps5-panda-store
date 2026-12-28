@@ -416,7 +416,7 @@ Stop: a price or a sum that is not the expected one, a question about overwritin
 ## After run 21: less asking, and a test that changes the save
 - `PS5_OTHER="70:3b287f7e:302bbd3f"` with a memory copy (`PS5_COPY`): after 70 s every item of the player gets the ids of another save, the game's own table of them is sorted anew, the clock goes back ten minutes. From then
   on no question to the game may have an id of the first save in it. With the fault of run 21 put back it fails ("OLD SAVE: INVENTORY_GET_GUID_FROM_ITEMID was asked for a thing of the first save"); without it it passes.
-- The log says each minute what the mod asked, per part. On the memory copy (3 cash stacks, menu open): 191,634 questions a minute before, 102,267 after; the game went on without the mod 236 times before, 39 after. The finished save has 674 stacks: to be seen in run 22.
+- The log says each minute what the mod asked, per part. On the memory copy (3 cash stacks, menu open): 191,634 questions a minute before, 102,250 after; the game went on without the mod 236 times before, 44 after; longest tick 281 ms before, 48 ms after. The finished save has 674 stacks: to be seen in run 22.
 
 ## Run 22: slot 14 as a player finds it (needs GRANTED, about 45 minutes, nothing bought)
 1. Game started, slot 14 loaded, then the package's payload sent, nothing else from outside. Everything of run 21 there, $998,609,472 and what the salon has earned.
