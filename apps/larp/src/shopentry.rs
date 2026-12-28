@@ -589,10 +589,11 @@ fn way_hint(told: &mut (Option<usize>, u64), near: Option<(usize, f32)>, now: u6
         told.0 = None;
         return None;
     };
-    if d < 15.0 && told.0 != Some(i) {
+    // Two homes next door to each other: not in turn while he walks between them.
+    if d < 15.0 && told.0 != Some(i) && (told.0.is_none() || now >= told.1 + 60_000) {
         *told = (Some(i), now);
     }
-    (d < 15.0 && now < told.1 + 8_000).then_some((i, d))
+    (d < 15.0 && told.0 == Some(i) && now < told.1 + 8_000).then_some((i, d))
 }
 
 /// How long the interior may take to be ready before the move anyway (run
@@ -1212,9 +1213,10 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                             s.at = Where::Entering { i, since: now, interior, from };
                         }
                     }
+                    None if in_vehicle => crate::shopprompt::offer(Source::Door, None),
                     None => {
                         let near = approaches(pos, &s.owned, ready)
-                            .filter(|(i, ..)| !in_vehicle && is_home(&WAYS[*i]) && (pos[2] - WAYS[*i].street()[2]).abs() < 6.0)
+                            .filter(|(i, ..)| is_home(&WAYS[*i]) && (pos[2] - WAYS[*i].street()[2]).abs() < 6.0)
                             .min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, d, _)| (i, d));
                         let hint = way_hint(&mut HINT.lock().unwrap_or_else(|e| e.into_inner()), near, now).filter(|_| cfg!(feature = "ps5"));
                         crate::shopprompt::offer(Source::Door, hint.map(|(i, d)| (d, format!("To enter {}, go to its house icon on the map.", WAYS[i].name))));
@@ -1476,6 +1478,7 @@ mod resume_tests {
         t = (Some(3), 0);
         assert_eq!(way_hint(&mut t, Some((3, 5.0)), 70_000), None);
         assert!(way_hint(&mut t, Some((4, 5.0)), 71_000).is_some(), "another home");
+        assert!(way_hint(&mut t, Some((3, 5.0)), 72_000).is_none() && way_hint(&mut t, Some((4, 5.0)), 73_000).is_some(), "not in turn");
     }
 
     #[cfg(feature = "ps5")]
