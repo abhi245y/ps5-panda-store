@@ -216,7 +216,7 @@ A payload (a program sent to the console), `ps5-panda-store.elf`, runs beside th
 - [ps5debug-NG](https://github.com/Pharaoh2k/ps5debug-NG) by Pharaoh2k, needed to run, not included.
 - **CptnMath — CptnTrainer**, https://github.com/CptnMathh/CptnTrainer (AGPL-3.0 with attribution terms). Parts of PandaMart are adapted from this work with permission. The map points of garages and other places are its map data (CC BY 4.0), which comes from GTAVIMap by Jean Ropke.
 - [scripthook-vi](https://github.com/modpapi/scripthook-vi) (GPL-3.0-or-later) and worldsmith by worldsmithh (GPL-3.0-or-later), for how scripts and characters work in the game.
-- XeMo, for the database of the game's native functions.
+- XeMo, for the [database of the game's native functions](https://github.com/OnlyMoisties/gta6-native-db).
 - Ideas read in [FruitBasket](https://github.com/hadobedo/FruitBasket) by hadobedo (GPL-3.0).
 
 The older full list of credits is in the repository's history and at the upstream project.
