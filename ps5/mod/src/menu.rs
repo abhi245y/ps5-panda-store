@@ -434,11 +434,12 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
         s.text([at, foot + 8.0, x + w - at, 32.0], 22, DIM, RIGHT, false, f);
     }
     if let Some(n) = &page.notice {
-        // Large and green: it says that something was bought (run "homes": small and grey it was not seen).
+        // Large, and green for a purchase (run "homes": small and grey it was not seen). Green only for that: whatever else is said
+        // may be a failure in words that `notice_refused` does not know.
         let lines = wrap(&words(n), 26, w - 48.0);
         let lines = &lines[..lines.len().min(4)];
         let h = 28.0 + 36.0 * lines.len() as f32;
-        let (back, edge) = if page.notice_refused { (0xff15_171c, WARN) } else { (0xff12_2a1c, GREEN) };
+        let (back, edge) = edges(n, page.notice_refused);
         end -= h + 8.0;
         s.fill([x, end + 8.0, w, h], 10.0, back);
         s.ring([x, end + 8.0, w, h], 10.0, SOLID | edge, 3.0);
@@ -973,6 +974,15 @@ fn dump(l: &List, picture: Option<std::path::PathBuf>) {
     }
 }
 
+/// The notice's ground and edge.
+fn edges(notice: &str, refused: bool) -> (u32, u32) {
+    match (refused, notice.contains(" is now yours")) {
+        (true, _) => (0xff15_171c, WARN),
+        (_, true) => (0xff12_2a1c, GREEN),
+        _ => (0xff15_171c, 0x6a_6f78),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1009,6 +1019,15 @@ mod tests {
             assert!(within(t.x, t.y, t.w, t.h), "{t:?} {text}");
             assert!(width(text, t.size, t.bold != 0) <= t.w + 0.1, "{text}");
         }
+    }
+
+    #[test]
+    fn only_a_purchase_is_green() {
+        assert_eq!(edges("Star Point House is now yours, for $1,650,000.", false).1, GREEN);
+        for n in ["$4,400 could not be returned.", "PandaMart could not save your purchases. Check the save folder and disk space.", "Buying a car."] {
+            assert_eq!(edges(n, false).1, 0x6a_6f78, "{n}");
+        }
+        assert_eq!(edges("Star Point House not bought.", true).1, WARN);
     }
 
     #[test]

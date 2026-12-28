@@ -448,6 +448,8 @@ mod tests {
     #[test]
     fn a_long_look_at_the_menu_is_no_absence() {
         let mut s = Stand::new();
+        s.read(DOWN, 128); // the player's pad is known by a press, as by the one that opens the menu
+        s.read(0, 128);
         s.p.want.store(1, Relaxed);
         let (mut right, mut left) = (0, 0);
         for _ in 0..45_000 / 33 {
@@ -457,7 +459,8 @@ mod tests {
             assert_eq!((&d[..4], d[4], d[5], d[7]), (&[0; 4][..], 128, 128, 128));
             (right, left) = (right + u32::from(d[6] > 128), left + u32::from(d[6] < 128));
         }
-        assert!((4..=6).contains(&right) && right.abs_diff(left) <= 1, "twice, {right} readings to the right and {left} back");
+        // Two or three readings each time, as they fall.
+        assert!((4..=6).contains(&right) && (4..=6).contains(&left), "twice, {right} readings to the right and {left} back");
         assert_eq!(s.p.pressed.load(Relaxed), 0);
         // Closed: nothing of the mod's any more.
         s.p.want.store(0, Relaxed);
