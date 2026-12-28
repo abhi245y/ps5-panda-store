@@ -347,8 +347,8 @@ Same build and settings as run 20 (the player's own; no `PS5_SECONDS`, no test p
 1. Before each Buy: name and price on the page, money before. After it: money after = before less the price exactly, "Yours", and in `journal-15c5b66e.txt` a line `due KEY PRICE HAD CASH CLOCK 3`
    (for the business none stays).
 2. Order: partnership, garage (Mitchel if McClane is owned), Primo, Thrax if a spot is free, home (Bayside if the motel room is owned).
-3. After the last one: save by hand into the empty slot 13. The button must say Save.
-4. Slot 13 loaded while the mod runs: everything still there, the log says "Over" for each line, no money moves.
+3. After the last one: save by hand into the empty slot 14 (13 was used in run 20). The button must say Save.
+4. Slot 14 loaded while the mod runs: everything still there, the log says "Over" for each line, no money moves.
 Stop: a price or a sum that is not the expected one, a question about overwriting, "Back(" in the log although the thing is there, a crash.
 
 ### Run 19a, 2026-12-28 03:27-03:57, PS5 A (13.00, 01.002.001), build 35d0f55, slot 10, nothing bought
@@ -380,3 +380,17 @@ Stop: a price or a sum that is not the expected one, a question about overwritin
 - Slot 12 loaded from the Load list while the mod ran: "another world", the state taken by the STORED clock 2942941 (01:29). 130 ms later the game puts the clock to 2966400, 08:00: a game saved by hand goes on at 8 in the morning.
   The autosave does not jump. A mod that comes after the load sees only the later clock: `pick` then goes by the cash, and shopdue.rs allows two days.
 - Slow single ticks: 105 ms (shophome, on entering), 83, 69, 69, 62 ms. To be looked at before run 20.
+
+### Run 20, 2026-12-28 06:17-07:08, PS5 A (13.00, 01.002.001), builds 2ce79df, 145c0f3, eaa2667, nothing bought: no crash
+- Started as a player starts it, with the settings the mod writes itself. The first minute said nothing; since 145c0f3 a hello names the two buttons.
+- All 8 tabs, their lists and the detail pages that were opened work. In a car the menu stays closed on purpose; since 75deae1 it says so.
+- The bed of the Leonida Keys Trailer: its line shows right beside the bed, at the end of the trailer away from the road. The hour could not be chosen: the choice (`set_chooser`) was connected to
+  nothing on the PS5, so also at a wardrobe. Connected in eaa2667 (`Pad.choose`, `Pad.chosen`). Slept 15:15 to 22:00, $1 taken, and the game's Load list showed an autosave of that minute (07:01).
+  Loaded: clock 3016906, cash 79425, the same two lines, outside at a shop. "Game saved." never comes on the PS5: the mod sees no save there.
+- The way in (`street()`) is at that same far end, beside the map's icon, not at the door with the steps. It is the PC mod's place. Way out by the line: not tried in this run.
+- The mod started while the player was inside: no lines at the bed and the door (2ce79df). Since eaa2667 the visit is taken up again.
+- The Primo of an earlier run came by phone ($165), drives, the game names it "Lucia's Primo", and after the load it stood where it had been left.
+- Slow steps (over 50 ms): before, about one a second, 50 to 107 ms, longest 204 ms, nearly all the search for beds. After it was cut into steps: a few a minute, mostly 66 to 69 ms (about two
+  frames at 30 a second; why is not known), longest 108 ms while sleeping. Whether the picture stutters was not measured.
+- Saved by hand into slot 13 (06:30). Slots 1-12 the same by checksum; changed: Player, sce_sdmemory; new: SARC0012.
+- After the run: 8ef6a7b (Codex 68) and ece75a3, not yet on the console.

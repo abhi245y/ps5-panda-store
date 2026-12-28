@@ -37,8 +37,8 @@ Every run: saves copied and compared before and after; game closed from outside;
 | 18 | no | Records of the cars the game stored itself (slot 11) beside ours (slot 10) | a difference that every one of them shows | not slot 11 at the start; a crash; a pause of the game that can be seen |
 | 19 | no | The journal over a restart and a load (run 15), and a home already owned in slot 11: in by the mod's door and out | the same lines come back; the room is whole; out at the same place | another world taken for ours; a fall; a black room for more than 10 s |
 | 20 | no | One hour without the 10-minute limit: menu opened and closed often, walking, the game's own menu; memory and longest tick in the log | no crash, memory not falling, no hitch | memory falling steadily; one tick over 50 ms; a crash |
-| 21 | yes | The list below in one session, one after the other, money looked at after each; then one save by hand into the empty slot 13 | each price exact; each thing "Yours" | a price or a sum that is not the expected one; any question about overwriting |
-| 22 | no | Restart, slot 13: all of it still there; collect at the business; into the home; request the car, a short drive | all five | anything missing: no repair in that save |
+| 21 | yes | The list below in one session, one after the other, money looked at after each; then one save by hand into the empty slot 14 | each price exact; each thing "Yours" | a price or a sum that is not the expected one; any question about overwriting |
+| 22 | no | Restart, slot 14: all of it still there; collect at the business; into the home; request the car, a short drive | all five | anything missing: no repair in that save |
 | 23 | no | A stranger's first start: empty folder, the packed files only, the copy of the saves is made, the texts are read | works with README only | anything that needed knowledge from here |
 
 The fix that run 18 leads to goes into the build of run 21. Both reviewers read that build first (agy is back on 28 December, about 16:30).
