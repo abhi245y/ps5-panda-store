@@ -124,6 +124,49 @@ Photographs in the menu are optional. [docs/PLAYERS.md](docs/PLAYERS.md) says ho
 
 Before its first start the mod copies your saves. Keep a backup of your own too.
 
+## How to use the mod
+
+### Open the menu
+
+1. Wait until the text "PandaMart is ready" appears at the left of the screen.
+2. While on foot, press the right stick (R3) and D-pad down together. The same buttons close the menu.
+3. Use the D-pad to move, Cross to choose and Circle to go back.
+4. Use L1 and R1 to switch tabs. In a list, L1 and R1 skip 8 rows.
+
+"My Vehicles" lists the vehicles that are yours.
+
+### Buy a car
+
+1. You need a garage with a free spot. Buy a garage first if you have none.
+2. Choose the car and press Cross on Buy. The money is taken from your character's story money.
+3. On the game's own phone, open Scooter Bros, then My Vehicles, then Request.
+
+The car is brought to you for a small fee or a daily Scooter Bros Premium credit. A bought car does not stand in the garage room.
+
+### Homes
+
+1. Buy the home in the menu. Its icon is on the map.
+2. Go to the icon.
+3. Nine homes open by their own doors. At the others, hold Triangle when "Hold Triangle: Enter" appears.
+4. To leave, stand where you came in.
+
+The mod does not warn you when police guard the area around a home in the story. Look at the map before you go.
+
+### Garages and businesses
+
+A garage gives you spots for vehicles. A business earns money for every day of the game. To collect the money, go to the business and hold Triangle.
+
+### Save
+
+Your purchases are only kept when the game saves. You can save in two ways after buying:
+
+1. Save by hand.
+2. Sleep in the bed of a home. Hold Triangle beside the bed, choose the hour with D-pad left and right, and press Cross. This costs $1 and saves into the autosave.
+
+You need to send the mod again after each start of the game.
+
+You can find more in the [guide](docs/PLAYERS.md). If something does not work, the log is on the PS5 at `/data/pandamart/ps5-panda-store.log`. The guide [explains the messages](docs/PLAYERS.md#when-something-is-wrong).
+
 ## How it works
 
 A payload (a program sent to the console), `ps5-panda-store.elf`, runs beside the game and holds the whole mod. A small helper inside the game passes its calls on. The mod's own notes are in `/data/pandamart` on the console. See [docs/DESIGN.md](docs/DESIGN.md).
