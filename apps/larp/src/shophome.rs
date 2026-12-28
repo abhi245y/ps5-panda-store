@@ -864,7 +864,7 @@ unsafe fn bed_near(image: usize, me: [u64; 2], pos: [f32; 3], now: u64, in_home:
                 static BOTH: std::sync::LazyLock<std::collections::HashSet<u64>> = std::sync::LazyLock::new(|| &BEDS.0 | &BEDS.1);
                 let mut search = SEARCH.lock().unwrap_or_else(|e| e.into_inner());
                 // He walks on meanwhile: wider than needed, and compared with where he is at the end.
-                let done = search.get_or_insert_with(|| crate::shoprooms::Search::new(image)).step(pos, 9.0, &BOTH, STEP);
+                let done = search.get_or_insert_default().step(image, pos, 9.0, &BOTH, STEP);
                 match search.take_if(|_| done) {
                     Some(all) => bed_of(pos, &all.found, beds, marks, in_home),
                     None => {
