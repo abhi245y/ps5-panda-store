@@ -1938,7 +1938,7 @@ unsafe fn owed_tick(image: usize) -> bool {
     match same_player(unsafe { who(image) }, o.who) {
         None => return true,
         Some(false) => {
-            tracing::warn!("shop pay: {:#x}: the player is another one, nothing is given back", o.key);
+            tracing::warn!("shop pay: {:#x}: the player is another one, ${} is not given back", o.key, o.left);
             #[cfg(all(feature = "ps5", feature = "split"))]
             crate::modsave::due::not_back();
             let left = crate::shopmoney::money(i64::from(o.left));
