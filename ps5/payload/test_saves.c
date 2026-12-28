@@ -1,5 +1,6 @@
 /* On the laptop: cc -Wall -Wextra -o /tmp/x ps5/payload/test_saves.c -lpthread && /tmp/x EMPTY-FOLDER */
 #include "saves.h"
+#include "../loader/param.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -11,6 +12,14 @@ static void *writer(void *all) { /* a save that never stands still; with `all` 0
 }
 static int try(const char *to, long long *n, const char **why) { return copy_saves(from, to, n, why); }
 int main(int c, char **v) {
+    char v_[16], app[256] = {0};
+    version_in("{\n \"contentVersion\" : \"01.003.001\",\n \"masterVersion\": \"01.00\"}", v_); assert(!strcmp(v_, "01.003.001"));
+    version_in("{\"contentVersion\":\"01.002.001\"}", v_); assert(!strcmp(v_, "01.002.001"));
+    version_in("{\"contentVersion\":", v_); assert(!*v_);
+    version_in("{\"contentVersion\":\"1234567890123456789\"}", v_); assert(!*v_);
+    version_in("{}", v_); assert(!*v_);
+    assert(!title_in(app)); memcpy(app + 20, "PPSA01547", 9); assert(!strcmp(title_in(app), "PPSA01547"));
+
     assert(c == 2);
     char to[320], half[330];
     long long n; const char *why;

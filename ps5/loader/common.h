@@ -26,6 +26,7 @@
 #include <ps5/kernel.h>
 #include <ps5/mdbg.h>
 #include "control.h"
+#include "param.h"
 #include "image_symbols.h" /* IMAGE_script_hook, IMAGE_CONTROL */
 __asm__(".section .rodata\n.balign 16\nimage_start:\n.incbin \"target/image.elf\"\nimage_end:\n.text\n");
 extern const unsigned char image_start[], image_end[];
@@ -324,6 +325,8 @@ static uint64_t sum_of(uint64_t sum, const unsigned char *bytes, uint32_t n) {
     for (uint32_t i = 0; i < n; ++i) sum = (sum ^ bytes[i]) * UINT64_C(0x100000001b3);
     return sum;
 }
+#define OTHER "refused: this mod is for GTA VI 01.002.001 only. The game that runs is %s"
+static char which_game[40];
 static bool known_version(void) {
     enum { STEP = 1 << 20 };
     unsigned char *part = malloc(STEP);
@@ -337,22 +340,42 @@ static bool known_version(void) {
     }
     free(part);
     if (!ok) tell("refused: the game's version cannot be read");
-    else if (sum != TABLES_SUM) tell("refused: this is another version of GTA VI. This build is for 01.002.001 only (sum %016llx)", (unsigned long long)sum);
+    else if (sum != TABLES_SUM) { say("the sum of this version is %016llx", (unsigned long long)sum); tell("refused: the code of this game (%s) is not the one this mod was made for. Please send us the log", which_game); }
     return ok && sum == TABLES_SUM;
 }
 /* The right game, reachable, and nobody else at our place. */
+int sceKernelGetAppInfo(int, void *);
+/* "PPSA38500 01.002.001", for the log and for a refusal: every region has its own number. It decides nothing, the game's code does. */
+static char which_game[40] = "an unknown game";
+static void name_game(void) {
+    char info[256] = {0}, path[96], version[16] = "";
+    static char text[65536];
+    const char *title = sceKernelGetAppInfo(pid, info) ? 0 : title_in(info);
+    if (!title) return;
+    const char *places[] = {"/user/appmeta/%s/param.json", "/system_data/priv/appmeta/%s/param.json"};
+    for (int i = 0; i < 2 && !*version; ++i) {
+        snprintf(path, sizeof(path), places[i], title);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        text[fread(text, 1, sizeof(text) - 1, f)] = 0;
+        fclose(f);
+        version_in(text, version);
+    }
+    snprintf(which_game, sizeof(which_game), "%s %s", title, *version ? version : "(version not known)");
+}
 static bool game_ready(void) {
     say("step: looking for the game");
     if (!find_game()) { tell("refused: GTA VI is not running, or more than one game is"); return false; }
-    say("step: the game is process %d; asking ps5debug", pid);
+    name_game();
+    say("step: the game is %s, process %d; asking ps5debug", which_game, pid);
     if (!connect_debug()) { tell("refused: ps5debug does not answer on port 744"); return false; }
     /* 01.003.001 lies elsewhere. Asked of the list of its memory, not of its code: that must not be read on newer systems. */
     int there = held(GAME, 1);
-    if (there != 1) { tell(there ? "refused: the list of the game's memory could not be read" : "refused: not GTA VI 01.002.001"); return false; }
+    if (there != 1) { if (there < 0) tell("refused: the list of the game's memory could not be read"); else tell(OTHER, which_game); return false; }
     static const uint8_t head[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x48, 0x83, 0xec, 0x18, 0x4c, 0x8b, 0x3d};
     static const uint8_t tail[] = {0x48, 0x89, 0xfb, 0x49, 0x8b, 0x07, 0x48, 0x89, 0x45, 0xe0, 0x83, 0x7f, 0x10, 0, 0x78, 0x55};
     static const uint8_t before[] = {0x3d, 0x15, 0xad, 0xa3, 7};
-    if (!same(PED_ID, head, 16) || !same(PED_ID + 20, tail, 16) || !same(EVENT - 5, before, 5)) { tell("refused: not GTA VI 01.002.001"); return false; }
+    if (!same(PED_ID, head, 16) || !same(PED_ID + 20, tail, 16) || !same(EVENT - 5, before, 5)) { tell(OTHER, which_game); return false; }
     int32_t to_lock = LOCK - (EVENT + 5);
     memcpy(stock + 1, &to_lock, 4);
     if (!same(EVENT, stock, 5)) { tell("refused: another mod (KEYS?) already uses this place"); return false; }

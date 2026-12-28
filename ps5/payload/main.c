@@ -112,13 +112,6 @@ static bool with_pad, pad_on; /* and LARP_PAD=look or on: the third; only `on` o
 /* As the system's libraries have them. */
 int sceUserServiceInitialize(void *);
 int sceUserServiceGetForegroundUser(int *);
-int sceKernelGetAppInfo(int, void *);
-/* "PPSA38500" in what sceKernelGetAppInfo gives: at +20 by ps5debug-ng's source, looked for all the same. */
-static const char *title_in(const char info[256]) {
-    for (const char *t = info; t < info + 64; ++t)
-        if (strspn(t, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == 4 && strspn(t + 4, "0123456789") == 5 && !t[9]) return t;
-    return 0;
-}
 static bool saves_kept(void) {
     char info[256] = {0}, from[128], list[128], to[160], day[32];
     int user = -1, last = sceKernelGetAppInfo(pid, info);
