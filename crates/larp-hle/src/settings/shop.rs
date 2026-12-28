@@ -202,7 +202,7 @@ fn set_status(shown: String, english: String) {
 static STATUS_NUMBER: AtomicU64 = AtomicU64::new(0);
 
 /// The status line and its number.
-pub(super) fn status_numbered() -> (u64, String, String) {
+pub fn status_numbered() -> (u64, String, String) {
     let status = STATUS.lock().unwrap_or_else(|e| e.into_inner());
     (STATUS_NUMBER.load(Ordering::Acquire), status.0.clone(), status.1.clone())
 }

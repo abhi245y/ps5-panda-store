@@ -1702,17 +1702,39 @@ pub(crate) fn objects_near_axes(image: usize, at: [f32; 3], radius: f32, keys: &
 }
 
 pub(crate) fn objects_near(image: usize, at: [f32; 3], radius: f32, keys: &std::collections::HashSet<u64>) -> Vec<(u64, [f32; 3])> {
-    let mut out = Vec::new();
-    let Some(p) = read_u64(image + OBJECT_POOL).and_then(|o| pool_from(OBJECT_POOL.key(), o as usize)) else { return out };
-    for k in live(&p) {
-        let Some(b) = read(p.storage + k * p.stride, 0x90) else { continue };
-        let Some(pos) = object_within(&b, at, radius) else { continue };
-        let model = read_u64(u64_at(&b, 0x20) as usize + 0x60).unwrap_or(0);
-        if keys.contains(&model) {
-            out.push((model, pos));
-        }
+    let mut all = Search::new(image);
+    all.step(at, radius, keys, usize::MAX);
+    all.found
+}
+
+/// One pass through the object pool, in steps: it is thousands of reads, and on the PS5 the game waits for each (70 to 100 ms
+/// for all, run 20).
+pub(crate) struct Search {
+    storage: usize,
+    stride: usize,
+    left: Vec<usize>,
+    pub(crate) found: Vec<(u64, [f32; 3])>,
+}
+
+impl Search {
+    pub(crate) fn new(image: usize) -> Search {
+        let pool = read_u64(image + OBJECT_POOL).and_then(|o| pool_from(OBJECT_POOL.key(), o as usize));
+        let (storage, stride, left) = pool.map_or((0, 0, Vec::new()), |p| (p.storage, p.stride, live(&p)));
+        Search { storage, stride, left, found: Vec::new() }
     }
-    out
+
+    /// Looks at up to `most` more. True at the end.
+    pub(crate) fn step(&mut self, at: [f32; 3], radius: f32, keys: &std::collections::HashSet<u64>, most: usize) -> bool {
+        for k in self.left.split_off(self.left.len().saturating_sub(most)) {
+            let Some(b) = read(self.storage + k * self.stride, 0x90) else { continue };
+            let Some(pos) = object_within(&b, at, radius) else { continue };
+            let model = read_u64(u64_at(&b, 0x20) as usize + 0x60).unwrap_or(0);
+            if keys.contains(&model) {
+                self.found.push((model, pos));
+            }
+        }
+        self.left.is_empty()
+    }
 }
 
 /// The place of an object of the pool, from its first 0x90 bytes, if it is

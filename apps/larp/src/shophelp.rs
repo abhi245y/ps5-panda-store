@@ -20,7 +20,7 @@ const LIFE: f32 = 8.0;
 const AGAIN_MS: u64 = 6_000;
 /// The feed's channel of help texts.
 const HELP: u64 = 4;
-const TEXT_BYTES: usize = 128;
+const TEXT_BYTES: usize = 256;
 
 // Offsets in the PS5's 01.002.001.
 const FEED: usize = 0xc31_f9c0;
@@ -59,16 +59,52 @@ enum Line {
     Sale(usize),
     /// What shopprompt.rs shows.
     Here(String),
+    /// A message to the player while the menu is closed: once.
+    Say(String),
 }
 impl Line {
     fn text(&self) -> String {
         match self {
             Line::Sale(i) => BUSINESSES[*i].for_sale(),
             // "Hold Y   Enter Watson Bay House": the PC's button.
-            Line::Here(s) => s.strip_prefix("Hold Y").map_or_else(|| s.replace(" on your phone", ""), |what| format!("Hold Triangle: {}", what.trim_start())),
+            Line::Here(s) => s.strip_prefix("Hold Y").map_or_else(|| buttons(s), |what| format!("Hold Triangle: {}", what.trim_start())),
+            Line::Say(s) => buttons(s),
         }
     }
 }
+
+/// "Left/Right  Change   A  Sleep   B  Back": the PC's names of the buttons.
+fn buttons(s: &str) -> String {
+    let s = s.replace(" on your phone", "").replace("Hold Y", "Hold Triangle");
+    s.replace("Left/Right  ", "Left/Right: ").replace("   A  ", "   Cross: ").replace("   B  ", "   Circle: ")
+}
+
+/// What there is to say at `now`: how it was opened first, then each message that came while the menu was closed.
+struct Say {
+    /// The number of the last message that was seen or taken over.
+    seen: u64,
+    text: Option<String>,
+    until: u64,
+    began: bool,
+}
+impl Say {
+    fn look(&mut self, now: u64, open: bool, (number, text): (u64, String), hello: Option<&str>) -> Option<String> {
+        if open {
+            (self.seen, self.text, self.began) = (number, None, true);
+        } else if !std::mem::replace(&mut self.began, true) {
+            (self.text, self.until) = (hello.map(Into::into), now + SAY_MS);
+        } else if number != self.seen {
+            self.seen = number;
+            (self.text, self.until) = (Some(text).filter(|t| !t.is_empty()), now + SAY_MS);
+        }
+        self.text.take_if(|_| now > self.until);
+        self.text.clone()
+    }
+}
+static SAY: Mutex<Say> = Mutex::new(Say { seen: 0, text: None, until: 0, began: false });
+/// A line at a door comes first; so long a message waits for its turn.
+const SAY_MS: u64 = 60_000;
+const HELLO: &str = "PandaMart is ready. To open it, press the right stick (R3) and the down button together.";
 
 #[derive(Debug, PartialEq)]
 enum Do {
@@ -191,7 +227,15 @@ pub(crate) fn tick(image: usize, handler: usize) {
         let sale = match last { Some(Line::Sale(i)) => Some(i), _ => None };
         // As menu.rs asks for the button: not while the menu is over it.
         let here = larp_hle::settings::shop::door().filter(|_| !larp_hle::settings::ps5::is_open());
-        let at = here.map(|l| (Line::Here(l), 0.0)).or_else(|| {
+        let mut say = SAY.lock().unwrap_or_else(|e| e.into_inner());
+        if s.status == OVER && matches!(last, Some(Line::Say(_))) {
+            say.text = None;
+        }
+        let hello = std::env::var_os("LARP_PAD_OPEN").is_none().then_some(HELLO);
+        let (number, text, _) = larp_hle::settings::shop::status_numbered();
+        let told = say.look(now, larp_hle::settings::ps5::is_open(), (number, text), hello);
+        drop(say);
+        let at = here.map(|l| (Line::Here(l), 0.0)).or_else(|| told.map(|l| (Line::Say(l), 0.0))).or_else(|| {
             place(pos, sale).filter(|p| !riding && !crate::business::owns(BUSINESSES[p.0].key)).map(|p| (Line::Sale(p.0), p.1))
         });
         let far = at.as_ref().map_or(0.0, |p| p.1);
@@ -284,6 +328,30 @@ mod tests {
         assert_eq!(decide(door(), false, door()), Do::Nothing);
         assert_eq!(decide(door(), false, Some(Line::Here("Entering A.".into()))), Do::Clear);
         assert_eq!(decide(three(), true, None), Do::Forget);
+    }
+
+    #[test]
+    fn a_message_is_said_once_and_only_while_the_menu_is_closed() {
+        let mut s = Say { seen: 0, text: None, until: 0, began: false };
+        let say = |s: &mut Say, now, open, n: u64| s.look(now, open, (n, format!("m{n}")), Some("hello"));
+        assert_eq!(say(&mut s, 0, false, 0).as_deref(), Some("hello"));
+        s.text = None; // it was shown
+        assert_eq!(say(&mut s, 1, false, 0), None);
+        assert_eq!(say(&mut s, 2, false, 1).as_deref(), Some("m1"));
+        assert_eq!(say(&mut s, 3, false, 2).as_deref(), Some("m2"), "the newest");
+        assert_eq!(say(&mut s, 4, true, 3), None, "the menu shows it");
+        assert_eq!(say(&mut s, 5, false, 3), None);
+        assert_eq!(say(&mut s, 6, false, 4).as_deref(), Some("m4"));
+        assert_eq!(say(&mut s, 7 + SAY_MS, false, 4), None, "too late");
+        assert!(bytes(HELLO).is_some());
+    }
+
+    #[test]
+    fn the_line_at_a_bed_names_the_ps5s_buttons() {
+        let t = Line::Here("8:36 am   Sleep until 4:00 pm   Left/Right  Change   A  Sleep   B  Back".into()).text();
+        assert_eq!(t, "8:36 am   Sleep until 4:00 pm   Left/Right: Change   Cross: Sleep   Circle: Back");
+        assert_eq!(Line::Here("2/9  Suit   Left/Right  Browse   A  Wear   B  Back".into()).text(), "2/9  Suit   Left/Right: Browse   Cross: Wear   Circle: Back");
+        assert_eq!(Line::Say("PandaMart is yours".into()).text(), "PandaMart is yours");
     }
 
     #[test]
