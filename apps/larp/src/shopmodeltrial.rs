@@ -1386,6 +1386,7 @@ pub(super) mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "uses Windows paths")]
     fn the_title_finds_a_file_below_a_folder_of_any_name() {
         const FILE: &str = "pm_0123456789abcdef_0.ztyp";
         let top = Folder::new("names");

@@ -1,23 +1,11 @@
 [package]
 name = "modsig"
 description = "Finds the title's script natives by id and its other functions and globals by signature, in the exe of any build."
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-license.workspace = true
-publish.workspace = true
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+publish = false
 
 [dependencies]
-memchr.workspace = true
-# Only the signature maker (`--features make`, `examples/sigmake.rs`) decodes instructions.
-iced-x86 = { workspace = true, optional = true }
-
-[features]
-make = ["dep:iced-x86"]
-
-[lints]
-workspace = true
-
-[[example]]
-name = "sigmake"
-required-features = ["make"]
+memchr = "2.8.3"

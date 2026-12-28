@@ -293,7 +293,7 @@ pub extern "C" fn script_hook(lock: *mut c_void) -> usize {
 #[path = "fakegame.rs"]
 pub mod fakegame;
 
-// The mod in a payload of its own. ../../DESIGN-split.md
+// The mod in a payload of its own. docs/DESIGN.md
 #[cfg(feature = "split")]
 #[path = "../../split/channel.rs"]
 pub mod channel;

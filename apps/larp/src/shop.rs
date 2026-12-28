@@ -1044,7 +1044,7 @@ pub(crate) fn named(name: &str) -> bool {
             return false;
         }
         // Its text objects bring functions of ours that the game calls: those
-        // must lie in the helper first. DESIGN-split.md
+        // must lie in the helper first. docs/DESIGN.md
         if cfg!(feature = "split") && name == "shophud" {
             return false;
         }

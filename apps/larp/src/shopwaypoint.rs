@@ -76,7 +76,7 @@ fn attach(details: &mut Vec<(usize, Detail)>) -> Vec<(u32, u32)> {
 
 pub(crate) fn install(details: &mut Vec<(usize, Detail)>) {
     // Not on the PS5 (decided 2026-12-28): the native was never run there, and another port's notes speak of a kernel panic
-    // (ps5/MISSING.md). The markers of shopmap.rs show where a place is.
+    // (docs/LEADS.md). The markers of shopmap.rs show where a place is.
     if cfg!(feature = "ps5") {
         return;
     }
@@ -125,6 +125,10 @@ fn matches_position(at: [f32; 3], xy: u64) -> bool {
 /// # Safety
 /// Must run on the shop's native script thread with the current title image.
 pub(crate) unsafe fn mark(image: usize, key: u32) {
+    // Nor by a test's key: see install.
+    if cfg!(feature = "ps5") {
+        return;
+    }
     let Some(at) = target(key) else {
         menu::status("This listing has no confirmed entrance.");
         return;

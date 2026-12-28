@@ -1,8 +1,8 @@
 #!/bin/sh
-# On arlp-server, in this folder, after the PS5 build of the library: links the image and makes the two payloads.
+# In this folder, after the PS5 build of the library: links the image and makes the two payloads.
 # Usage: build.sh LIBRARY BUILD-NAME [seconds in the game]
 set -eu
-. "${PANDA_ENV:-/mnt/cloud1/ps5-pandamart/env.sh}"
+. "${PANDA_ENV:-/dev/null}"
 cd "$(dirname "$0")"
 rm -rf target && mkdir target
 ./link.sh "$1" script_hook

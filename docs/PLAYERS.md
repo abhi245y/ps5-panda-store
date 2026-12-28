@@ -1,0 +1,92 @@
+<!-- DRAFT for the package. No release exists yet. Change this text to what the last runs show (ALPHA.md). -->
+
+# Panda Store for PS5
+
+Panda Store is an unofficial port of [PandaMart by Leering](https://github.com/Leering/PandaMart), which is licensed under GPL-3.0-or-later. This port has the same licence. It is not affiliated with Rockstar Games, Take-Two or Sony. In the game its menu is called PandaMart.
+
+The idea is simple. You earn money in the story and buy cars, garages, homes and businesses. You get income from what you own, and then you buy more. What you buy stays yours in your save.
+
+This is an early test version, so errors can happen. Please keep your own backup of your saves as well. It is for story mode only, never online, and no real money is used.
+
+## What you can do
+
+- Buy cars at the game's own prices. The game's own phone brings your car to you for a small fee: open Scooter Bros, then My Vehicles, then Request. A bought car does not stand in your garage.
+- Buy garages. There are 17.
+- Buy homes. There are 26. Nine of them open by their own doors. At the others you hold Triangle at the door.
+- Buy businesses that earn money for every day of the game. There are 14. You can collect the money at the place by holding Triangle.
+
+## What has been tried
+
+On a PS5 these have worked: buying cars, garages, one home and one business share at the exact price, still there after a restart; calling the bought car with the phone; money from the business; going in and out of two homes and one garage; the menu.
+
+Written but not yet tried in the game: most of the homes, garages and businesses, one by one; the nine doors of their own; upgrades of a business. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
+
+## Not in this version
+
+The app on the game's own phone, furniture, staff, pets, guards, services, boats, aircraft, building your own house, buying PandaMart itself and a button that sets a waypoint. The markers on the map show you the places.
+
+## What you need
+
+- A PS5 that already runs homebrew payloads (programs you send to the console).
+- GTA VI version 01.002.001. Other versions are refused, and nothing is changed then.
+- System software 13.00 is the only one this has been tried on.
+- [ps5debug-NG](https://github.com/Pharaoh2k/ps5debug-NG) running on the console. It is licensed under GPL-3.0 and is not part of this package.
+- A way to send an ELF file (a PS5 program) to the console.
+
+## Install
+
+1. Start ps5debug-NG.
+2. Start GTA VI and load your story until you can walk.
+3. Send `ps5-panda-store.elf`.
+
+Pictures in the menu need a file `photos.bin` in `/data/pandamart/`. It is made with `ps5/tools/photos.py` from the photographs of PandaMart's release. Without it the menu has no pictures.
+
+When the mod is ready, a message at the left of the screen says so and names the two buttons that open the menu.
+
+You have to send the mod again after each start of the game.
+
+## How to use it
+
+Press the right stick (R3) and the down button together to open and close the menu. You must be on foot.
+
+- Use the D-pad to move.
+- Press Cross to choose and Circle to go back.
+- Press L1 and R1 to switch between tabs.
+
+**Your home.** The icon on the map shows where you go in. That is not always the door you can see: at the Leonida Keys Trailer it is the end of the trailer away from the road. Stand there until "Hold Triangle: Enter" appears. To leave, stand where you came in.
+
+**Your bed.** Stand right beside the bed until "Hold Triangle: Sleep and save" appears. Choose the hour with left and right on the D-pad, then press Cross. Sleeping costs $1 of game money, because the payment makes the game save. It saves into the game's autosave, not into one of your own slots. Sleeping has been tried in one home.
+
+## What it changes
+
+The mod changes nothing in the game's files. Your purchases are written into your own save when the game next saves. The doors of your homes and your businesses only work while the mod is running. The mod keeps what belongs to it in `/data/pandamart/journal-<profile>.txt`.
+
+## Your saves
+
+Before it starts, the mod copies the saves of the profile that is playing to `/data/pandamart/saves/`. Each copy is a folder of about 130 MB. If nothing has changed since the last copy, no new one is made. The very first copy has `first` in its name and always stays, because it is from before the mod. Of the later copies the mod keeps the newest three and removes its own older ones, so the copies take up to about 520 MB for each profile. If there is not enough free space for a new copy, the message says so and the mod starts with the last copy it has. If there is no copy at all, the mod does not start.
+
+## Going back to an earlier save
+
+1. Close the game completely.
+2. In `/data/pandamart/saves/`, choose the copy you want to go back to. The name of its folder holds the game number, the profile and the date.
+3. With an FTP program, copy the files from that folder to `/user/home/<profile>/savedata_prospero/<game number>/`.
+
+Leave `savedata.db` alone if you still have the same save slots.
+
+## Stopping and removing
+
+To stop the mod without closing the game, create an empty file called `/data/pandamart/stop`. Delete that file before the next start.
+
+To remove the mod, close the game and delete `/data/pandamart`. If you want to keep the copies of your saves, keep the `saves` folder.
+
+## When something is wrong
+
+The log is in `/data/pandamart/ps5-panda-store.log`. To choose a language, see [TRANSLATING.md](TRANSLATING.md).
+
+| Message | What it means |
+| --- | --- |
+| "ps5debug does not answer on port 744" | ps5debug-NG is not running. |
+| "not GTA VI 01.002.001" | You have another version of the game. |
+| "GTA VI is not running, or more than one game is" | Start the game first. |
+| "no copy of your saves" | The copy of your saves failed, and the reason follows in the message. |
+| "another mod (KEYS?) already uses this place" | Another mod is loaded. Restart the game and load only one mod. |

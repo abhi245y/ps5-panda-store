@@ -1,4 +1,4 @@
-/* What the game's own modules lack beyond ../std-test/shim.c. The SDK's versions are not
+/* What the game's own modules lack beyond shim-std.c. The SDK's versions are not
  * for use in a game: its arc4random_buf goes through the game's own random(). */
 #include <dirent.h>
 #include <stdint.h>

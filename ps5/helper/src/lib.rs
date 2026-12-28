@@ -1,5 +1,5 @@
 //! What the payload places in the game: the hook, the way to the shared memory, and
-//! ../../split/helper.rs. The shop itself runs in the payload. ../../DESIGN-split.md
+//! ../../split/helper.rs. The shop itself runs in the payload. docs/DESIGN.md
 #![no_std]
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::*};
