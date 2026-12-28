@@ -4,7 +4,17 @@ Panda Store is an unofficial port of [PandaMart by Leering](https://github.com/L
 
 You earn money in the story, buy cars, garages, homes and businesses, get income from them and buy more.
 
-The first test version is under [Releases](https://github.com/abhi245y/ps5-panda-store/releases). It is an early alpha, so errors can happen.
+The first test version is under [Releases](https://github.com/abhi245y/ps5-panda-store/releases). It is an early alpha: it can crash the game or the console, so make a backup of your saves first.
+
+## Pictures
+
+<table>
+<tr><td width="50%"><img src="docs/pictures/1-menu.jpg" alt="The menu of the mod over the game"><br>The menu</td><td width="50%"><img src="docs/pictures/6-inside.jpg" alt="The player in a room of a bought house"><br>Inside a bought home (East Grace House)</td></tr>
+<tr><td width="50%"><img src="docs/pictures/2-cars.jpg" alt="A list of cars with prices"><br>The list of cars</td><td width="50%"><img src="docs/pictures/3-bought.jpg" alt="The page of a car after the purchase"><br>A car is bought</td></tr>
+<tr><td width="50%"><img src="docs/pictures/4-phone.jpg" alt="The phone in the game with a list of vehicles"><br>The car in the game's own phone</td><td width="50%"><img src="docs/pictures/5-delivered.jpg" alt="The player beside the delivered car"><br>The car is delivered</td></tr>
+</table>
+
+These are pictures from our tests on a PS5. The two pictures of the car list and the purchase are cut to the left part of the screen: the part beside it shows a photograph, and photographs are not included.
 
 ## What works and what does not
 
@@ -204,11 +214,13 @@ A payload (a program sent to the console), `ps5-panda-store.elf`, runs beside th
 - VISE by letilav0, and ACDevkit/Kerosene (MIT, wardrobe data: [apps/larp/WARDROBE-NOTICE.txt](apps/larp/WARDROBE-NOTICE.txt), [crates/modsig/VISE-NOTICE.txt](crates/modsig/VISE-NOTICE.txt)).
 - The ps5-payload-sdk by John Törnblom.
 - [ps5debug-NG](https://github.com/Pharaoh2k/ps5debug-NG) by Pharaoh2k, needed to run, not included.
-- XeMo, for the database of the game's native functions.
+- **CptnMath — CptnTrainer**, https://github.com/CptnMathh/CptnTrainer (AGPL-3.0 with attribution terms). Parts of PandaMart are adapted from this work with permission. The map points of garages and other places are its map data (CC BY 4.0), which comes from GTAVIMap by Jean Ropke.
+- [scripthook-vi](https://github.com/modpapi/scripthook-vi) (GPL-3.0-or-later) and worldsmith by worldsmithh (GPL-3.0-or-later), for how scripts and characters work in the game.
+- XeMo, for the [database of the game's native functions](https://github.com/OnlyMoisties/gta6-native-db).
 - Ideas read in [FruitBasket](https://github.com/hadobedo/FruitBasket) by hadobedo (GPL-3.0).
 
 The older full list of credits is in the repository's history and at the upstream project.
 
 ## Licence
 
-GPL-3.0-or-later. See [LICENSE](LICENSE). Leering's own files in PandaMart are under the MIT licence: [LICENSES/PandaMart-MIT.txt](LICENSES/PandaMart-MIT.txt). [LICENSES/PandaMart-NOTICE.txt](LICENSES/PandaMart-NOTICE.txt) is the notice of PandaMart version 8, unchanged; it lists which files these are and what else the source comes from. [LICENSES/LIBRARIES.txt](LICENSES/LIBRARIES.txt) lists the libraries built into the program, with their licences.
+GPL-3.0-or-later. See [LICENSE](LICENSE). Leering's own files in PandaMart are under the MIT licence: [LICENSES/PandaMart-MIT.txt](LICENSES/PandaMart-MIT.txt). [LICENSES/PandaMart-NOTICE.txt](LICENSES/PandaMart-NOTICE.txt) is the notice of PandaMart version 8, unchanged; it lists which files these are and what else the source comes from. The parts adapted from CptnTrainer stay under the AGPL-3.0 with its attribution terms, and the map points are under CC BY 4.0: [LICENSES/CptnTrainer.txt](LICENSES/CptnTrainer.txt) says what comes from there and what was changed, and [LICENSES/CptnTrainer-AGPL-3.0.txt](LICENSES/CptnTrainer-AGPL-3.0.txt) is the licence text. [LICENSES/LIBRARIES.txt](LICENSES/LIBRARIES.txt) lists the libraries built into the program, with their licences.

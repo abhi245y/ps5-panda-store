@@ -112,13 +112,6 @@ static bool with_pad, pad_on; /* and LARP_PAD=look or on: the third; only `on` o
 /* As the system's libraries have them. */
 int sceUserServiceInitialize(void *);
 int sceUserServiceGetForegroundUser(int *);
-int sceKernelGetAppInfo(int, void *);
-/* "PPSA38500" in what sceKernelGetAppInfo gives: at +20 by ps5debug-ng's source, looked for all the same. */
-static const char *title_in(const char info[256]) {
-    for (const char *t = info; t < info + 64; ++t)
-        if (strspn(t, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == 4 && strspn(t + 4, "0123456789") == 5 && !t[9]) return t;
-    return 0;
-}
 static bool saves_kept(void) {
     char info[256] = {0}, from[128], list[128], to[160], day[32];
     int user = -1, last = sceKernelGetAppInfo(pid, info);
@@ -221,7 +214,15 @@ static bool watch(void) {
         usleep(100000);
         show_log();
         if (!alive()) { game_closed = true; say("the game was closed"); return began && !missing; }
-        if ( !get(AT(state), &state) || !get(AT(error), &error)) return false;
+        if (!get(AT(state), &state) || !get(AT(error), &error)) {
+            /* A game that is being closed stops answering a little before it is gone: that is no error. */
+            for (int i = 0; i < 30 && alive(); ++i) usleep(100000);
+            if (alive()) return false;
+            show_log();
+            game_closed = true;
+            say("the game was closed");
+            return began && !missing;
+        }
         if (state == FAILED) { tell("refused: the game did not get the memory it shares with the mod: %s (%u)", error ? strerror((int)error) : "another address", error); return false; }
 #ifndef SELFTEST
         if (!joined && !waited && !told && seconds() - from >= 30) {

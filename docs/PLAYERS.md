@@ -95,7 +95,8 @@ The log is in `/data/pandamart/ps5-panda-store.log` on the PS5. The log of the s
 |---|---|---|
 | "GTA VI is not running, or more than one game is" | The mod could not find GTA VI as the only running game. | Start the game first. |
 | "ps5debug does not answer on port 744" | The mod cannot reach ps5debug. | Start ps5debug-NG. |
-| "not GTA VI 01.002.001" or "this is another version of GTA VI" | Your game version is not supported. | Use the mod only with GTA VI 01.002.001. |
+| "this mod is for GTA VI 01.002.001 only" | Your game version is not supported. The message names your title ID and version. | Use the mod only with GTA VI 01.002.001. The region of the game is not checked. |
+| "functions of this game are changed" | Your game is 01.002.001, but a patch or another mod changed code that this mod needs. | Load no other mod or patch and start the game again. If it stays, please send us the log. |
 | "another mod (KEYS?) already uses this place" | Another mod or an older copy of this one is loaded. | Restart the game and load only this mod. |
 | "is already running" | The mod was sent twice. | You do not need to do anything. |
 | "waits for the game" | The story is not ready yet. | Load the story until you can walk. |
