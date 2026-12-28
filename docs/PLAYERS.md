@@ -42,6 +42,9 @@ The app on the game's own phone, furniture, staff, pets, guards, services, boats
 1. Start ps5debug-NG.
 2. Start GTA VI and load your story until you can walk.
 3. Send `ps5-panda-store.elf`.
+4. The console says "Panda Store: is running in the game". If something is wrong, it says so in the same place, and the table [at the end](#when-something-is-wrong) helps.
+
+Load no other GTA mod in the same start of the game.
 
 Pictures in the menu need a file `photos.bin` in `/data/pandamart/`. It is made with `ps5/tools/photos.py` from the photographs of PandaMart's release. Without it the menu has no pictures.
 
@@ -90,10 +93,17 @@ To remove the mod, close the game and delete `/data/pandamart`. If you want to k
 
 The log is in `/data/pandamart/ps5-panda-store.log`. To choose a language, see [TRANSLATING.md](TRANSLATING.md).
 
-| Message | What it means |
-| --- | --- |
-| "ps5debug does not answer on port 744" | ps5debug-NG is not running. |
-| "not GTA VI 01.002.001" | You have another version of the game. |
-| "GTA VI is not running, or more than one game is" | Start the game first. |
-| "no copy of your saves" | The copy of your saves failed, and the reason follows in the message. |
-| "another mod (KEYS?) already uses this place" | Another mod is loaded. Restart the game and load only one mod. |
+| Message | What it means | What to do |
+|---|---|---|
+| "GTA VI is not running, or more than one game is" | The mod could not find GTA VI as the only running game. | Start the game first. |
+| "ps5debug does not answer on port 744" | The mod cannot reach ps5debug. | Start ps5debug-NG. |
+| "not GTA VI 01.002.001" or "this is another version of GTA VI" | Your game version is not supported. | Use the mod only with GTA VI 01.002.001. |
+| "another mod (KEYS?) already uses this place" | Another mod or an older copy of this one is loaded. | Restart the game and load only this mod. |
+| "is already running" | The mod was sent twice. | You do not need to do anything. |
+| "waits for the game" | The story is not ready yet. | Load the story until you can walk. |
+| "the menu is turned off in /data/pandamart/phonemod.ini" | The settings file turns the menu off. | Delete that file and start again. |
+| "no menu" or "no controller for the menu" | Another mod uses the same part of the game, or your console is different from ours. | Restart the game with only this mod. If the message stays, send the log. |
+| "the game did not get the memory it shares with the mod" | This console does not let the game open our file. | Send the log. |
+| "no copy of your saves" | Your saves could not be copied, so the mod does not start. | Read the reason that follows the message. |
+| "the file /data/pandamart/stop is there" | A stop file is on the console. | Delete that file. |
+| "stopped because of an error" | The mod stopped after an error. | Send the log. |
