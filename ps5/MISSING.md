@@ -5,6 +5,21 @@ with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr:
 
 62 open. Search order: 1 first.
 
+## Leads of 2026-12-28 (read in FruitBasket, GPL-3.0, as it lies in a member's package; nothing tried in the game)
+Offsets from the image base. The bytes were compared with our copy of the program.
+
+| Place | Lead | How sure |
+|---|---|---|
+| FIELD_NOTIFY | the whole native 0x6D604F0 (0x635B9DBEC306DF1D), one argument: the field's address | used by running code |
+| APPENDED_NOTIFY | the whole native 0x6D617C0 (0xBDA2D65CB47B15BE), the same way | used by running code |
+| SCRIPT_NEW | 0xF9A650(class descriptor), after 0xF9FF70(class, &a, &b); not the PC's arguments | half |
+| ARRAY_STORE | 0x3DB2E60(slot's address, object); not the PC's arguments | half |
+| ARCHETYPE_KEYS | global 0xE561800: 10007 buckets, each 0x58, as in shoponemodel.rs | the layout fits, no entry seen |
+| FOCUS_GAINED, FOCUS_LOST, WIDGET_SEND | perhaps not needed: it seems to read the grid's own `_focusedIndex` | from texts only |
+| LOOK_* | inside of the natives PED_LOOK_* (0x6BACBF0 and seven more) | a direction only |
+
+The script thread's own object is at `fs:0 - 0x198`. FruitBasket hooks GET_ENTITY_COORDS (0x6B5D2E0) and four more places: not beside our mod before a test.
+
 ## 1. shop: Buying: the player's inventory, prices, the check for free room (1)
 
 | Place | Kind | So far, or the way on PC | Used in |
