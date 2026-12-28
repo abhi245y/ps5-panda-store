@@ -271,7 +271,15 @@ pub(super) unsafe fn tick(image: usize, inventory: u32) {
             crate::shop::owe(key, left, who);
             larp_hle::settings::shop::status(format!("Your game was saved before {} arrived. Your {} is coming back.", crate::shop::shown_name(key), crate::shopmoney::money(i64::from(left))));
         }
-        Some((key, Then::Tell)) => larp_hle::settings::shop::status(format!("Your game was saved while you were buying {}. We could not tell if you paid. Check your balance, or load an older save.", crate::shop::shown_name(key))),
+        Some((key, Then::Tell)) => {
+            let (name, price) = (crate::shop::shown_name(key), crate::shopmoney::money(i64::from(due.price)));
+            tracing::warn!("shop due: NOT CLEAR, to be put right by hand: {price} for {name}, {}, cash of that save {}", if due.stage == Stage::Back { "a refund" } else { "a payment" }, found.cash);
+            larp_hle::settings::shop::status(if due.stage == Stage::Back {
+                format!("Your game was saved while {price} for {name} was coming back. We could not tell if all of it arrived. Check your balance, or load an older save.")
+            } else {
+                format!("Your game was saved while you were buying {name} for {price}. We could not tell if you paid. Check your balance, or load an older save.")
+            });
+        }
         _ => {}
     }
 }
@@ -294,11 +302,11 @@ fn decide(has: Option<i64>, who: [u64; 3]) -> Option<(u32, Then)> {
     tracing::info!("shop due: {}: that save had clock {}, cash {}, and has {has:?} of it: {then:?}", o.due.line(), f.clock, f.cash);
     let key = o.due.key;
     match then {
-        // The one money can only be missing once. In this world the other purchases are not under way: they are kept like those
-        // of long ago, else they would stand in the way of the next one.
+        // The one money can only be missing once. In this world the other purchases are not under way: what was paid is kept
+        // like a purchase of long ago, what was only begun or is a refund goes. Else they stand in the way of the next one.
         Then::Back(_) => {
             let mine = o.due;
-            all.retain(|o| o.due == mine || o.due.stage != Stage::Back);
+            all.retain(|o| o.due == mine || matches!(o.due.stage, Stage::Taken | Stage::Came));
             all.iter_mut().filter(|o| o.due != mine).for_each(|o| (o.found, o.kept, o.due.stage) = (None, true, Stage::Came));
         }
         Then::Over if o.due.stage == Stage::Came || has > Some(o.due.before().0) => (o.due.stage, o.kept) = (Stage::Came, true),
@@ -517,6 +525,18 @@ mod tests {
         }
         assert!(backs > 100, "{backs} refunds");
         journal(None);
+    }
+
+    /// The next one was only begun when the game ended; the save is from before the first came. Its money comes back once, and
+    /// what is spent later is no price of the second.
+    #[test]
+    fn a_purchase_only_begun_in_another_world_never_pays() {
+        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        let next = Due { key: OTHER.0, price: OTHER.1, had: 0, cash: 7_750, clock: 5_030, stage: Stage::Begun };
+        loaded(&[CAME.line(), next.line()], 5_010, 7_750, ME);
+        assert_eq!(decide(Some(1), ME), Some((CAME.key, Then::Back(2_250))));
+        assert_eq!(save_lines(), [CAME.line()]);
+        loaded(&[], 1, 1, ME);
     }
 
     /// Found by a guess in a save that has nothing to do with it, and loaded again before the look: still no money.
