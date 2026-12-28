@@ -134,9 +134,13 @@ impl Journal {
 
     /// The same world goes on with its clock set back (`only_the_clock`): what holds is written with the new time at once. Else a
     /// save made next would be from before the rows it belongs to, and a payment on its way not be found. It begins a stretch:
-    /// one that began later than its own rows would not be looked at.
+    /// one that began later than its own rows would not be looked at. And it begins a second of ours earlier (12 of the
+    /// game's): so late at most this is seen (`only_the_clock`), and the game may have saved in between.
+    // ponytail: known, not solved: the player earns exactly a price and buys for it, the clock goes back onto the second of a
+    // save from before both, and that save is loaded: it gets the state after. All of it within 10 s of ours.
     pub(crate) fn set_back(&mut self, clock: i64) -> std::io::Result<bool> {
         let Some((cash, lines)) = self.last.as_ref().and_then(|r| Some((r.cash, r.lines.clone()?))) else { return Ok(false) };
+        let clock = clock - 12;
         self.add(&format!("{}L {clock} {cash} .\n{}", if self.broken { "\n" } else { "" }, state_text(clock, cash, &lines)))?;
         self.broken = false;
         self.last = Some(Row { clock, cash, lines: Some(lines) });
