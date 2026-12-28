@@ -3044,6 +3044,13 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
                 menu::status_args("{0} not bought. {1}", &[&name, &why]);
                 return true;
             }
+            // `house_start` asks the same, but only after the payment (run 21).
+            let list = if HOMES.contains(&key) { second_collection(image, inventory) } else { Some(properties()) };
+            if cfg!(feature = "ps5") && list.and_then(|l| get_item(image, inventory, l)).is_none() {
+                tracing::warn!("shop pay: {name}: not bought: no list for it: {list:x?}");
+                menu::status_args("{0} not bought. {1}", &[&name, &"This save has no home list the shop can use. Nothing was taken."]);
+                return true;
+            }
         }
         if cfg!(feature = "ps5") && !crate::modsave::ready() {
             menu::status("Wait for your save to load.");
@@ -4578,7 +4585,14 @@ fn root_probe(now: u64) {
     }
 }
 
-static PLACES: std::sync::Mutex<Option<([u32; 4], [u32; 4])>> = std::sync::Mutex::new(None);
+/// Both collections of the save that is loaded, and when they were last seen to be there.
+static PLACES: std::sync::Mutex<Option<([u32; 4], [u32; 4], Instant)>> = std::sync::Mutex::new(None);
+
+/// The remembered places while they are good: asked for again once a second, because the player can load another save while
+/// the mod runs (run 21: a garage was asked for in the list of the save before).
+fn fresh(kept: Option<([u32; 4], [u32; 4], Instant)>, now: Instant) -> Option<([u32; 4], [u32; 4])> {
+    kept.filter(|k| now.saturating_duration_since(k.2) < std::time::Duration::from_secs(1)).map(|k| (k.0, k.1))
+}
 
 /// This save's personal storage (vehicles) item.
 pub(crate) fn personal_storage() -> [u32; 4] {
@@ -4597,8 +4611,8 @@ pub(crate) fn properties() -> [u32; 4] {
 /// Looked for again on every call until found; on a script thread only.
 fn places() -> ([u32; 4], [u32; 4]) {
     let mut guard = PLACES.lock().unwrap();
-    if let Some(p) = *guard {
-        return p;
+    if let Some(p) = fresh(*guard, Instant::now()) {
+        return p; // no question to the game: also asked inside a sort of all cash stacks
     }
     let fallback = (PERSONAL_STORAGE_CITY, PROPERTIES_CITY);
     let image = IMAGE.load(Ordering::Relaxed);
@@ -4610,8 +4624,13 @@ fn places() -> ([u32; 4], [u32; 4]) {
     unsafe {
         let me = call(handler, &[]);
         let inventory = call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32;
+        let is = |guid: [u32; 4], id: u32| get_item(image, inventory, guid).is_some_and(|i| i.id == id);
+        if let Some((a, b, _)) = guard.take().filter(|k| is(k.0, 0x9d96_6c16) && is(k.1, 0xbad2_e902)) {
+            *guard = Some((a, b, Instant::now()));
+            return (a, b);
+        }
         if get_item(image, inventory, PERSONAL_STORAGE_CITY).is_some() && get_item(image, inventory, PROPERTIES_CITY).is_some() {
-            *guard = Some(fallback);
+            *guard = Some((fallback.0, fallback.1, Instant::now()));
             return fallback;
         }
         let find = |parent: [u32; 4], id: u32, slot: u32| -> Option<[u32; 4]> {
@@ -4628,7 +4647,7 @@ fn places() -> ([u32; 4], [u32; 4]) {
         match (ps, pr) {
             (Some(a), Some(b)) => {
                 tracing::info!("shop places: found by item id: personal storage {a:x?}, properties {b:x?}");
-                *guard = Some((a, b));
+                *guard = Some((a, b, Instant::now()));
                 (a, b)
             }
             _ => {
@@ -4798,6 +4817,15 @@ fn unlock_probe(now: u64) {
 
 #[cfg(test)]
 mod purchase_tests {
+    #[test]
+    fn remembered_places_are_asked_for_again_after_a_second() {
+        let now = Instant::now() + std::time::Duration::from_secs(10);
+        let ago = |ms| now - std::time::Duration::from_millis(ms);
+        assert_eq!(super::fresh(None, now), None);
+        assert_eq!(super::fresh(Some(([1; 4], [2; 4], ago(900))), now), Some(([1; 4], [2; 4])));
+        assert_eq!(super::fresh(Some(([1; 4], [2; 4], ago(1000))), now), None, "another save can be loaded by now");
+    }
+
     use super::*;
 
     #[test]
