@@ -149,11 +149,19 @@ fn look(pool: Option<&Pool>, id: u64, record: usize) -> Option<(u32, Option<[f32
     (u64_at(&b, 0x10) == id).then(|| (u32_at(&b, 0x34), pool.and_then(|p| panel(p, u32_at(&b, 0x2c))).map(|p| p.1)))
 }
 
+/// Locked, and one more flag that is not understood: 40 of the game's 1,250 doors have both.
+#[cfg(feature = "testing")]
+const ODD: u32 = 0x20_0001;
+#[cfg(feature = "testing")]
+const ODD_MS: u64 = 120_000;
+
 #[derive(Default)]
 pub(crate) struct Keys {
     next: u64,
     /// The home whose doors were written down last.
     written: Option<(u64, u32)>,
+    #[cfg(feature = "testing")]
+    waits: HashMap<u64, u64>,
 }
 
 impl Keys {
@@ -209,6 +217,22 @@ impl Keys {
                 Do::Open => OPEN,
                 Do::GiveBack => GIVE_BACK,
             };
+            // A test run: the line comes before the call, so that the log's last line is what was being done. The kind of door
+            // that was opened last when the console went down (run "homes") stays shut for the first two minutes.
+            #[cfg(feature = "testing")]
+            {
+                let f = seen.map(|s| s.0);
+                if todo == Do::Open && held.is_none() && f.is_some_and(|f| f & ODD == ODD) {
+                    let since = self.waits.entry(d.id).or_insert_with(|| {
+                        tracing::info!("shop doors: home {:08x} door {:#018x} flags {f:x?} waits {} s", d.home, d.id, ODD_MS / 1000);
+                        now
+                    });
+                    if now < *since + ODD_MS {
+                        continue;
+                    }
+                }
+                tracing::info!("shop doors: now: home {:08x} door {:#018x} {todo:?}, flags {f:x?}, cells {cells:x?}", d.home, d.id);
+            }
             // SAFETY: by contract; the native takes the id and four u32, finds the door's record or makes one.
             unsafe { call(request, &[d.id, cells[0], cells[1], cells[2], cells[3]]) };
             match (&todo, held) {
