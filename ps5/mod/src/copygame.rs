@@ -400,7 +400,7 @@ pub fn title(copy: &Path) {
     }
 }
 
-/// The machine of one of the game's scripts, from its list (docs/diary/PLAN.md, "Script threads"): all natives are called from it.
+/// The machine of one of the game's scripts, from its list: all natives are called from it.
 fn a_script() -> usize {
     const COUNT: usize = BASE + 0xe54_6310;
     // SAFETY: the list lies in the copy: how many, then the table's address; 16 bytes each, the script second.

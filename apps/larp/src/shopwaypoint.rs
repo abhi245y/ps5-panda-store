@@ -75,8 +75,8 @@ fn attach(details: &mut Vec<(usize, Detail)>) -> Vec<(u32, u32)> {
 }
 
 pub(crate) fn install(details: &mut Vec<(usize, Detail)>) {
-    // Not on the PS5 (decided 2026-12-28): the native was never run there, and another port's notes speak of a kernel panic
-    // (docs/LEADS.md). The markers of shopmap.rs show where a place is.
+    // Not on the PS5 (decided 2026-12-28): the native was never run there, and another port's notes speak of a kernel panic.
+    // The markers of shopmap.rs show where a place is.
     if cfg!(feature = "ps5") {
         return;
     }

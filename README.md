@@ -2,7 +2,7 @@
 
 Panda Store is an unofficial port of [PandaMart by Leering](https://github.com/Leering/PandaMart) (version 8) to the PS5, for the story mode of GTA VI. In the game its menu is called PandaMart. It is not affiliated with Rockstar Games, Take-Two or Sony. It is for story mode only, never online, and no real money is used.
 
-You earn money in the story, buy cars, garages, homes and businesses, get income from them and buy more. The idea is written down in [docs/SOUL.md](docs/SOUL.md).
+You earn money in the story, buy cars, garages, homes and businesses, get income from them and buy more.
 
 No release exists yet. An alpha is being prepared.
 
@@ -61,23 +61,16 @@ ps5/docker/local.sh tests    # the tests
 | `ps5/data` | Addresses with their evidence, and doors |
 | `ps5/docker` | Builds |
 | `ps5/tools` | Scripts for looking at the program and for tests |
-| `docs/diary` | The working diary: the plan and every run on the console, long and rough |
 
 ## Documents
 
 | Document | What it says |
 |---|---|
 | [docs/PLAYERS.md](docs/PLAYERS.md) | How to install and use it (draft) |
-| [docs/SOUL.md](docs/SOUL.md) | The idea of the mod |
-| [docs/ALPHA.md](docs/ALPHA.md) | What the first alpha is, what is proven and what is left |
 | [docs/DESIGN.md](docs/DESIGN.md) | The payload outside, the helper inside |
 | [docs/PORTING.md](docs/PORTING.md) | Rules for code, addresses and tests |
-| [docs/OFFLINE.md](docs/OFFLINE.md) | Working without a PS5 |
-| [docs/MENU.md](docs/MENU.md) | The menu and the controller |
-| [docs/HOMES.md](docs/HOMES.md) | The homes, their doors and where the door data came from |
-| [docs/LEADS.md](docs/LEADS.md) | Leads for places in the game not found yet |
-| [docs/MISSING.md](docs/MISSING.md) | What is still missing (made by a script) |
 | [docs/TRANSLATING.md](docs/TRANSLATING.md) | Languages |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to build, test and send a change |
 | [CHANGELOG.md](CHANGELOG.md) | What changed |
 
 ## Credits

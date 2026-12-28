@@ -316,7 +316,7 @@ static bool screen_out(void) {
     say(out ? "the screen's hook is out" : "ERROR: the screen's hook is still in. Close the game normally, do not start this again before");
     return out && !s->failed;
 }
-/* The place from which the game calls the system's function by which it reads a pad (docs/MENU.md, "The controller"). What is in it
+/* The place from which the game calls the system's function by which it reads a pad. What is in it
  * differs from start to start: it must lie in the pad library's code. If not, another mod has it, or a run of ours that was killed. */
 enum { PAD_SLOT = 0xa3ea780 };
 static uint64_t pad_theirs; /* 0: our hook was never put in */

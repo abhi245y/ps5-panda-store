@@ -1,7 +1,7 @@
 //! The helper's drawing: puts the payload's list (drawlist.rs) into the game's screen movie.
 //! Only from the hook on the function by which the game takes that movie (screen_hook in ../helper/src/lib.rs):
 //! there the movie is the game's to change at that moment. Way and addresses: KEYS' notes (own work,
-//! ENGINE.md and GAME-UI.md there), listed in docs/diary/PLAN.md. Only `core`, no heap, nothing that could panic.
+//! ENGINE.md and GAME-UI.md there). Only `core`, no heap, nothing that could panic.
 use super::drawlist::*;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};

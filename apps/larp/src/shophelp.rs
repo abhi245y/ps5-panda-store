@@ -6,7 +6,7 @@
 //! posted once the game says that the last is over. When he leaves, it is taken away at once.
 //!
 //! The steps and the item's layout: FruitBasket's docs/internals.md, "Game toasts" (GPL-3.0), and
-//! the notes of KEYS, which posts so too. Checked in the PS5's program: docs/diary/PLAN.md.
+//! the notes of KEYS, which posts so too. Checked in the PS5's program.
 use crate::business::BUSINESSES;
 use crate::modaddr::{Addr, function, vise};
 use crate::shop::{call, in_one_go, look, put, same_script};

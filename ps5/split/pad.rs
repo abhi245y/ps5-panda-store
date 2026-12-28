@@ -1,4 +1,4 @@
-//! Who gets the controller while the menu is open (docs/MENU.md, "The controller"). Runs in the helper, right after the game's
+//! Who gets the controller while the menu is open. Runs in the helper, right after the game's
 //! own reading of a pad, on that thread: only `core`, no waiting, no calls. The payload cannot be asked there, it is outside
 //! and may be late or gone.
 //! The pad's fields: buttons at 0, sticks at 4 (left x, y, right x, y; 128 is the middle), triggers at 8 and 9, connected at 0x4c.

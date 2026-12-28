@@ -554,7 +554,7 @@ unsafe fn find_hud(image: usize) -> u64 {
 
 /// What the displays' one heap has given out, in bytes, and of this movie how many versions of its tree there are and
 /// how many were freed. The game closes a version when a screen changed, its drawing thread takes it, and the close
-/// after that frees what was drawn (docs/MENU.md, "Old drawings"): 3 to 5 at a time is the game's own usual.
+/// after that frees what was drawn: 3 to 5 at a time is the game's own usual.
 ///
 /// # Safety
 /// On the work thread within a tick.

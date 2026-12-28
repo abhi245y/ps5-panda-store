@@ -1,4 +1,4 @@
-<!-- DRAFT for the package. No release exists yet. Change this text to what the last runs show (ALPHA.md). -->
+<!-- DRAFT for the package. No release exists yet. -->
 
 # Panda Store for PS5
 
