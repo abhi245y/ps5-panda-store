@@ -434,14 +434,16 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
         s.text([at, foot + 8.0, x + w - at, 32.0], 22, DIM, RIGHT, false, f);
     }
     if let Some(n) = &page.notice {
-        let lines = wrap(&words(n), 22, w - 48.0);
+        // Large and green: it says that something was bought (run "homes": small and grey it was not seen).
+        let lines = wrap(&words(n), 26, w - 48.0);
         let lines = &lines[..lines.len().min(4)];
-        let h = 24.0 + 30.0 * lines.len() as f32;
+        let h = 28.0 + 36.0 * lines.len() as f32;
+        let (back, edge) = if page.notice_refused { (0xff15_171c, WARN) } else { (0xff12_2a1c, GREEN) };
         end -= h + 8.0;
-        s.fill([x, end + 8.0, w, h], 10.0, 0xff15_171c);
-        s.ring([x, end + 8.0, w, h], 10.0, SOLID | if page.notice_refused { WARN } else { 0x6a_6f78 }, 2.0);
+        s.fill([x, end + 8.0, w, h], 10.0, back);
+        s.ring([x, end + 8.0, w, h], 10.0, SOLID | edge, 3.0);
         for (i, line) in lines.iter().enumerate() {
-            s.text([x + 24.0, end + 20.0 + 30.0 * i as f32, w - 48.0, 30.0], 22, INK, LEFT, false, line);
+            s.text([x + 24.0, end + 22.0 + 36.0 * i as f32, w - 48.0, 36.0], 26, INK, LEFT, false, line);
         }
     }
     // The rows from the first one that lets the chosen one be seen, with one more after it.

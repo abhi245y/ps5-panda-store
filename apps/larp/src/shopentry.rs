@@ -609,6 +609,8 @@ fn way_hint(told: &mut Vec<(usize, u64)>, near: &[(usize, f32)], on_foot: bool, 
 /// How long the interior may take to be ready before the move anyway (run
 /// 97: 3 s was too short for the Keys house; the player stood on its patio).
 const READY_WAIT_MS: u64 = 8000;
+/// So long after the move no "Leave" line: it was on the screen before the room was, and the hold that let him in could count on.
+const ARRIVED_MS: u64 = 2000;
 
 enum Where {
     Outside,
@@ -1295,12 +1297,16 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                     }
                     tracing::info!("shop entry: {} entered after {} ms (interior ready {ready})", WAYS[i].name, now - since);
                     s.shots.extend([now + 3000, now + 8000]);
-                    crate::shopprompt::offer(Source::Door, Some((0.0, format!("Hold Y   Leave {}", WAYS[i].name))));
+                    crate::shopprompt::offer(Source::Door, None);
                     s.at = Where::Inside { i, interior, from, since: now };
                 }
             }
             Where::Inside { i, interior, from, since } => {
                 let w = &WAYS[i];
+                if now < since + ARRIVED_MS {
+                    crate::shopprompt::offer(Source::Door, None);
+                    return;
+                }
                 let here = call(image + GET_INTERIOR_FROM_ENTITY, &[me[0], me[1]])[0] as i32;
                 // While one of the game's own prompts shows (a kettlebell, a
                 // fridge of the game's) the Leave line reaches 1 m only: in a
