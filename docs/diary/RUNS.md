@@ -475,6 +475,42 @@ A home fails if: no way in within a minute, no floor, a black room, no way out, 
 The run stops: a sum that is not the expected one, a crash, a fall, a mission or a scene that begins by itself, something that moves without a press.
 Afterwards: the lines "before" replace KEYS' lines in `data/home-doors.tsv`, pictures of the new homes for the menu.
 
+### Run "homes", 2026-12-28 15:42-16:06, PS5 A (13.00, 01.002.001), build c1dade0-testing: steps 0 to 4 PASSED, then the whole console went down
+**Passed.** Every sum exact, no refusal.
+
+| Home | Price | Bought | Entered |
+|---|---|---|---|
+| 10th Ave Apartment | $145,000 | yes | by its real door, through the kitchen, out by the other door |
+| 9th Ave House | $290,000 | yes | by its real door |
+| East Grace House | $395,000 | yes | "Hold Triangle", in and out |
+| RASPUTIN's vacation home | $475,000 | yes | "Hold Triangle" |
+| Capri Mansion, Hamlet Cottage, Kelly County House, Lake Bonner House, Leaf Links Mansion, Salton House, Star Point House | | yes | not yet |
+| Southside House | $195,000 | yes | by its real door; **somebody sits inside**; the console went down there |
+
+- Before buying: 10th Ave and 9th Ave locked ("Use snap gun / Break open").
+- Saved by hand into slot 14 (15:57). Slot 13 loaded: 10th Ave locked, no line "Open", no entrance offered at East Grace. Slot 14 again: the money exact, 10th Ave opens.
+- Every door given back had the flags from before again, also after the load.
+- The penthouse with the menu shut: longest step 50 ms in the first minute, 13 ms in the next (run 23: up to 135 ms). While buying one home after the other: up to 109 ms, the
+  game stood still for 22 ms at most.
+- The eight homes from Capri on were bought after the save and are not in it.
+
+**The fault.** 16:05:14.2 the picture stood still, 16:05:46 it was black, the console was off the network. No CE number, no signal, no line of a panic in the console log or
+the mod's log. A fault in the game alone would leave the console running, so something in the console's system stopped.
+
+| Suspect | For | Against |
+|---|---|---|
+| A door of Southside House opened by the mod | the last line of the mod's log, 0 to 2 s before. Door `a7fb328a0f3b635d` had the flags `1200001`, no other of the 17 opened had bit 0 and `200000` together | an ordinary call into the game's own door code; the same call went well 16 times. It does not reach the system |
+| The mod's log read over the console's file server at that moment | the read began about 0.4 s before the picture stood still and broke off after 208 of 406 KB. The mod writes into that same file | some 40 such reads in this run alone went well, and many in earlier runs |
+| The house itself (somebody inside, a room loaded) | it happened 2 s after stepping in | the game's own work |
+| The state of the console | on for 19 hours, about 25 restarts of the home screen and many test loads by others shortly before | nothing in the console log |
+| The mod's shared memory (a mapped file) or its memory for the menu | runs all the time | no change before the fault: 2,048 KB free, the menu's share even |
+
+Not decided. Next, in this order, each only after the one before went well:
+1. Read after the restart: crash files, the logs' last lines, all saves.
+2. No file is read from the console while the game runs any more: the mod's log arrives on the laptop by itself (`send.py`).
+3. From a fresh start: Southside House alone, bought, entered, five minutes. If it goes down again, the house or its doors are the cause: Southside leaves the list, and the door with `1200001` is looked at.
+4. If it passes: the seven homes bought but not entered.
+
 ## Run 24: the final package on a normal save (needs GRANTED, at most 60 minutes)
 Only what a player gets: the package's payload and photographs, started as docs/PLAYERS.md says, the standard settings file made by the mod itself. No test tool, no cheat, no
 added money, no `go` file. A save from the middle of the story (one of slots 1 to 10, only loaded). By hand only into the empty slot 15; with its money alone, so what is bought is what it can pay.

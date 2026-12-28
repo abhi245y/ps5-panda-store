@@ -22,9 +22,11 @@ place of the one from KEYS and gets the word `measured`. What is still from KEYS
 
 | Home | On KEYS | With this mod |
 |---|---|---|
-| 10th Ave Apartment, 9th Ave House, Belville | walked in | not yet |
+| 10th Ave Apartment, 9th Ave House | walked in | walked in by their real doors; 10th Ave again after saving and loading, locked for a save that does not own it |
+| Belville (RASPUTIN's vacation home, East Grace House) | walked in | in by "Hold Triangle"; East Grace also out |
+| Southside House | no note of a visit | walked in; somebody sits inside; the console went down 2 s later, cause not known (docs/diary/RUNS.md) |
 | Capri Mansion | seen from outside | not yet |
-| Leaf Links, Lake Bonner, Salton, Hamlet, Kelly County, Southside, Starfish, Tallaloko, Watson | no note of a visit | not yet |
+| Leaf Links, Lake Bonner, Salton, Hamlet, Kelly County, Starfish, Tallaloko, Watson | no note of a visit | not yet |
 | Pegassi Penthouse, Port Gellhorn Motel Room | not in KEYS | in and out |
 | The other homes with a door of the mod | not in KEYS | not yet |
 
