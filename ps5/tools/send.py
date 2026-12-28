@@ -12,6 +12,7 @@ with socket.create_connection((host, 9021), 5) as s:
     try:
         while part := s.recv(4096):
             sys.stdout.write(part.decode(errors="replace"))
+            sys.stdout.flush()  # into a file too: after a crash the last line counts
         print(f"[closed after {time.time() - start:.1f} s: the payload has exited]")
     except TimeoutError:
         sys.exit("[still open after 30 s: check for a stuck payload]")

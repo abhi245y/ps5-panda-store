@@ -499,8 +499,8 @@ the mod's log. A fault in the game alone would leave the console running, so som
 
 | Suspect | For | Against |
 |---|---|---|
-| A door of Southside House opened by the mod | the last line of the mod's log, 0 to 2 s before. Door `a7fb328a0f3b635d` had the flags `1200001`, no other of the 17 opened had bit 0 and `200000` together | an ordinary call into the game's own door code; the same call went well 16 times. It does not reach the system |
-| The mod's log read over the console's file server at that moment | the read began about 0.4 s before the picture stood still and broke off after 208 of 406 KB. The mod writes into that same file | some 40 such reads in this run alone went well, and many in earlier runs |
+| A door of Southside House opened by the mod | the last line of the mod's log, it arrived 1.1 s before the picture stood still. Door `a7fb328a0f3b635d` had the flags `1200001`, no other of the 17 opened had bit 0 and `200000` together | an ordinary call into the game's own door code; the same call went well 16 times. It does not reach the system. 40 of the game's 1,250 doors have both flags; on the memory copy its code opens and gives back 33 of them, the other 7 stop where the copy or the emulator lacks something, as some ordinary doors do |
+| The mod's log read over the console's file server at that moment | the read began about 0.4 s before the picture stood still and broke off after 208 of 406 KB. The mod writes into that same file | some 40 such reads in this run alone went well, and many in earlier runs. The file server's public source reads and sends in small ordinary pieces; which version runs there is not known |
 | The house itself (somebody inside, a room loaded) | it happened 2 s after stepping in | the game's own work |
 | The state of the console | on for 19 hours, about 25 restarts of the home screen and many test loads by others shortly before | nothing in the console log |
 | The mod's shared memory (a mapped file) or its memory for the menu | runs all the time | no change before the fault: 2,048 KB free, the menu's share even |
@@ -512,7 +512,7 @@ history has no entry for 16:05 and no crash file is new; the log on the console'
 Not decided. Next, in this order, each only after the one before went well:
 1. Done: read after the restart.
 2. No file is read from the console while the game runs any more: the mod's log arrives on the laptop by itself (`send.py`).
-3. From a fresh start: Southside House alone, bought, entered, five minutes. If it goes down again, the house or its doors are the cause: Southside leaves the list, and the door with `1200001` is looked at.
+3. All saves copied, Dcord closed, nothing else open. From a fresh start: Southside House alone, bought and entered. The test build leaves a door flagged like the last one shut for two minutes, then opens it; five minutes in all. The log says what comes next before each door call, and every line gets its arrival time on the laptop. Down in the first two minutes: the house or the state of the console. Down at the door: the door. Not down: the log read stays the suspect. If it goes down again, the house or its doors are the cause: Southside leaves the list, and the door with `1200001` is looked at.
 4. If it passes: the seven homes bought but not entered.
 
 ## Run 24: the final package on a normal save (needs GRANTED, at most 60 minutes)
