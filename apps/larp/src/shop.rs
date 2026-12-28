@@ -2845,7 +2845,7 @@ fn buy_now(now: u64) {
                     format!("{} is now yours, {price}. To have it brought to you, open My Vehicles on the phone and choose Request.", name(b.key))
                 } else if parked && cfg!(feature = "ps5") {
                     // Not "it is in your garage": there the bought car was not to be seen (run 14c), by phone it came (run 14e).
-                    format!("{} is now yours, {price}. Open Scooter Bros on the phone, pick it and choose Request to have it delivered. The delivery fee is shown before you confirm.", name(b.key))
+                    format!("{} is now yours, {price}. Open Scooter Bros on the phone, pick it and choose Request to have it delivered. It costs a fee, or a daily Premium credit, which sends it with no further question.", name(b.key))
                 } else if parked {
                     format!("{} is now yours, {price}. Find it in My Vehicles, under Garage.", name(b.key))
                 } else {

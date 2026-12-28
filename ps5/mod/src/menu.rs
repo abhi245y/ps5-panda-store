@@ -441,6 +441,10 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
         at = s.hint(at, foot + 10.0, "X", "Select");
     }
     at = s.hint(at, foot + 10.0, "O", if page.title_mark { "Close" } else { "Back" });
+    if page.jumps {
+        s.button(at + 14.0, foot + 24.0, 14.0, "L1");
+        at = s.hint(at + 38.0, foot + 10.0, "R1", "Skip");
+    }
     if let Some(f) = page.footer.as_deref().filter(|_| at < x + w - 120.0) {
         s.text([at, foot + 8.0, x + w - at, 32.0], 22, DIM, RIGHT, false, f);
     }
