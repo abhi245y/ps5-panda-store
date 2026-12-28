@@ -394,3 +394,35 @@ Stop: a price or a sum that is not the expected one, a question about overwritin
   frames at 30 a second; why is not known), longest 108 ms while sleeping. Whether the picture stutters was not measured.
 - Saved by hand into slot 13 (06:30). Slots 1-12 the same by checksum; changed: Player, sce_sdmemory; new: SARC0012.
 - After the run: 8ef6a7b (Codex 68) and ece75a3, not yet on the console.
+
+### Run 21, 2026-12-28 07:37-08:13, PS5 A (13.00, 01.002.001), builds 61ef35e then bd4bde9: PASSED after one fix, no crash
+- Slot 13 first, 61ef35e, mod started as a player starts it: start message within 12 s; the hint at the trailer's visible door; into the home in 8 s; slept, exactly $1 (79,591 to 79,590 over all stacks); out by the line.
+- Slot 11 loaded with the mod running (known as another world, $998,826,122): Salon Belle bought, exact. McClane Garage **refused after the payment**, $4,400 taken and given back exactly: the mod still
+  asked the property list of the save that was loaded first (`PLACES` in shop.rs was remembered for ever). Every player who loads a second save while the mod runs would have met it, with vehicles too.
+- bd4bde9 asks again after a second, and refuses before the payment if there is no list. Game started anew: the salon was there. Then slot 13, then slot 11 loaded, and all five bought in slot 11:
+
+| | Price | Shown after it |
+|---|---|---|
+| Salon Belle | $50,000 | $998,776,122 |
+| McClane Garage | $4,400 | $998,771,722 |
+| Primo | $2,250 | $998,769,472 |
+| Thrax (above the old $85,000) | $100,000 | $998,669,472 |
+| Port Gellhorn Motel Room | $60,000 | $998,609,472 |
+
+- Saved by hand into the empty slot 14 (08:06), loaded, then game and mod started anew: $998,609,472, all five listed as owned, each payment line "Over", nothing moved. Slots 1 to 13 are the same files as before.
+- Slow: at least 40 ticks of 50 ms and more in about 10 minutes (the log stops counting at 40), longest 202 ms while playing. The game itself waits at most 3 ms for each hook call, 3,599 such waits in 254,265 calls; its whole pause in one piece was not measured.
+- Not tried: requesting the Thrax, collecting at the salon, going into the motel room.
+
+## After run 21: less asking, and a test that changes the save
+- `PS5_OTHER="70:3b287f7e:302bbd3f"` with a memory copy (`PS5_COPY`): after 70 s every item of the player gets the ids of another save, the game's own table of them is sorted anew, the clock goes back ten minutes. From then
+  on no question to the game may have an id of the first save in it. With the fault of run 21 put back it fails ("OLD SAVE: INVENTORY_GET_GUID_FROM_ITEMID was asked for a thing of the first save"); without it it passes.
+- The log says each minute what the mod asked, per part. On the memory copy (3 cash stacks, menu open): 191,634 questions a minute before, 102,267 after; the game went on without the mod 236 times before, 39 after. The finished save has 674 stacks: to be seen in run 22.
+
+## Run 22: slot 14 as a player finds it (needs GRANTED, about 45 minutes, nothing bought)
+1. Game started, slot 14 loaded, then the package's payload sent, nothing else from outside. Everything of run 21 there, $998,609,472 and what the salon has earned.
+2. The Thrax requested by the phone, a short drive (a few metres on the street, nobody near).
+3. To the salon: collect at the sidewalk marker; the amount on the line is the amount that comes.
+4. To the motel room: in by its door, out again, out at the same place.
+5. Slot 13 loaded, then slot 14, mod running: nothing of one in the other, no money moves.
+6. Ten minutes measured in the finished save: aim, no tick above 70 ms; compare with run 21.
+Slot 14 may be written over; slots 1 to 13 not. Stop: a sum that is not the expected one, no way out of the room, a crash.

@@ -1046,13 +1046,18 @@ static LIVE_NEXT_MS: AtomicU64 = AtomicU64::new(0);
 /// app or the shop app shows, else every five seconds.
 fn live_tick(image: usize, handler: usize, now: u64) {
     // Another save: what the rows show is that one's at once.
-    static WORLD: AtomicU64 = AtomicU64::new(0);
+    // So it is when the menu opens and when the shop has said something new, as after a purchase.
+    static SEEN: std::sync::Mutex<(u64, u64, bool)> = std::sync::Mutex::new((0, 0, false));
     let world = crate::modsave::generation();
-    if now < LIVE_NEXT_MS.load(Ordering::Relaxed) && world == WORLD.load(Ordering::Relaxed) || menu::catalog().is_empty() || !crate::modsave::ready() {
+    let busy = menu::phone() || menu::phone_app().0;
+    let of = (world, menu::status_number(), busy);
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    seen.2 &= busy;
+    if now < LIVE_NEXT_MS.load(Ordering::Relaxed) && (!cfg!(feature = "ps5") || of == *seen) || menu::catalog().is_empty() || !crate::modsave::ready() {
         return;
     }
-    WORLD.store(world, Ordering::Relaxed);
-    let busy = menu::phone() || menu::phone_app().0;
+    *seen = of;
+    drop(seen);
     LIVE_NEXT_MS.store(now + if busy { 500 } else { 5000 }, Ordering::Relaxed);
     let money = crate::shopmoney::money;
     // SAFETY: on the hook's script thread, inside a native call; the

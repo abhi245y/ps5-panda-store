@@ -1019,6 +1019,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
             if s.session.0 != generation {
                 s.gym_pin = None; // An interior handle belongs to the old world.
                 s.pinned = None;
+                HINT.lock().unwrap_or_else(|e| e.into_inner()).clear();
                 s.access = doors::Access::default();
                 // So does a visit. One that goes on in the new world is found again below, if the home is his there.
                 #[cfg(feature = "ps5")]

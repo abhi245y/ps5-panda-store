@@ -42,15 +42,19 @@ fn other_save() -> Option<(f32, [u32; 2])> {
 }
 /// Natives that were asked about a thing of the first save, by the world it was in: before the mod had taken the second
 /// one, and after.
+static NEW_THINGS: AtomicU32 = AtomicU32::new(0);
 static OLD_THINGS: Mutex<[BTreeMap<usize, u32>; 2]> = Mutex::new([BTreeMap::new(), BTreeMap::new()]);
 pub fn only_shared(at: usize, args: &[u64]) {
     let base = MAPPED.load(Relaxed);
     static OTHER: std::sync::LazyLock<Option<(f32, [u32; 2])>> = std::sync::LazyLock::new(other_save);
-    if let Some((_, [old, _])) = *OTHER {
+    if let Some((_, [old, new])) = *OTHER {
         let world = usize::from(crate::modsave::generation() > 1 && crate::modsave::ready());
         for &v in args.iter().filter(|v| (base..base + SHARED_BYTES - 16).contains(&(**v as usize))) {
             // SAFETY: inside the shared memory; an id is four numbers, the third is the save's.
             let id = unsafe { (v as *const [u32; 4]).read_unaligned() };
+            if world == 1 && id[0] == 0x8000_0000 && id[1] == 0 && id[2] == new {
+                NEW_THINGS.fetch_add(1, Relaxed);
+            }
             if id[0] == 0x8000_0000 && id[1] == 0 && id[2] == old {
                 *OLD_THINGS.lock().unwrap()[world].entry(at).or_default() += 1;
             }
@@ -656,7 +660,9 @@ fn the_mod_runs_beside_the_game() {
         }
         // An answer's buffer is asked with again as it is: only what goes in counts, so `out` arguments are cleared by their callers.
         assert!(old[0].values().sum::<u32>() > 0, "the first save's number is not the one given");
-        assert!(crate::modsave::generation() > 1, "the mod did not see the other save");
+        assert!(crate::modsave::generation() > 1 && crate::modsave::ready(), "the mod did not take the other save");
+        println!("things of the other save asked for: {} times", NEW_THINGS.load(Relaxed));
+        assert!(NEW_THINGS.load(Relaxed) > 100, "nothing of the other save was asked for");
         assert!(old[1].is_empty(), "something of the first save is still in use");
     }
     if let Some(p) = &journal {
