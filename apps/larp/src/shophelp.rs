@@ -1,7 +1,7 @@
 //! PS5 only: a line in the game's own help box: the one shopprompt.rs shows where the player stands (a door of a home of his),
 //! else the one at a business for sale. The button of the first is taken by ps5/split/pad.rs.
 //!
-//! The game keeps the text, not we. Each one is given a life of [`LIFE`] seconds, so it goes by
+//! The game keeps the text, not we. Each one is given a life ([`Line::life`]), so it goes by
 //! itself when the mod is gone, however the mod ended. While the player stays, the next one is
 //! posted once the game says that the last is over. When he leaves, it is taken away at once.
 //!
@@ -13,10 +13,13 @@ use crate::shop::{call, in_one_go, look, put, same_script};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-/// Seconds a text stays. Never -1: that one stays for good.
+/// Seconds a text stays that is said once. Never -1: that one stays for good.
 const LIFE: f32 = 8.0;
+/// Seconds a text stays that is posted again while he stands there. Each time it is gone for most of a second and comes with the
+/// game's sound: with 8 s that was a blinking (film of run "play"). Not longer: the game's own hints may have to wait for it.
+const LIFE_AT_A_PLACE: f32 = 30.0;
 /// The next text at the earliest, should the game call the last one over too soon. Shorter than
-/// [`LIFE`]: the next is posted at the first look after the end, so that the line hardly blinks.
+/// [`LIFE`]: the next is posted at the first look after the end.
 const AGAIN_MS: u64 = 6_000;
 /// The feed's channel of help texts.
 const HELP: u64 = 4;
@@ -63,6 +66,19 @@ enum Line {
     Say(String),
 }
 impl Line {
+    /// Said once and not again while nothing changes: a message, and how to get out, which is true in the whole home.
+    fn once(&self) -> bool {
+        match self {
+            Line::Sale(_) => false,
+            Line::Here(s) => s.starts_with("To leave "),
+            Line::Say(_) => true,
+        }
+    }
+
+    fn life(&self) -> f32 {
+        if self.once() { LIFE } else { LIFE_AT_A_PLACE }
+    }
+
     fn text(&self) -> String {
         match self {
             Line::Sale(i) => BUSINESSES[*i].for_sale(),
@@ -121,7 +137,7 @@ enum Do {
 fn decide(posted: Option<Line>, over: bool, at: Option<Line>) -> Do {
     match (posted, at) {
         (None, Some(i)) => Do::Post(i),
-        (Some(p), Some(i)) if p == i => if over { Do::Post(i) } else { Do::Nothing },
+        (Some(p), Some(i)) if p == i => if over && !i.once() { Do::Post(i) } else { Do::Nothing },
         (Some(_), _) => if over { Do::Forget } else { Do::Clear },
         (None, None) => Do::Nothing,
     }
@@ -159,7 +175,7 @@ unsafe fn known(image: usize) -> bool {
 ///
 /// # Safety
 /// On a script thread of the game, within `in_one_go`.
-unsafe fn post(image: usize, line: &str) -> Option<u64> {
+unsafe fn post(image: usize, line: &str, life: f32) -> Option<u64> {
     type Seven = unsafe extern "C" fn(u64, u64, u64, u64, u64, u64, u64) -> u64;
     let text = bytes(line)?;
     // SAFETY: the game's own functions, each with what it takes. The item belongs to the feed from the
@@ -178,7 +194,7 @@ unsafe fn post(image: usize, line: &str) -> Option<u64> {
         f(ITEM_BASE)(item as u64, HELP, (&raw mut data) as u64, 0, 0, 0, 0);
         let mut ready = put(item + 0x50, 0usize);
         ready &= put(item, image + ITEM_VTABLE) && put(item + 0x10, image + ITEM_VTABLE_2);
-        ready &= put(item + 0x44, LIFE) && put(item + 0x4c, 0u32);
+        ready &= put(item + 0x44, life) && put(item + 0x4c, 0u32);
         if !ready {
             // Half made: better 88 bytes lost, once, than its delete called.
             OFF.store(true, Ordering::Relaxed);
@@ -254,7 +270,7 @@ pub(crate) fn tick(image: usize, handler: usize) {
                 let line = l.text();
                 s.next_post = now + AGAIN_MS;
                 s.status = 0;
-                s.posted = in_one_go(|| if same_script() { post(image, &line) } else { None }).map(|id| (l, id));
+                s.posted = in_one_go(|| if same_script() { post(image, &line, l.life()) } else { None }).map(|id| (l, id));
                 match &s.posted {
                     Some((_, id)) => tracing::info!("help: text {id} posted {far:.1} m from its place: {line}"),
                     None => tracing::warn!("help: not posted: {line}"),
@@ -331,6 +347,11 @@ mod tests {
         assert_eq!(decide(door(), false, door()), Do::Nothing);
         assert_eq!(decide(door(), false, Some(Line::Here("Entering A.".into()))), Do::Clear);
         assert_eq!(decide(three(), true, None), Do::Forget);
+        let out = || Some(Line::Here("To leave A, stand right where you came in.".into()));
+        assert_eq!(decide(None, false, out()), Do::Post(out().unwrap()));
+        assert_eq!(decide(out(), true, out()), Do::Nothing, "said once");
+        assert_eq!(decide(out(), true, door()), Do::Forget, "and the next line gets its turn");
+        assert!(out().unwrap().life() < door().unwrap().life());
     }
 
     #[test]
