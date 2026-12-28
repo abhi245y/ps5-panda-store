@@ -2,7 +2,7 @@
 //! the game's autosave gives no sign. But a loaded world says itself from when it is: its clock and its cash total are in
 //! the save. So one text file is written on, never over: at each change the clock, the cash and all of the owners' lines.
 //!
-//! `L <clock> <cash>` a load, a new stretch begins; `C <clock> <cash>` only the time or the cash went on;
+//! `L <clock> <cash> [<until>]` a load, a new stretch begins (`until`: no load, the clock was set back from there); `C <clock> <cash>` only the time or the cash went on;
 //! `S <clock> <cash> <n>` a state, its n lines follow, each after a tab. A row counts once its end, `.`, is there: a write
 //! cut off by a crash is as if it had not been made.
 use std::io::Write;
@@ -25,6 +25,8 @@ struct Row {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Stretch {
     rows: Vec<Row>,
+    /// Up to here the stretch before it had been: a save from until then may belong to that one.
+    until: Option<i64>,
 }
 
 fn read(text: &str) -> Vec<Stretch> {
@@ -35,6 +37,7 @@ fn read(text: &str) -> Vec<Stretch> {
         let mut w = whole.unwrap_or("").split(' ');
         let kind = w.next().unwrap_or("");
         let (Some(clock), Some(cash)) = (w.next().and_then(|v| v.parse().ok()), w.next().and_then(|v| v.parse().ok())) else { continue };
+        let until = if kind == "L" { w.next().and_then(|v| v.parse().ok()) } else { None };
         let mut lines = None;
         if kind == "S" {
             let Some(n) = w.next().and_then(|v| v.parse::<usize>().ok()) else { continue };
@@ -49,7 +52,7 @@ fn read(text: &str) -> Vec<Stretch> {
             lines = Some(own);
         }
         match kind {
-            "L" => all.push(Stretch::default()),
+            "L" => all.push(Stretch { rows: Vec::new(), until }),
             "C" | "S" if !all.is_empty() => {}
             _ => continue,
         }
@@ -76,7 +79,8 @@ fn pick(all: &[Stretch], clock: i64, cash: i64) -> Option<(Vec<String>, bool)> {
     // The mod came a while after the load, what was bought in between belongs to a game not saved: the last row with this cash.
     let before = |s: &Stretch| s.rows[..=last(s)].iter().rposition(|r| r.cash == cash);
     // Else played on without the mod: the newest stretch.
-    begun().find_map(|s| state(s, before(s)?)).or_else(|| begun().find_map(|s| state(s, last(s)))).map(|l| (l, false))
+    let newest = || begun().filter(|s| s.until.is_none_or(|u| u < clock)).find_map(|s| state(s, last(s)));
+    begun().find_map(|s| state(s, before(s)?)).or_else(newest).map(|l| (l, false))
 }
 
 fn state_text(clock: i64, cash: i64, lines: &[String]) -> String {
@@ -139,9 +143,9 @@ impl Journal {
     // ponytail: known, not solved: the player earns exactly a price and buys for it, the clock goes back onto the second of a
     // save from before both, and that save is loaded: it gets the state after. All of it within 10 s of ours.
     pub(crate) fn set_back(&mut self, clock: i64) -> std::io::Result<bool> {
-        let Some((cash, lines)) = self.last.as_ref().and_then(|r| Some((r.cash, r.lines.clone()?))) else { return Ok(false) };
+        let Some((until, cash, lines)) = self.last.as_ref().and_then(|r| Some((r.clock, r.cash, r.lines.clone()?))) else { return Ok(false) };
         let clock = clock - 12;
-        self.add(&format!("{}L {clock} {cash} .\n{}", if self.broken { "\n" } else { "" }, state_text(clock, cash, &lines)))?;
+        self.add(&format!("{}L {clock} {cash} {until} .\n{}", if self.broken { "\n" } else { "" }, state_text(clock, cash, &lines)))?;
         self.broken = false;
         self.last = Some(Row { clock, cash, lines: Some(lines) });
         Ok(true)
@@ -237,7 +241,7 @@ mod tests {
 
     #[test]
     fn clock_and_cash_that_both_fit_go_before_any_guess() {
-        let stretch = |rows: &[(i64, i64, Option<&str>)]| Stretch { rows: rows.iter().map(|r| Row { clock: r.0, cash: r.1, lines: r.2.map(own) }).collect() };
+        let stretch = |rows: &[(i64, i64, Option<&str>)]| Stretch { rows: rows.iter().map(|r| Row { clock: r.0, cash: r.1, lines: r.2.map(own) }).collect(), until: None };
         // Paid within the second of the save.
         let all = [stretch(&[(900, 500, Some("")), (1_000, 500, None), (1_000, 400, Some("h 1"))])];
         assert_eq!(pick(&all, 1_000, 500), Some((own(""), true)));
@@ -250,6 +254,20 @@ mod tests {
         // A newer stretch has that cash a little later, by a purchase.
         let all = [stretch(&[(800, 400, Some("")), (1_000, 400, None)]), stretch(&[(900, 500, Some("")), (1_100, 400, Some("h 1"))])];
         assert_eq!(pick(&all, 1_000, 400), Some((own(""), true)));
+    }
+
+    #[test]
+    fn a_clock_set_back_gives_an_older_save_nothing() {
+        let f = folder("back");
+        let mut j = Journal::new(&f);
+        j.loaded(900, 500, |_| Ok(())).unwrap(); // a save of 1_000 with 477 follows, its cash is never noted
+        j.now(1_020, 400, &own("b 7")).unwrap();
+        j.set_back(1_008).unwrap();
+        let load = |clock, cash| pick(&read(&std::fs::read_to_string(f.join("journal.txt")).unwrap()), clock, cash).unwrap();
+        assert_eq!(load(1_000, 477), (own(""), false), "from before the purchase");
+        assert_eq!(load(1_000, 400), (own("b 7"), true), "saved just before the step was seen");
+        assert_eq!(load(1_010, 400), (own("b 7"), true));
+        assert_eq!(load(9_000, 33), (own("b 7"), false), "played on without the mod");
     }
 
     #[test]
