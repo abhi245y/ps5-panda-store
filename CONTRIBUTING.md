@@ -23,7 +23,7 @@ ps5/mod/build/tests/lists
 ps5/mod/build/tests/fakesplit
 ```
 
-`unit` has about 1,790 tests and takes a while. A part of a name selects some, for example `unit shopentry`. Known: four tests need a real Windows, three use Windows paths, and one is left out on Linux with its reason in the code.
+`unit` has about 1,790 tests and takes a while. A part of a name selects some, for example `unit shopentry`. All that are run must pass; 22 are left out on Linux, each with its reason in the code. One checks a speed (`a_house_takes_less_than_fifty_milliseconds`) and can fail on a busy computer: run it alone then.
 
 [docs/OFFLINE.md](docs/OFFLINE.md) explains the stand-in game and how to work without a PS5.
 
