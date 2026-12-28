@@ -474,3 +474,16 @@ Money: slot 14 ($1,000,609,472), never another. By hand only into slot 14 or 15 
 A home fails if: no way in within a minute, no floor, a black room, no way out, a door that stays open for slot 13. It is written down and left out of the alpha; the run goes on with the next one.
 The run stops: a sum that is not the expected one, a crash, a fall, a mission or a scene that begins by itself, something that moves without a press.
 Afterwards: the lines "before" replace KEYS' lines in `data/home-doors.tsv`, pictures of the new homes for the menu.
+
+## Run 24: the final package on a normal save (needs GRANTED, at most 60 minutes)
+Only what a player gets: the package's payload and photographs, started as docs/PLAYERS.md says, the standard settings file made by the mod itself. No test tool, no cheat, no
+added money, no `go` file. A save from the middle of the story (one of slots 1 to 10, only loaded). By hand only into the empty slot 15; with its money alone, so what is bought is what it can pay.
+1. The package unpacked into an empty folder; every step of docs/PLAYERS.md done word by word. A step that is wrong or missing there is a fault.
+2. The menu: prices, photographs, money the same as the game's.
+3. One car bought, the exact price; asked for by the game's phone; a few metres driven.
+4. The dearest home or garage the save can pay: bought, reached by taxi and on foot, in and out.
+5. A business if the money is enough; else written down as not possible with this save.
+6. Saved by hand into slot 15, the game closed, started again, the payload sent again: all of it still there, the money the same.
+7. The slot it came from loaded: nothing of slot 15 in it.
+Stop: a sum that is not the expected one, a crash, a message a player could not understand (then: written down, go on).
+Passed only if 1 to 4, 6 and 7 passed in one go with one build. Then the alpha is ready for the decision about it.
