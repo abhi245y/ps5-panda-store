@@ -469,7 +469,7 @@ pub fn chooser_on() -> bool {
     true
 }
 
-pub(super) fn note_chooser(pressed: u32) {
+pub fn note_chooser(pressed: u32) {
     if pressed != 0 {
         CHOOSER_PRESSED.fetch_or(pressed, Ordering::AcqRel);
     }

@@ -809,6 +809,7 @@ pub(crate) fn tick(image: usize) {
         if let Some(p) = hands::pad() {
             p.want.store(0, Release);
             p.door.store(0, Release);
+            p.choose.store(0, Release);
             p.pressed.store(0, Release);
         }
         if app::is_open() {
@@ -865,6 +866,7 @@ pub(crate) fn tick(image: usize) {
             by_hand(image, &mut st, p, now);
             // SAFETY: on the work thread within a tick.
             st.hands.at_door(p, !app::is_open() && shop::door_is_hold(), || unsafe { hands::at_leisure(image) });
+            st.hands.choose(p, !app::is_open() && shop::chooser_on(), shop::note_chooser);
         }
     }
     super::specs::tick(image, now);

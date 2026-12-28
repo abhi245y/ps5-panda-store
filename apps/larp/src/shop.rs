@@ -11,6 +11,8 @@ use crate::modaddr::{Addr, internal, vise};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 
+/// The menu's status line before anything has happened.
+pub(crate) const NOTHING_YET: &str = "Nothing bought yet.";
 /// Handlers by their offsets in the image (build 1794606036).
 const PLAYER_PED_ID: Addr = vise::PLAYER::PLAYER_PED_ID;
 const GET_ENTITY_COORDS: Addr = vise::ENTITY::GET_ENTITY_COORDS;
@@ -1564,7 +1566,7 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
         larp_hle::settings::shop::rename(homes);
         // The yachts' rows say what they are (the game names them by model).
         larp_hle::settings::shop::rename(crate::shoprooms::yacht::names());
-        larp_hle::settings::shop::status("Nothing bought yet.");
+        larp_hle::settings::shop::status(NOTHING_YET);
         // Groups, lines and pictures for the phone app (shopphone.rs).
         crate::shopphone::install();
     }

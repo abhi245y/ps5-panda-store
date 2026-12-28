@@ -95,6 +95,9 @@ impl Say {
             (self.text, self.until) = (hello.map(Into::into), now + SAY_MS);
         } else if number != self.seen {
             self.seen = number;
+            if text == crate::shop::NOTHING_YET {
+                return self.text.clone(); // the menu's line when nothing has happened is no news
+            }
             (self.text, self.until) = (Some(text).filter(|t| !t.is_empty()), now + SAY_MS);
         }
         self.text.take_if(|_| now > self.until);
@@ -227,6 +230,13 @@ pub(crate) fn tick(image: usize, handler: usize) {
         let sale = match last { Some(Line::Sale(i)) => Some(i), _ => None };
         // As menu.rs asks for the button: not while the menu is over it.
         let here = larp_hle::settings::shop::door().filter(|_| !larp_hle::settings::ps5::is_open());
+        if let Some(id) = s.posted.as_ref().map(|p| p.1) {
+            let status = call(image + STATUS, &[HELP, id])[0] & 0xffff_ffff;
+            if status != s.status {
+                tracing::info!("help: text {id}: {} (was {})", status, s.status);
+                s.status = status;
+            }
+        }
         let mut say = SAY.lock().unwrap_or_else(|e| e.into_inner());
         if s.status == OVER && matches!(last, Some(Line::Say(_))) {
             say.text = None;
@@ -239,13 +249,6 @@ pub(crate) fn tick(image: usize, handler: usize) {
             place(pos, sale).filter(|p| !riding && !crate::business::owns(BUSINESSES[p.0].key)).map(|p| (Line::Sale(p.0), p.1))
         });
         let far = at.as_ref().map_or(0.0, |p| p.1);
-        if let Some(id) = s.posted.as_ref().map(|p| p.1) {
-            let status = call(image + STATUS, &[HELP, id])[0] & 0xffff_ffff;
-            if status != s.status {
-                tracing::info!("help: text {id}: {} (was {})", status, s.status);
-                s.status = status;
-            }
-        }
         match decide(last, s.status == OVER, at.map(|p| p.0)) {
             Do::Post(l) if now >= s.next_post => {
                 let line = l.text();
@@ -343,6 +346,13 @@ mod tests {
         assert_eq!(say(&mut s, 5, false, 3), None);
         assert_eq!(say(&mut s, 6, false, 4).as_deref(), Some("m4"));
         assert_eq!(say(&mut s, 7 + SAY_MS, false, 4), None, "too late");
+        // What the menu says when nothing has happened comes just after the start (run 20): the hello stays.
+        let mut s = Say { seen: 0, text: None, until: 0, began: false };
+        let start = |s: &mut Say, n| s.look(0, false, (n, crate::shop::NOTHING_YET.into()), Some("hello"));
+        assert_eq!(start(&mut s, 0).as_deref(), Some("hello"));
+        assert_eq!(start(&mut s, 1).as_deref(), Some("hello"));
+        s.text = None;
+        assert_eq!(start(&mut s, 2), None);
         assert!(bytes(HELLO).is_some());
     }
 
