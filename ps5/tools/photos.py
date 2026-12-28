@@ -11,6 +11,8 @@ import numpy as np
 from PIL import Image
 W, H, HEAD = 640, 384, 4096
 NAMED = {"pt-diablo-roofing": "DIABLO_GARAGE", "pt-pegassi-residences-garage": "PEGASSI_GARAGE"}
+# A phone call's notice lies over the lower right corner of these two (Bonita Court Garage, Bayside Apartment): cut to 16:9 above it.
+CUT = {0x1d2920c4: (37, 0, 602, 318), 0x242f09fb: (37, 0, 602, 318)}
 
 def places():
     """For each block of 4 x 4 dots, row by row, its place in the tiled picture."""
@@ -36,7 +38,8 @@ def main(catalog, out):
         o.write((struct.pack("<4sI", b"PSPH", len(files)) + table).ljust(HEAD, b"\0"))
         for key in sorted(files):
             png = io.BytesIO()
-            Image.open(files[key]).convert("RGB").resize((W, H), Image.Resampling.LANCZOS).save(png, "PNG")
+            whole = Image.open(files[key]).convert("RGB")
+            (whole.crop(CUT[key]) if key in CUT else whole).resize((W, H), Image.Resampling.LANCZOS).save(png, "PNG")
             dds = subprocess.run(["magick", "png:-", "-alpha", "off", "-define", "dds:compression=dxt1", "-define", "dds:mipmaps=0", "dds:-"], input=png.getvalue(), check=True, capture_output=True).stdout
             assert dds[:4] == b"DDS " and dds[84:88] == b"DXT1" and len(dds) == 128 + W * H // 2
             blocks, tiled = np.frombuffer(dds, "<u8", offset=128), np.empty(W * H // 16, "<u8")
