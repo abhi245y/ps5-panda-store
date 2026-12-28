@@ -158,10 +158,10 @@ const ODD_MS: u64 = 120_000;
 #[derive(Default)]
 pub(crate) struct Keys {
     next: u64,
-    /// The home whose doors were written down last.
-    written: Option<(u64, u32)>,
     #[cfg(feature = "testing")]
     waits: HashMap<u64, u64>,
+    #[cfg(feature = "testing")]
+    survey: Survey,
 }
 
 impl Keys {
@@ -178,9 +178,9 @@ impl Keys {
             .filter_map(|h| Some((h, centre(h)?))).filter(|h| (h.1[0] - pos[0]).hypot(h.1[1] - pos[1]) <= NEAR)
             .min_by(|a, b| (a.1[0] - pos[0]).hypot(a.1[1] - pos[1]).total_cmp(&(b.1[0] - pos[0]).hypot(b.1[1] - pos[1])))
             .map(|h| h.0);
-        if cfg!(feature = "testing") && let Some(h) = home && self.written != Some((world, h)) {
-            self.written = Some((world, h));
-            survey(image, h, pos);
+        #[cfg(feature = "testing")]
+        if let Some(h) = home {
+            self.survey.tick(image, now, world, h, pos);
         }
         let home = home.filter(|&h| owned(h));
         let request = image + REQUEST_DOOR_FLAGS;
@@ -273,25 +273,58 @@ fn records_flags(image: usize, id: u64) -> Option<u32> {
     look(None, id, r).map(|s| s.0)
 }
 
-/// For a test run: every door that can be seen near this home, whether it is in the list and what the game says of it before
-/// the mod does anything. These lines are what replaces the ones taken over from KEYS.
-fn survey(image: usize, home: u32, pos: [f32; 3]) {
-    let Some(records) = records(image) else { return };
-    let Some(pool) = read_u64(image + OBJECT_POOL).and_then(|p| pool_from(OBJECT_POOL.key(), p as usize)) else { return };
-    tracing::info!("shop doors: at home {home:08x}, {} doors known to the game, {} in the list", records.len(), doors().iter().filter(|d| d.home == home).count());
-    for d in doors().iter().filter(|d| d.home == home) {
-        tracing::info!("shop doors: before: list {home:08x} {:#018x}: {:x?}", d.id, records.get(&d.id).and_then(|&r| look(Some(&pool), d.id, r)));
-    }
-    for (&id, &r) in &records {
-        if let Some((flags, Some(at))) = look(Some(&pool), id, r) && within(pos, at, 60.0) && !doors().iter().any(|d| d.id == id) {
-            tracing::info!("shop doors: before: other {id:#018x} flags {flags:#x} at {at:?}");
+/// For a test run: every door that stands near a home, with its place and flags as the game gives them, as soon as it is there
+/// to be seen and again when its flags change. The list is not asked: what is written here is to take its place.
+#[cfg(feature = "testing")]
+#[derive(Default)]
+struct Survey {
+    next: u64,
+    /// The save in play, the home, and the doors written down there with their flags.
+    at: (u64, u32),
+    seen: HashMap<u64, u32>,
+}
+
+#[cfg(feature = "testing")]
+impl Survey {
+    const EVERY_MS: u64 = 2_000;
+
+    fn tick(&mut self, image: usize, now: u64, world: u64, home: u32, pos: [f32; 3]) {
+        if now < self.next {
+            return;
         }
+        self.next = now + Self::EVERY_MS;
+        if self.at != (world, home) {
+            self.at = (world, home);
+            self.seen.clear();
+        }
+        let Some(records) = records(image) else { return };
+        let Some(pool) = read_u64(image + OBJECT_POOL).and_then(|p| pool_from(OBJECT_POOL.key(), p as usize)) else { return };
+        for (&id, &r) in &records {
+            if let Some((flags, Some(at))) = look(Some(&pool), id, r) && self.new(id, flags, at, pos) {
+                tracing::info!("shop doors: survey {home:08x} door {id:#018x} flags {flags:#x} at {at:?}, seen from {pos:?}");
+            }
+        }
+    }
+
+    /// In reach, on any floor, and not written down with these flags yet.
+    fn new(&mut self, id: u64, flags: u32, at: [f32; 3], pos: [f32; 3]) -> bool {
+        (at[0] - pos[0]).hypot(at[1] - pos[1]) <= NEAR && self.seen.insert(id, flags) != Some(flags)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "testing")]
+    #[test]
+    fn a_door_is_written_down_once_and_again_when_its_flags_change() {
+        let mut s = Survey::default();
+        assert!(!s.new(1, 5, [101.0, 0.0, 0.0], [0.0; 3]), "too far");
+        assert!(s.new(1, 5, [99.0, 0.0, 9.0], [0.0; 3]), "another floor");
+        assert!(!s.new(1, 5, [98.0, 0.0, 9.0], [0.0; 3]));
+        assert!(s.new(1, 4, [98.0, 0.0, 9.0], [0.0; 3]));
+    }
 
     #[test]
     fn every_door_belongs_to_a_home_that_is_sold_and_stands_at_it() {
