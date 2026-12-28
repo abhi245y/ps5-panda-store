@@ -527,3 +527,20 @@ added money, no `go` file. A save from the middle of the story (one of slots 1 t
 7. The slot it came from loaded: nothing of slot 15 in it.
 Stop: a sum that is not the expected one, a crash, a message a player could not understand (then: written down, go on).
 Passed only if 1 to 4, 6 and 7 passed in one go with one build. Then the alpha is ready for the decision about it.
+
+## Handover, 28 December 2026, evening
+
+State: `port/alpha`. Build `bfefe7b` (test, player and tests build are there) has not run on a console. New since run "homes": no 8 s wait
+at a home's door, a small look with the right stick every 20 s against the idle camera (a guess until seen), a purchase said in large and
+green with "Status: Yours", the "Leave" line only 2 s after the move. Test build only: a line before each door call, and the odd kind of
+door waits two minutes. The door's bits are set and cleared as in the build that ran at the crash. Checked: 72 unit tests around the change,
+the offline checks, Codex (two findings, repaired). Not run: the complete test suite.
+
+Next step: the short run at Southside House with `bfefe7b-testing`: saves copied, slot 14, buy, in, two minutes, door opens, five minutes,
+out, no save, no file read from the console while the game runs. If the console goes down again, Southside is left out. If it stays up, the
+crash is only not repeated; then the door's bits as the PC mod does it, with a short run of its own. After that: the homes not entered yet,
+a full test played by Astra with the delay measured in the game's own menu and in ours, then the final package.
+
+Open: nine homes without a photograph, somebody sits in Southside House, the cause of the crash.
+
+Waits for the maintainer: yes or no to the Southside run; which faults they noticed in the recording.
