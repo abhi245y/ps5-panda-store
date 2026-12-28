@@ -65,6 +65,27 @@ fn on_tab(groups: &[Group], tab: usize) -> Vec<usize> {
     (0..groups.len()).filter(|&i| tab_of(&groups[i].name) == tab).collect()
 }
 
+/// Set by a host that offers only a part of the shop (the PS5's): a tab without a listing is left out, and so are the price
+/// switch and the text list, which leads to all of it.
+static PART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn only_a_part() {
+    PART.store(true, std::sync::atomic::Ordering::Release);
+}
+fn part() -> bool {
+    PART.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// The tabs shown. The first always is: the app opens on it.
+fn tabs(groups: &[Group], part: bool) -> Vec<usize> {
+    (0..TABS.len()).filter(|&t| !part || t == 0 || !on_tab(groups, t).is_empty()).collect()
+}
+
+/// The tab `by` places after `tab` among those shown, round the end.
+fn next_tab(tabs: &[usize], tab: usize, by: usize) -> usize {
+    let at = tabs.iter().position(|&t| t == tab).unwrap_or(0);
+    tabs[(at + by) % tabs.len()]
+}
+
 /// Whether the home page's cursor is on a group, not on the price switch or the text list below them.
 pub fn on_a_group() -> bool {
     let groups = groups(with(|a| a.by_price));
@@ -76,15 +97,15 @@ pub fn special() -> bool {
     with(|a| a.pandakea.is_some() || a.plot.open || a.lot.open)
 }
 
-/// The open entry's buttons as its page lists them, by what each asks the shop for (none: it leads to another page or
-/// opens an editor), and the one under the cursor: for a host that lets only some of them through (the PS5's).
+/// The open entry's buttons as its page lists them, by what each asks the shop for or which page it opens (none: another
+/// listing or an editor), and the one under the cursor: for a host that lets only some of them through (the PS5's).
 pub fn buttons_here() -> (Vec<Option<u32>>, usize) {
     if special() || with(|a| !a.open || a.level != Level::Item) {
         return (Vec::new(), 0);
     }
     let (item, at) = with(|a| (a.item, a.item_at));
     let keys: Vec<_> = actions(item).iter().filter(|x| x.enabled)
-        .map(|x| (x.target == Target::Item && (x.key == item || !opens(x.key))).then_some(x.key)).collect();
+        .map(|x| (x.target == Target::Item).then_some(x.key)).collect();
     let last = keys.len().saturating_sub(1);
     (keys, at.min(last))
 }
@@ -1178,6 +1199,15 @@ mod navigation_tests {
     }
 
     #[test]
+    fn a_part_of_the_shop_shows_no_empty_tab() {
+        let group = |name: &str| Group { name: name.into(), icon: ' ', items: Vec::new() };
+        let some = [group("Cars"), group("Homes"), group("Businesses")];
+        assert_eq!((tabs(&some, true), tabs(&some, false).len()), (vec![0, 1, 2], TABS.len()));
+        assert_eq!(tabs(&some[2..], true), [0, 2]);
+        assert_eq!([next_tab(&[0, 1, 2], 2, 1), next_tab(&[0, 1, 2], 0, 2), next_tab(&[0, 2], 1, 1), next_tab(&[0], 0, 0)], [0, 2, 2, 0]);
+    }
+
+    #[test]
     fn one_move_per_tab_or_home_choice_even_if_held() {
         let mut app = App::default();
         let now = Instant::now();
@@ -1270,16 +1300,17 @@ fn act_on(act: u32) {
             Level::Home => {
                 // The tab's groups, then the price row, then the old text list.
                 // Left/right and the bumpers change tab.
+                let tabs = tabs(&groups, part());
                 if act & (LEFT | PREV_PAGE) != 0 {
-                    a.tab = (a.tab + TABS.len() - 1) % TABS.len();
+                    a.tab = next_tab(&tabs, a.tab, tabs.len() - 1);
                     a.home_at = 0;
                 } else if act & (RIGHT | NEXT_PAGE) != 0 {
-                    a.tab = (a.tab + 1) % TABS.len();
+                    a.tab = next_tab(&tabs, a.tab, 1);
                     a.home_at = 0;
                 }
                 let shown = on_tab(&groups, a.tab);
                 // (The price switch and the text list: on the Vehicles tab only.)
-                let extra = if a.tab == 0 { 2 } else { 0 };
+                let extra = if a.tab == 0 && !part() { 2 } else { 0 };
                 let n = (shown.len() + extra).max(1);
                 a.home_at = a.home_at.min(n - 1);
                 if act & (UP | DOWN) != 0 {
@@ -1509,7 +1540,7 @@ fn redraw() {
                         rows.push(Row { detail: Some(tr(line)), ..Row::of(RowKind::Note, None, "") });
                     }
                 }
-                if a.tab == 0 {
+                if a.tab == 0 && !part() {
                     rows.push(Row {
                         detail: Some(tr("Press A to switch")),
                         value: Some(if shop::free() { tr("Free") } else { tr("Game's price") }),
@@ -1518,6 +1549,7 @@ fn redraw() {
                     rows.push(Row { detail: Some(tr("Every listing on one plain page")), more: true, ..Row::item(None, tr("The full list")) });
                 }
                 let chosen = a.home_at + usize::from(empty);
+                let tabs = tabs(&groups, part());
                 Page {
                     title: "PandaMart".into(),
                     title_mark: true,
@@ -1534,8 +1566,8 @@ fn redraw() {
                     notice,
                     notice_refused,
                     money: cash,
-                    tabs: TABS.iter().map(|t| tr(t.0)).collect(),
-                    tab: a.tab,
+                    tab: tabs.iter().position(|&t| t == a.tab).unwrap_or(0),
+                    tabs: tabs.iter().map(|&t| tr(TABS[t].0)).collect(),
                     picture: hero,
                     ..Page::default()
                 }

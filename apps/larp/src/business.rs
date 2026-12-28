@@ -248,7 +248,7 @@ pub(crate) fn has(key: u32) -> Option<bool> {
 /// A payment for a business is under way. Only right between two ticks, as `shop::settled`.
 #[cfg(all(feature = "ps5", feature = "split"))]
 pub(crate) fn paying() -> bool {
-    STATE.try_lock().map_or(true, |g| g.as_ref().is_some_and(|s| matches!(s.job, Some(Job { what: What::Buy { .. }, .. }))))
+    upgrades::paying() || STATE.try_lock().map_or(true, |g| g.as_ref().is_some_and(|s| matches!(s.job, Some(Job { what: What::Buy { .. }, .. }))))
 }
 
 /// The privacy rows' live state (a button on owned businesses' pages) and
