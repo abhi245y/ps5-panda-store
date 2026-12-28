@@ -26,7 +26,6 @@
 #include <ps5/kernel.h>
 #include <ps5/mdbg.h>
 #include "control.h"
-#include "param.h"
 #include "image_symbols.h" /* IMAGE_script_hook, IMAGE_CONTROL */
 __asm__(".section .rodata\n.balign 16\nimage_start:\n.incbin \"target/image.elf\"\nimage_end:\n.text\n");
 extern const unsigned char image_start[], image_end[];
@@ -308,6 +307,7 @@ static void find_modules(void) {
 }
 
 #ifndef SELFTEST
+#include "param.h"
 #define GAME UINT64_C(0x400000)
 /* 01.002.001: PLAYER_PED_ID calls the script lock at +0x2b. As in PandaMart's own hook, that is our tick. */
 enum { PED_ID = 0x6c7c1d0, EVENT = 0x6c7c1fb, LOCK = 0x1050 };
