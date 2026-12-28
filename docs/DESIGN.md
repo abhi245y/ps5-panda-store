@@ -1,6 +1,6 @@
 # The mod outside, a helper inside
 
-Proposed by the owner, 2026-12-24. Reason: GTA VI has about 2 MB of memory left, the mod needs 12 MB and a heap.
+Decided 2026-12-24. Reason: GTA VI has about 2 MB of memory left, the mod needs 12 MB and a heap.
 
 - **Payload**, `ps5-panda-store.elf` (its own process, plenty of memory): all of PandaMart: shop, prices, layouts, saves, settings, threads.
 - **Helper** (in the game, well under 1 MB): the script hook, calls of game functions, writes to the game. No shop logic.
@@ -16,7 +16,7 @@ lets the game go on.
 - The payload has its own heap, thread stacks and folder listing, all of which are short or refused in the game.
 - If the payload crashes, the helper stops waiting and the game goes on. Today a crash of the mod is a crash of the game.
 
-## How it is solved (`split/`)
+## How it is solved (`ps5/split/`)
 - `channel.rs`: the shared memory, 4 MB, at the same address on both sides. One side has the turn at a time.
 - `helper.rs` (game): gives the payload a tick at each hook call and does its requests on the script thread: call a native, call a
   function, read, write, lock, unlock. No heap, no shop logic.
@@ -47,15 +47,15 @@ lets the game go on.
   help: that is so on the PC too.
 - **In the game** (`helper/`): the hook and `helper.rs`, 32 KB with its data, only `core`, no heap, no thread-locals. At the first hook call
   it maps the payload's file `/data/pandamart/split-PROCESS.bin`, which is the shared memory. A panic in it would end the game, so the build fails if any code there can panic.
-- **The payload** (`payload/`): the loader, the whole mod as an ordinary program, the log. `docker/remote.sh NAME --features split` builds it.
+- **The payload** (`payload/`): the loader, the whole mod as an ordinary program, the log. `ps5/docker/local.sh player` builds it.
 - **Money**: changes that belong together are one request (`shop::put_all`): all of them or none.
 - **No panic passes through a stub**: on a refusal the work thread stops for good, the rest of the payload lives on and takes the hook out.
 
 ## Still open
-1. Solved in the game on 2026-12-25 (`ingame/`): it may map a 16 MB file of /data/pandamart, use all of it and run code in it, and its own
+1. Solved in the game on 2026-12-25 (a test program, `ingame/`, no longer in the repository): it may map a 16 MB file of /data/pandamart, use all of it and run code in it, and its own
    free memory stays the same (2,048 KB). Refused there: a socket file in /data (so no memory of the payload's by descriptor), shared memory
    and JIT memory of the game's own. How fast an answer comes is not measured yet.
-2. The stand-in gives simple answers, so many paths never run there. Places that hand over addresses were searched by hand and by Codex.
+2. The stand-in gives simple answers, so many paths never run there. Places that hand over addresses were searched by hand and in a review.
    If the PS5 allows enough shared memory, putting the payload's whole heap in it removes most of this risk.
 3. `shophud` is off in this design: its text objects bring functions that the game calls. They belong into the helper.
 4. Callbacks and hooks of the names and phone parts: the same. They are refused on the PS5 today anyway (code cannot be read).
