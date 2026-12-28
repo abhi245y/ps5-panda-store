@@ -1,5 +1,5 @@
 #!/bin/sh
-# On arlp-server: links libphonemod.a for the PS5 into the flat image the loader places.
+# Links libphonemod.a for the PS5 into the flat image the loader places.
 # Usage: link.sh LIBRARY ENTRY [OUT folder]. See ../ingame/build.sh for the why of each step.
 set -eu
 . "${PANDA_ENV:-/dev/null}"
