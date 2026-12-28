@@ -25,7 +25,9 @@ ps5/mod/build/tests/fakesplit
 
 `unit` has about 1,790 tests and takes a while. A part of a name selects some, for example `unit shopentry`. All that are run must pass; 23 are left out on Linux, each with its reason in the code. One checks a speed (`a_house_takes_less_than_fifty_milliseconds`) and can fail on a busy computer: run it alone then.
 
-[docs/OFFLINE.md](docs/OFFLINE.md) explains the stand-in game and how to work without a PS5.
+`fakesplit` is a stand-in game: the payload and the helper run as two programs and every call into the game gets a simple answer. It shows that the mod starts, that its parts run and that nothing missing is called. Time, streaming, drawing and speed only show on a PS5.
+
+With a copy of the memory of your own game (`ps5/tools/copy_program.py`, needs a PS5) it runs the game's own functions instead: `PS5_COPY=<folder of the copy> PS5_PARTS=modsave,menu PS5_SECONDS=6 ./fakesplit`. Such a copy stays on your computer.
 
 ## Rules
 
@@ -56,6 +58,6 @@ New PandaMart versions are merged from upstream. Files that were removed here an
 
 Help is welcome first with:
 
-- The app on the game's own phone: [docs/LEADS.md](docs/LEADS.md) and [docs/MISSING.md](docs/MISSING.md).
+- The app on the game's own phone.
 - System software other than 13.00.
 - Furniture and staff.

@@ -1,4 +1,4 @@
-"""The copied program (copy_program.py) by RVA, with a disassembler, for the search of docs/MISSING.md."""
+"""The copied program (copy_program.py) by RVA, with a disassembler, for the search of the places that missing.py lists."""
 import csv, json, struct, subprocess, tempfile
 from pathlib import Path
 PS5 = Path(__file__).resolve().parent.parent

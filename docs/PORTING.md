@@ -1,6 +1,6 @@
 # How this port is made
 
-Rules for every change. [diary/PLAN.md](diary/PLAN.md) says what comes next, [MISSING.md](MISSING.md) what is still to be found.
+Rules for every change.
 
 ## Code
 
@@ -41,14 +41,12 @@ Fields inside structures are separate facts: the PC's offsets are not taken as t
 A step starts only when the ones before it passed on the same build. A crash or a wrong value goes back to step 2 with a test
 that shows it.
 
-## Each run in the game
+## Trying a change in the game
 
-- One question per run, written down before with the answer that counts as a pass.
-- A second, independent review of the change first. The maintainer agrees to the run.
-- Copy of the story saves. The spare save is never your own progress.
-- Console log recorded from before the load. Checksum of the build noted with the result.
-- Close-game fix in place before the save loads. Frame generation, KEYS and other mods off.
-- Afterwards: hook out and read back, results in [diary/PLAN.md](diary/PLAN.md) or [diary/RUNS.md](diary/RUNS.md).
+- One question for each try, and the answer that counts as a pass, written down before.
+- Copy your saves first, and use a spare save, never your own progress.
+- No other mod is loaded.
+- In the pull request: the build, the system software, the game's version and what you saw.
 
 ## Publishing
 

@@ -11,3 +11,5 @@ __pycache__/
 /data/
 /dumps/
 /game/
+# Working notes: they stay on the maintainer's computer.
+/docs/internal

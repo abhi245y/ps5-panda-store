@@ -226,6 +226,11 @@ fn place(all: &mut Vec<(usize, i32, Option<u32>)>, key: u32) -> (usize, i32, boo
     (p.0, p.1, known.is_some())
 }
 
+/// Whether there are photographs in this run: then a home without one says so.
+pub fn any() -> bool {
+    PACK.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|p| !p.at.is_empty()) && !matches!(*GAME.lock().unwrap_or_else(|e| e.into_inner()), Game::Refused)
+}
+
 /// The photograph of `key` as a texture of the game: its dictionary and its number in there. None without one.
 /// On the work thread within a tick.
 pub fn show(image: usize, key: u32) -> Option<(i64, i32)> {

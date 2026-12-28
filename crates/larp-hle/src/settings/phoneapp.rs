@@ -1645,8 +1645,9 @@ fn redraw() {
                 // "Get it free". Run 1091 showed the price twice.)
                 let on_button = all.iter().any(|x| x.enabled && x.target != Target::Furniture && (x.key == a.item || x.label.contains(price.as_str())));
                 // (An owned item whose text already says it is his has no
-                // "Yours" row as well.)
-                let says_owned = price.starts_with("Owned") && (about.contains(" is yours") || about.contains("You own"));
+                // "Yours" row as well. A home has: "This home is yours." at the
+                // end of its text was not found, run "homes".)
+                let says_owned = d.is_none_or(|d| d.group != "Homes") && price.starts_with("Owned") && (about.contains(" is yours") || about.contains("You own"));
                 // (An owned vehicle's count is in its lines.)
                 // The serif sales line, then the facts: the price (when no
                 // button says it), the item's own lines, and for a home the

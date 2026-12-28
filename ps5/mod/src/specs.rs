@@ -1,6 +1,6 @@
 //! What the running game itself says of a vehicle: only what one of its own functions answers, or gives out after its own
 //! sum. Acceleration, braking and grip are not here: the game has the numbers (handling parts 0x88d3a1a3, 0xedf48412),
-//! but no function of it shows which is which. Found on 2026-12-26 in the memory copies, see docs/MENU.md, "Values".
+//! but no function of it shows which is which. Found on 2026-12-26 in the memory copies.
 //! The handling table's place and the weight's: ML6's handling.h (MIT).
 use crate::shop::{joaat, look};
 use std::sync::Mutex;
