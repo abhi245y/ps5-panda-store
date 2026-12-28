@@ -505,8 +505,12 @@ the mod's log. A fault in the game alone would leave the console running, so som
 | The state of the console | on for 19 hours, about 25 restarts of the home screen and many test loads by others shortly before | nothing in the console log |
 | The mod's shared memory (a mapped file) or its memory for the menu | runs all the time | no change before the fault: 2,048 KB free, the menu's share even |
 
+**Read after the restart (16:30-16:40, nothing started).** All save files read twice: slots 1 to 13 as before the run, slot 14 changed by the hand save of 15:57, the game's
+shared file SAVEDATAPlayer changed as in the runs before. The player's settings file is back (it had been overwritten by the run's settings, checked by its checksum). The error
+history has no entry for 16:05 and no crash file is new; the log on the console's disk ends 2 KB before the laptop's copy. That fits a stop of the whole system. It is a hint, no proof.
+
 Not decided. Next, in this order, each only after the one before went well:
-1. Read after the restart: crash files, the logs' last lines, all saves.
+1. Done: read after the restart.
 2. No file is read from the console while the game runs any more: the mod's log arrives on the laptop by itself (`send.py`).
 3. From a fresh start: Southside House alone, bought, entered, five minutes. If it goes down again, the house or its doors are the cause: Southside leaves the list, and the door with `1200001` is looked at.
 4. If it passes: the seven homes bought but not entered.
