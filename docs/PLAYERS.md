@@ -1,5 +1,3 @@
-<!-- DRAFT for the package. No release exists yet. -->
-
 # Panda Store for PS5
 
 Panda Store is an unofficial port of [PandaMart by Leering](https://github.com/Leering/PandaMart), which is licensed under GPL-3.0-or-later. This port has the same licence. It is not affiliated with Rockstar Games, Take-Two or Sony. In the game its menu is called PandaMart.

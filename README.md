@@ -4,7 +4,7 @@ Panda Store is an unofficial port of [PandaMart by Leering](https://github.com/L
 
 You earn money in the story, buy cars, garages, homes and businesses, get income from them and buy more.
 
-No release exists yet. An alpha is being prepared.
+The first test version is under [Releases](https://github.com/abhi245y/ps5-panda-store/releases). It is an early alpha, so errors can happen.
 
 ## What works and what does not
 
@@ -189,7 +189,7 @@ A payload (a program sent to the console), `ps5-panda-store.elf`, runs beside th
 
 | Document | What it says |
 |---|---|
-| [docs/PLAYERS.md](docs/PLAYERS.md) | How to install and use it (draft) |
+| [docs/PLAYERS.md](docs/PLAYERS.md) | How to install and use it |
 | [docs/DESIGN.md](docs/DESIGN.md) | The payload outside, the helper inside |
 | [docs/PORTING.md](docs/PORTING.md) | Rules for code, addresses and tests |
 | [docs/TRANSLATING.md](docs/TRANSLATING.md) | Languages |

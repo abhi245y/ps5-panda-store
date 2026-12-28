@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (first alpha)
+## 0.1.0-alpha.1 (28 December 2026)
 
 A port of PandaMart by Leering, version 8, to the PS5.
 
@@ -16,6 +16,9 @@ Works in tests on a PS5 (system software 13.00, GTA VI 01.002.001):
 Written, not yet tried in the game:
 
 - The other 12 of the 26 homes. Nine homes open by their own real doors; three of those have been tried.
+- The console says on the screen why the mod did not start, and the log names each step. The log of the start before is kept.
+- A second start while the mod runs is refused.
+- The process is called `ps5-panda-store.elf` in the list.
 - Homes show their own names on the map, not only "Safehouse".
 - Hints at a door stay on the screen and no longer blink every 8 seconds. How to get out is said once.
 - Quicker scrolling through long lists; L1 and R1 skip 8 rows.
