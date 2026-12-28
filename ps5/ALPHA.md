@@ -37,8 +37,8 @@ Every run: saves copied and compared before and after; game closed from outside;
 | 18 | no | Records of the cars the game stored itself (slot 11) beside ours (slot 10) | a difference that every one of them shows | not slot 11 at the start; a crash; a pause of the game that can be seen |
 | 19 | no | The journal over a restart and a load (run 15), and a home already owned in slot 11: in by the mod's door and out | the same lines come back; the room is whole; out at the same place | another world taken for ours; a fall; a black room for more than 10 s |
 | 20 | no | One hour without the 10-minute limit: menu opened and closed often, walking, the game's own menu; memory and longest tick in the log | no crash, memory not falling, no hitch | memory falling steadily; one tick over 50 ms; a crash |
-| 21 | yes | The list below in one session, one after the other, money looked at after each; then one save by hand into the empty slot 12 | each price exact; each thing "Yours" | a price or a sum that is not the expected one; any question about overwriting |
-| 22 | no | Restart, slot 12: all of it still there; collect at the business; into the home; request the car, a short drive | all five | anything missing: no repair in that save |
+| 21 | yes | The list below in one session, one after the other, money looked at after each; then one save by hand into the empty slot 13 | each price exact; each thing "Yours" | a price or a sum that is not the expected one; any question about overwriting |
+| 22 | no | Restart, slot 13: all of it still there; collect at the business; into the home; request the car, a short drive | all five | anything missing: no repair in that save |
 | 23 | no | A stranger's first start: empty folder, the packed files only, the copy of the saves is made, the texts are read | works with README only | anything that needed knowledge from here |
 
 The fix that run 18 leads to goes into the build of run 21. Both reviewers read that build first (agy is back on 28 December, about 16:30).
@@ -95,6 +95,7 @@ Publishing; the licence of the photographs (PandaMart's release names none for t
 - Daily income can be paid twice when the game crashes in the very moment it is paid, or when the journal cannot be written just then. Accepted for the alpha.
 - A purchase takes a few seconds: first the money, then the item. If the game saves in between and is closed or crashes before the item is there, that save has neither. Closed in the code, not
   seen on the console: before the first dollar the journal gets a line with the item, the price and the money there was (`apps/larp/src/shopdue.rs`). A load that finds it decides by what that save shows:
-  the price comes back, once in that load, or nothing moves and the player is told. Codex' first round (64) found ten points, the second (65) nine; closed but for what stands below. Run 21 waits for the third.
+  the price comes back, once in that load, or nothing moves and the player is told. Codex' first round (64) found ten points, the second (65) nine; the third (66) three rare ones; closed but for what stands below. None of them pays twice or charges twice.
 - Stays after that, always with a sentence to the player and never with money on a guess: a price taken from several accounts, saved between two of the parts; money earned or spent in those very
-  seconds; a refund that the game refused, once other money has moved. The player is told to look at the balance or to load an older save.
+  seconds; a refund that the game refused, once other money has moved (full accounts, for example); a refund that
+  goes to several accounts, saved between two of them. The player is told to look at the balance or to load an older save.

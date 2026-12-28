@@ -342,6 +342,15 @@ Build: the one after Codex's review. No settings file of ours: the mod writes it
 2. **Slow steps**: which step is it when a tick takes more than 50 ms (up to 105 ms in run 19b, mostly `shophome` on entering a home)?
 3. Save copies: a second start without playing makes none; with more than four copies the older ones between go, the first stays. Only looked at by the list of the folder.
 
+## Run 21: the first purchases of the alpha (about 30 minutes)
+Same build and settings as run 20 (the player's own; no `PS5_SECONDS`, no test prices, no test keys). Slot 11 is loaded (finished save, about $998.8 million). List and prices: `ALPHA.md`.
+1. Before each Buy: name and price on the page, money before. After it: money after = before less the price exactly, "Yours", and in `journal-15c5b66e.txt` a line `due KEY PRICE HAD CASH CLOCK 3`
+   (for the business none stays).
+2. Order: partnership, garage (Mitchel if McClane is owned), Primo, Thrax if a spot is free, home (Bayside if the motel room is owned).
+3. After the last one: save by hand into the empty slot 13. The button must say Save.
+4. Slot 13 loaded while the mod runs: everything still there, the log says "Over" for each line, no money moves.
+Stop: a price or a sum that is not the expected one, a question about overwriting, "Back(" in the log although the thing is there, a crash.
+
 ### Run 19a, 2026-12-28 03:27-03:57, PS5 A (13.00, 01.002.001), build 35d0f55, slot 10, nothing bought
 - The player was put before McClane Garage by the test move (settings `19m.ini`, 6.4 km from Belville); the mod had ended before the car was requested.
 - Request for the Primo: $100 (base fee only: the game counts it as being here), 78,337 to 78,237 (the balance after the second $100 was not read). It came to the street behind the yard. The yard is closed: no way out on foot found, the fence
