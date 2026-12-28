@@ -164,4 +164,4 @@ The older full list of credits is in the repository's history and at the upstrea
 
 ## Licence
 
-GPL-3.0-or-later. See [LICENSE](LICENSE).
+GPL-3.0-or-later. See [LICENSE](LICENSE). Leering's own files in PandaMart are under the MIT licence: [LICENSES/PandaMart-MIT.txt](LICENSES/PandaMart-MIT.txt). [LICENSES/PandaMart-NOTICE.txt](LICENSES/PandaMart-NOTICE.txt) is the notice of PandaMart version 8, unchanged; it lists which files these are and what else the source comes from.
