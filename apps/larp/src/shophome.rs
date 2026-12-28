@@ -941,7 +941,7 @@ unsafe fn save_nudge(image: usize, me: [u64; 2], now: u64) {
             return;
         }
         // It starts at once or not at all: a load of another save takes longer than these 10 s (35 s and more on the PS5).
-        if now > n.since + if n.step == 0 && cfg!(feature = "ps5") { 10_000 } else { 30_000 } {
+        if now > n.since + if matches!(n.step, 0 | 2) && cfg!(feature = "ps5") { 10_000 } else { 30_000 } {
             tracing::info!("home: no save seen 30 s after sleeping (step {})", n.step);
             *guard = None;
             return;

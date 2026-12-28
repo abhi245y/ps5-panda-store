@@ -133,10 +133,14 @@ impl Journal {
     }
 
     /// The same world goes on with its clock set back (`only_the_clock`): what holds is written with the new time at once. Else a
-    /// save made next would be from before the rows it belongs to, and a payment on its way not be found.
+    /// save made next would be from before the rows it belongs to, and a payment on its way not be found. It begins a stretch:
+    /// one that began later than its own rows would not be looked at.
     pub(crate) fn set_back(&mut self, clock: i64) -> std::io::Result<bool> {
         let Some((cash, lines)) = self.last.as_ref().and_then(|r| Some((r.cash, r.lines.clone()?))) else { return Ok(false) };
-        self.now(clock, cash, &lines)
+        self.add(&format!("{}L {clock} {cash} .\n{}", if self.broken { "\n" } else { "" }, state_text(clock, cash, &lines)))?;
+        self.broken = false;
+        self.last = Some(Row { clock, cash, lines: Some(lines) });
+        Ok(true)
     }
 
     /// At once: the state as it was last noted, with `own` in the place of all lines that begin with `tag`.

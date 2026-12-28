@@ -631,7 +631,7 @@ const OPEN: u32 = 1 << 30;
 const CLOSE: u32 = 1 << 31;
 
 /// `<key>@<seconds>|...` in the order of time, the next one last.
-#[cfg(feature = "testing")]
+#[cfg(any(test, feature = "testing"))]
 fn keys(text: &str) -> Vec<(u64, u32)> {
     let mut v: Vec<(u64, u32)> = text
         .split('|')
