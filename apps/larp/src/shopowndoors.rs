@@ -178,9 +178,10 @@ impl Keys {
             .filter_map(|h| Some((h, centre(h)?))).filter(|h| (h.1[0] - pos[0]).hypot(h.1[1] - pos[1]) <= NEAR)
             .min_by(|a, b| (a.1[0] - pos[0]).hypot(a.1[1] - pos[1]).total_cmp(&(b.1[0] - pos[0]).hypot(b.1[1] - pos[1])))
             .map(|h| h.0);
+        // Before anything is opened below: the flags written down are the game's own.
         #[cfg(feature = "testing")]
-        if let Some(h) = home {
-            self.survey.tick(image, now, world, h, pos);
+        if free {
+            self.survey.tick(image, world, pos);
         }
         let home = home.filter(|&h| owned(h));
         let request = image + REQUEST_DOOR_FLAGS;
@@ -273,26 +274,22 @@ fn records_flags(image: usize, id: u64) -> Option<u32> {
     look(None, id, r).map(|s| s.0)
 }
 
-/// For a test run: every door that stands near a home, with its place and flags as the game gives them, as soon as it is there
-/// to be seen and again when its flags change. The list is not asked: what is written here is to take its place.
+/// For a test run: every door that stands near something sold here, with its place and flags as the game gives them, as soon as
+/// it is there to be seen and again when its flags change or it has moved. The list is not asked: this is to take its place.
 #[cfg(feature = "testing")]
 #[derive(Default)]
 struct Survey {
-    next: u64,
-    /// The save in play, the home, and the doors written down there with their flags.
+    /// The save in play, the home, and the doors written down there with their flags and places.
     at: (u64, u32),
-    seen: HashMap<u64, u32>,
+    seen: HashMap<u64, (u32, [f32; 3])>,
 }
 
 #[cfg(feature = "testing")]
 impl Survey {
-    const EVERY_MS: u64 = 2_000;
-
-    fn tick(&mut self, image: usize, now: u64, world: u64, home: u32, pos: [f32; 3]) {
-        if now < self.next {
-            return;
-        }
-        self.next = now + Self::EVERY_MS;
+    fn tick(&mut self, image: usize, world: u64, pos: [f32; 3]) {
+        let far = |at: [f32; 3]| (at[0] - pos[0]).hypot(at[1] - pos[1]);
+        let sold = HOMES.iter().map(|h| (h.key, h.at)).chain(crate::shopentry::WAYS.iter().map(|w| (w.key, w.mark)));
+        let Some((home, _)) = sold.filter(|h| far(h.1) <= NEAR).min_by(|a, b| far(a.1).total_cmp(&far(b.1))) else { return };
         if self.at != (world, home) {
             self.at = (world, home);
             self.seen.clear();
@@ -306,9 +303,14 @@ impl Survey {
         }
     }
 
-    /// In reach, on any floor, and not written down with these flags yet.
+    /// In reach, on any floor, and not written down with these flags at this place (to half a metre) yet.
     fn new(&mut self, id: u64, flags: u32, at: [f32; 3], pos: [f32; 3]) -> bool {
-        (at[0] - pos[0]).hypot(at[1] - pos[1]) <= NEAR && self.seen.insert(id, flags) != Some(flags)
+        let new = (at[0] - pos[0]).hypot(at[1] - pos[1]) <= NEAR
+            && self.seen.get(&id).is_none_or(|d| d.0 != flags || (0..3).any(|i| (d.1[i] - at[i]).abs() > 0.5));
+        if new {
+            self.seen.insert(id, (flags, at));
+        }
+        new
     }
 }
 
@@ -318,12 +320,14 @@ mod tests {
 
     #[cfg(feature = "testing")]
     #[test]
-    fn a_door_is_written_down_once_and_again_when_its_flags_change() {
+    fn a_door_is_written_down_once_and_again_when_its_flags_change_or_it_moved() {
         let mut s = Survey::default();
         assert!(!s.new(1, 5, [101.0, 0.0, 0.0], [0.0; 3]), "too far");
         assert!(s.new(1, 5, [99.0, 0.0, 9.0], [0.0; 3]), "another floor");
-        assert!(!s.new(1, 5, [98.0, 0.0, 9.0], [0.0; 3]));
-        assert!(s.new(1, 4, [98.0, 0.0, 9.0], [0.0; 3]));
+        assert!(!s.new(1, 5, [99.0, 0.0, 9.0], [0.0; 3]));
+        assert!(s.new(1, 4, [99.0, 0.0, 9.0], [0.0; 3]));
+        assert!(!s.new(1, 4, [99.0, 0.3, 9.0], [0.0; 3]));
+        assert!(s.new(1, 4, [99.0, 0.6, 9.0], [0.0; 3]), "slid open");
     }
 
     #[test]
