@@ -134,6 +134,8 @@ pub struct Page {
     pub kicker: Option<String>,
     /// What the back mark goes back to, beside it ("Homes"); none: the mark alone.
     pub back_to: Option<String>,
+    /// L1 and R1 move several rows here.
+    pub jumps: bool,
     /// Not drawn: the rows say it. It goes with the picture to the phone's
     /// screen, so that a payment can ask how long this price has been there.
     pub offer: Option<Offer>,

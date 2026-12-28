@@ -31,10 +31,11 @@ use super::shop::{self, Detail};
 
 /// A direction held repeats after this, then this often; after
 /// [`FAST_AFTER`] of holding, [`REPEAT_FAST`].
-const REPEAT_AFTER: Duration = Duration::from_millis(480);
-const REPEAT_EVERY: Duration = Duration::from_millis(155);
-const FAST_AFTER: Duration = Duration::from_millis(1500);
-const REPEAT_FAST: Duration = Duration::from_millis(85);
+/// (On the PS5 a step waits for the row before it to be drawn, about 0.1 s: with 155 ms here it took 205, five rows a second.)
+const REPEAT_AFTER: Duration = Duration::from_millis(420);
+const REPEAT_EVERY: Duration = Duration::from_millis(100);
+const FAST_AFTER: Duration = Duration::from_millis(1200);
+const REPEAT_FAST: Duration = Duration::from_millis(50);
 /// Rows a page jump moves.
 const PAGE_ROWS: usize = 8;
 /// How long a notice stays.
@@ -54,6 +55,8 @@ const TABS: [(&str, &[&str]); 8] = [
     ("Services", &["Private office", "Private transport", "Medical cover", "Arms dealer", "Design office"]),
     ("Pets", &["Predators", "Cats", "Dogs", "Birds", "Reptiles", "Exotics"]),
 ];
+
+const MINE: &str = "My Vehicles";
 
 /// The tab that holds group `name`.
 fn tab_of(name: &str) -> usize {
@@ -280,6 +283,9 @@ fn groups(by_price: bool) -> Vec<Group> {
     }
     let order = |g: &Group| details.iter().position(|d| d.group == g.name).unwrap_or(usize::MAX);
     groups.sort_by_key(order);
+    if part() {
+        list_what_is_owned(&mut groups, |key| shop::live(key).tag.is_some_and(|t| t.starts_with("Owned")));
+    }
     for g in &mut groups {
         // The empire and the bodyguards keep their own order (the summary
         // first, the bodyguards' tiers by price).
@@ -293,6 +299,15 @@ fn groups(by_price: bool) -> Vec<Group> {
         }
     }
     groups
+}
+
+/// The PC's page there only removes parked vehicles for good, which a host of a part does not offer: it lists the vehicles that
+/// are the player's instead, each with its own page. The group stays when there are none, so that no group's number changes.
+fn list_what_is_owned(groups: &mut [Group], owned: impl Fn(u32) -> bool) {
+    let mine = groups.iter().filter(|g| g.name != MINE && TABS[0].1.contains(&g.name.as_str())).flat_map(|g| &g.items).filter(|i| owned(i.0)).cloned().collect();
+    if let Some(g) = groups.iter_mut().find(|g| g.name == MINE) {
+        g.items = mine;
+    }
 }
 
 /// A name's place in a list: "'97 Benson" stands under B, and by its year after others of that name.
@@ -505,6 +520,7 @@ fn count_line(group: &str, n: usize) -> String {
         "Birds" => "Upper homes. Mind the gossip.",
         "Reptiles" => "Upper homes. Cold-blooded.",
         "Exotics" => "Upper homes. Unusual guests.",
+        MINE if part() => "Some are even where you left them.",
         _ => "Available on request.",
     });
     tr_n("{0} listed. {1}", "{0} listed. {1}", n as u64, &[clause.as_str()])
@@ -1208,6 +1224,17 @@ mod navigation_tests {
     }
 
     #[test]
+    fn my_vehicles_lists_what_is_owned_and_nothing_else() {
+        let group = |name: &str, items: &[u32]| Group { name: name.into(), items: items.iter().map(|&k| (k, String::new())).collect(), ..Default::default() };
+        let mut all = vec![group("Cars", &[1, 2, 3]), group("Boats", &[4]), group(MINE, &[9]), group("Homes", &[5])];
+        list_what_is_owned(&mut all, |k| [2, 4, 5, 9].contains(&k));
+        assert_eq!(all[2].items.iter().map(|i| i.0).collect::<Vec<_>>(), [2, 4], "no home, not the page's old entry");
+        assert_eq!((all.len(), all[0].items.len()), (4, 3));
+        list_what_is_owned(&mut all, |_| false);
+        assert!(all[2].items.is_empty() && all.len() == 4, "the group keeps its place");
+    }
+
+    #[test]
     fn one_move_per_tab_or_home_choice_even_if_held() {
         let mut app = App::default();
         let now = Instant::now();
@@ -1587,7 +1614,8 @@ fn redraw() {
                     Row { value, tag, detail: owned, thumb, ..Row::item(None, tr(&name)) }
                 }));
                 if g.items.is_empty() {
-                    rows.push(Row { detail: Some(tr("Nothing on offer here at present.")), ..Row::of(RowKind::Note, None, "") });
+                    let none = if g.name == MINE { "Nothing in your name yet. Discretion starts somewhere." } else { "Nothing on offer here at present." };
+                    rows.push(Row { detail: Some(tr(none)), ..Row::of(RowKind::Note, None, "") });
                 }
                 let n = g.items.len();
                 let footer = Some(if a.list_at == 0 {
@@ -1597,7 +1625,7 @@ fn redraw() {
                     tr_args("{0} of {1}", &[at.as_str(), of.as_str()])
                 });
                 let kicker = Some(tr_n("1 listing", "{0} listings", n as u64, &[]));
-                Page { title: group_word(&g.name), back: true, back_to: Some("PandaMart".into()), kicker, chosen: Some(a.list_at.min(rows.len() - 1)), rows, notice, notice_refused, footer, money: cash, ..Page::default() }
+                Page { title: group_word(&g.name), jumps: n > PAGE_ROWS, back: true, back_to: Some("PandaMart".into()), kicker, chosen: Some(a.list_at.min(rows.len() - 1)), rows, notice, notice_refused, footer, money: cash, ..Page::default() }
             }
             Level::Item => {
                 let name = groups.iter().flat_map(|g| &g.items).find(|i| i.0 == a.item).map_or_else(|| title_of(a.item), |i| i.1.clone());

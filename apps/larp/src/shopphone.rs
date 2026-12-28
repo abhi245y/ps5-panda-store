@@ -513,7 +513,7 @@ pub(crate) fn install() {
             } else {
                 let what = ["A car", "A motorcycle or bicycle", "A truck, van or service vehicle", "A boat"][class];
                 if cfg!(feature = "ps5") {
-                    format!("{what}. It takes a free spot in one of your garages. To get it, open Scooter Bros on the phone, pick it and choose Request. A delivery fee applies.")
+                    format!("{what}. It takes a free spot in one of your garages. To get it, open Scooter Bros on the phone, pick it, choose Request. It costs a fee, or a daily Premium credit, which sends it with no further question.")
                 } else {
                     format!("{what}. It parks in a free spot in one of your garages and shows in My Vehicles at once.")
                 }
@@ -1097,11 +1097,18 @@ fn live_tick(image: usize, handler: usize, now: u64) {
     };
     // How many he has of each listing: some two hundred questions to the game, so on the PS5 not twice a second while the
     // menu is open, but every 5 s, and at once after a purchase (the shop's status line changes) or a load.
-    static COUNTS: std::sync::Mutex<(u64, [u64; 2], std::collections::BTreeMap<u32, i64>)> = std::sync::Mutex::new((0, [0; 2], std::collections::BTreeMap::new()));
+    type Counts = (u64, [u64; 2], std::collections::BTreeMap<u32, i64>, Vec<u32>);
+    static COUNTS: std::sync::Mutex<Counts> = std::sync::Mutex::new((0, [0; 2], std::collections::BTreeMap::new(), Vec::new()));
     let mut counts = COUNTS.lock().unwrap_or_else(|e| e.into_inner());
     let of = [world, menu::status_number()];
     if !cfg!(feature = "ps5") || counts.1 != of || now >= counts.0 + 5000 {
-        *counts = (now, of, std::collections::BTreeMap::new());
+        // The game's count leaves out a vehicle that stands outside, for as long as it does (run "play": 34 listings, 33 the second
+        // the phone delivered the car). Such a one is a direct child of the personal storage (shopregistration.rs).
+        let storage = crate::shop::personal_storage();
+        // SAFETY: as above.
+        let out = if cfg!(feature = "ps5") { unsafe { crate::shop::children(image, inventory, storage) } } else { Vec::new() };
+        let out: Vec<u32> = out.iter().filter(|i| i.parent == storage).map(|i| i.id).collect();
+        *counts = (now, of, std::collections::BTreeMap::new(), out);
     }
     let mut live: Vec<(u32, menu::Live)> = Vec::new();
     let homes: Vec<u32> = crate::shopentry::WAYS.iter().filter(|w| crate::shopentry::is_home(w)).map(|w| w.key)
@@ -1151,7 +1158,11 @@ fn live_tick(image: usize, handler: usize, now: u64) {
         let n = if crate::shopentry::is_deed(e.key) {
             i64::from(crate::shopentry::owned(e.key))
         } else {
-            *counts.2.entry(e.key).or_insert_with(|| unsafe { crate::shop::call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(e.key), 0])[0] as i64 })
+            let (_, _, known, out) = &mut *counts;
+            *known.entry(e.key).or_insert_with(|| {
+                let inside = unsafe { crate::shop::call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(e.key), 0])[0] as i64 };
+                inside.max(0) + out.iter().filter(|&&id| id == e.key).count() as i64
+            })
         };
         if n <= 0 {
             if let Some(k) = crate::shopvalet::action_key(e.key) { valet_hidden.push(k); }
@@ -1190,13 +1201,15 @@ fn live_tick(image: usize, handler: usize, now: u64) {
         };
         live.push((e.key, l));
     }
+    let out = std::mem::take(&mut counts.3);
+    counts.3.clone_from(&out);
     drop(counts);
     // What the game counts as his: the pages' "Owned" and "Call valet" hang on it.
     static OWNED_SEEN: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
     if let Ok(mut seen) = OWNED_SEEN.lock()
         && *seen != owned
     {
-        tracing::info!("shop phone: the game counts {} listings as owned: {:08x?}", owned.len(), &owned[..owned.len().min(20)]);
+        tracing::info!("shop phone: {} listings are owned: {:08x?}; outside stand {out:08x?}", owned.len(), &owned[..owned.len().min(20)]);
         seen.clone_from(&owned);
     }
     menu::set_hidden_part("valet", valet_hidden);
