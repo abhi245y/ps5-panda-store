@@ -152,7 +152,11 @@ struct TextValue {
 /// Calls `f` with a script value holding `text` (at most 511 bytes; cut at
 /// a character boundary).
 pub(crate) fn with_text<R>(text: &str, f: impl FnOnce(u64) -> R) -> R {
-    let mut object = TextObject { vtable: VTABLE.as_ptr(), text: [0; 512] };
+    with_text_of(VTABLE.as_ptr(), text, f)
+}
+
+fn with_text_of<R>(vtable: *const TextFn, text: &str, f: impl FnOnce(u64) -> R) -> R {
+    let mut object = TextObject { vtable, text: [0; 512] };
     let mut end = text.len().min(511);
     while !text.is_char_boundary(end) {
         end -= 1;
@@ -1085,24 +1089,41 @@ pub(crate) fn home_name(key: u32) -> Option<&'static str> {
 /// _SET_BLIP_LABEL_KEY fills].
 const NAME_BLIP: (Addr, u64) = (vise::MAP::_BLIP_SET_TEXT, vise::MAP::_BLIP_SET_TEXT.id());
 
+/// In the PS5's 01.002.001: `lea rax, [rdi + 8]; ret`.
+#[cfg(feature = "ps5")]
+const TEXT_AT_8: usize = 0x5f_bdb0;
+
 /// Gives blip `handle` the name `name` (on the script thread that made it).
 ///
 /// # Safety
 /// As `shop::call`; `handle` a blip this thread made.
 pub(crate) unsafe fn name_blip(image: usize, handle: u32, name: &str) {
-    static CHECKED: AtomicU8 = AtomicU8::new(0);
-    if CHECKED.load(Ordering::Relaxed) == 0 {
-        let ok = read(image + NAME_BLIP.0, 0x100).is_some_and(|b| b.windows(8).any(|w| w == NAME_BLIP.1.to_le_bytes()));
-        CHECKED.store(if ok { 1 } else { 2 }, Ordering::Relaxed);
-        if !ok {
-            tracing::warn!("hud: title+{:#x} is not the blip-name native; blips keep no name", NAME_BLIP.0);
+    #[cfg(feature = "ps5")]
+    {
+        // The PS5's native asks slot 8 for the text (0x3878af0) and copies it. Nothing of ours can be called in the game: the slot
+        // holds a function of the game's that gives the place 8 bytes into the object, and there our text begins. All of it lies
+        // on this stack, which the game sees. Tried on a copy of the game: the name is queued for this blip.
+        const _: () = assert!(std::mem::offset_of!(TextObject, text) == 8);
+        let slots = [image + TEXT_AT_8; 9];
+        // SAFETY: by contract; the build was checked at the start.
+        with_text_of(slots.as_ptr().cast(), name, |v| unsafe { call(image + NAME_BLIP.0, &[u64::from(handle), v]) });
+    }
+    #[cfg(not(feature = "ps5"))]
+    {
+        static CHECKED: AtomicU8 = AtomicU8::new(0);
+        if CHECKED.load(Ordering::Relaxed) == 0 {
+            let ok = read(image + NAME_BLIP.0, 0x100).is_some_and(|b| b.windows(8).any(|w| w == NAME_BLIP.1.to_le_bytes()));
+            CHECKED.store(if ok { 1 } else { 2 }, Ordering::Relaxed);
+            if !ok {
+                tracing::warn!("hud: title+{:#x} is not the blip-name native; blips keep no name", NAME_BLIP.0);
+            }
         }
+        if CHECKED.load(Ordering::Relaxed) != 1 {
+            return;
+        }
+        // SAFETY: by contract; the handler was checked.
+        with_text(name, |v| unsafe { call(image + NAME_BLIP.0, &[u64::from(handle), v]) });
     }
-    if CHECKED.load(Ordering::Relaxed) != 1 {
-        return;
-    }
-    // SAFETY: by contract; the handler was checked.
-    with_text(name, |v| unsafe { call(image + NAME_BLIP.0, &[u64::from(handle), v]) });
     tracing::info!("hud: blip {handle:#x} named {name}");
 }
 
