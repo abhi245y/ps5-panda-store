@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes ps5/MISSING.md: every place of the PC game that PandaMart uses and that has no PS5
+"""Writes docs/MISSING.md: every place of the PC game that PandaMart uses and that has no PS5
 address yet, with the parts that need it and the PC's way to it. Run it after changing data/*.tsv."""
 import csv, re
 from pathlib import Path
@@ -42,7 +42,7 @@ everything = [(r["group"], r["name"], r["kind"], r["evidence"] or clue(r["name"]
 everything += [(r["group"], r["name"], "native " + r["hash"], "not in our database") for r in rows("ps5-natives.tsv")]
 out = ["# Places still to find on the PS5", "",
        "Made by `tools/missing.py`; do not edit. An address goes into `data/ps5-internals.tsv` (or `ps5-natives.tsv`) only",
-       "with proof, see PORTING.md. Until then the mod refuses the place, says `modaddr: missing NAME` in its log and goes on.",
+       "with proof, see docs/PORTING.md. Until then the mod refuses the place, says `modaddr: missing NAME` in its log and goes on.",
        "", f"{len(everything)} open. Search order: 1 first.", ""]
 for g in sorted({e[0] for e in everything}, key=lambda g: (WHAT[g][1], g)):
     mine = [e for e in everything if e[0] == g]
@@ -51,5 +51,5 @@ for g in sorted({e[0] for e in everything}, key=lambda g: (WHAT[g][1], g)):
         users = [f for f, t in sources.items() if re.search(r"\b%s\b" % re.escape(name.split("::")[-1]), t)]
         out.append(f"| {name} | {kind} | {how} | {', '.join(users[:4])}{f' and {len(users) - 4} more' if len(users) > 4 else ''} |")
     out.append("")
-(PS5 / "MISSING.md").write_text("\n".join(out), encoding="utf-8")
+(PS5.parent / "docs" / "MISSING.md").write_text("\n".join(out), encoding="utf-8")
 print(len(everything), "open")

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Copies the running GTA VI 01.002.001's own program (code and data) from the PS5's memory, through
-ps5debug, to look for the places in MISSING.md. Only reads. Needs the game open.
+ps5debug, to look for the places in docs/MISSING.md. Only reads. Needs the game open.
 Usage: copy_program.py [--list] [--data NAME | --all NAME | --add NAME ADDRESS.. | --aux NAME] [host]
 Without a name: the whole program into ps5/program/. --data NAME: only its writable data, --all NAME: also
 the game's heaps (about 5.5 GB, the largest one last), into ps5/program/snap-NAME/, with maps.json.
