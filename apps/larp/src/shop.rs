@@ -1541,6 +1541,7 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
         list.extend(homes);
         list.extend(crate::shopentry::WAYS.iter().filter(|w| crate::shopentry::is_deed(w.key))
             .map(|w| Entry { key: w.key, name: w.name.into() }));
+        list.extend(crate::shopentry::OWN_DOORS.iter().map(|h| Entry { key: h.key, name: h.name.into() }));
         if crate::shopisland::listed() {
             list.push(Entry { key: crate::shopisland::KEY, name: crate::shopisland::NAME.into() });
             list.extend(crate::shopisland::UPGRADES.iter().map(|&(key, name, _)| Entry { key, name: name.into() }));
@@ -2217,12 +2218,11 @@ pub(crate) fn own_garage(key: u32) -> bool {
     HOUSES.contains(&key) && key != PERSISTENCE_GARAGE && !needs_ready_room(key) && WAYS.iter().any(|w| w.key == key && w.made.is_none())
 }
 
-/// Whether `key` is one of the game's own homes that the mod's door leads into: the game keeps it in its save, the room is
-/// the game's too. Not those whose room the mod has to build or wait for.
+/// Whether `key` is a home: one of the game's own, which the game keeps in its save, or a deed of the mod's.
 #[cfg(feature = "ps5")]
 pub(crate) fn own_home(key: u32) -> bool {
-    use crate::shopentry::{PERSISTENCE_GARAGE, WAYS, needs_ready_room};
-    HOUSES.contains(&key) && key != PERSISTENCE_GARAGE && !needs_ready_room(key) && WAYS.iter().any(|w| w.key == key && w.made.is_some())
+    use crate::shopentry::{DEED_KEYS, OWN_DOORS, WAYS};
+    HOUSES.contains(&key) && WAYS.iter().any(|w| w.key == key && w.made.is_some()) || DEED_KEYS.contains(&key) || OWN_DOORS.iter().any(|h| h.key == key)
 }
 
 /// What the PS5's menu sells so far. Of the businesses the 14 places in the world, not PandaMart itself.
@@ -2936,6 +2936,7 @@ pub(crate) const GARAGE_PRICES: [(u32, crate::shopconfig::K); 23] = [
 /// if it has one.
 pub(crate) fn home_price(key: u32) -> Option<u32> {
     HOME_PRICES.iter().chain(GARAGE_PRICES.iter()).find(|h| h.0 == key).map(|h| crate::shopconfig::money(h.1))
+        .or_else(|| crate::shopentry::OWN_DOORS.iter().find(|h| h.key == key).map(|h| crate::shopconfig::money(h.price)))
         .or_else(|| crate::shopisland::upgrade(key).map(|(_, price)| crate::shopconfig::money(price)))
 }
 
@@ -3065,7 +3066,7 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
         };
         // The player agreed to the price on the page. It is read in another place than this one.
         #[cfg(feature = "ps5")]
-        if bid.is_none() && (road_vehicle(key) || HOUSES.contains(&key)) && menu::price(key) != Some(u64::from(price)) {
+        if bid.is_none() && (road_vehicle(key) || HOUSES.contains(&key) || own_home(key)) && menu::price(key) != Some(u64::from(price)) {
             tracing::warn!("shop pay: {name}: not bought: the page says {:?}, the shop would take {price}", menu::price(key));
             menu::status_args("{0} not bought. {1}", &[&name, &"The price is unavailable. Nothing was charged."]);
             return true;
@@ -4963,10 +4964,14 @@ mod purchase_tests {
     #[test]
     fn the_ps5_sells_what_was_unlocked_and_nothing_else() {
         let homes: Vec<&str> = crate::shopentry::WAYS.iter().filter(|w| own_home(w.key)).map(|w| w.name).collect();
-        assert_eq!(homes, ["Pegassi Penthouse", "Port Gellhorn Motel Room", "Bayside Apartment", "Key Lento House", "Leonida Keys Trailer", "Port Gellhorn Motel Suite", "Key Lento Beach House"]);
-        assert!(homes.len() + crate::shopentry::WAYS.iter().filter(|w| own_garage(w.key)).count() == 24);
+        assert_eq!(homes.len(), 17, "{homes:?}");
+        assert!(crate::shopentry::WAYS.iter().filter(|w| crate::shopentry::is_home(w)).all(|w| own_home(w.key)));
+        assert_eq!(crate::shopentry::WAYS.iter().filter(|w| own_garage(w.key)).count(), 17);
+        for h in crate::shopentry::OWN_DOORS {
+            assert!(sells(h.key) && crate::shopentry::is_deed(h.key) && home_price(h.key).is_some_and(|p| p > 0), "{}", h.name);
+        }
         assert!(sells(joaat(b"larp_business_salon_belle")) && !sells(menu::PANDAMART));
-        for key in crate::shopentry::DEED_KEYS.into_iter().chain([0x398a_64a7, crate::shopisland::KEY, med::KEY]) {
+        for key in [crate::shopisland::KEY, med::KEY, crate::shoprooms::gallery::KEY, hangar::AIRFIELD, crate::shopentry::PEGASSI_GARAGE] {
             assert!(!sells(key), "{key:08x}");
         }
     }

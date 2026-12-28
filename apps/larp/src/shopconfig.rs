@@ -102,6 +102,15 @@ tunables! {
     HOME_CUBA_UPSTAIRS: "homes" "little_cuba_upstairs" 65_000 [0, MONEY] 0 "dollars" "Little Cuba Upstairs.";
     HOME_STARFISH_MANSION: "homes" "starfish_island_mansion" 3_250_000 [0, MONEY] 0 "dollars" "Starfish Island Mansion.";
     HOME_TALLALOKO_BUNGALOW: "homes" "lake_tallaloko_bungalow" 325_000 [0, MONEY] 0 "dollars" "Lake Tallaloko Bungalow.";
+    HOME_10TH_AVE: "homes" "10th_ave_apartment" 145_000 [0, MONEY] 0 "dollars" "10th Ave Apartment.";
+    HOME_9TH_AVE: "homes" "9th_ave_house" 290_000 [0, MONEY] 0 "dollars" "9th Ave House.";
+    HOME_CAPRI: "homes" "capri_mansion" 1_950_000 [0, MONEY] 0 "dollars" "Capri Mansion.";
+    HOME_LEAF_LINKS: "homes" "leaf_links_mansion" 2_450_000 [0, MONEY] 0 "dollars" "Leaf Links Mansion.";
+    HOME_LAKE_BONNER: "homes" "lake_bonner_house" 440_000 [0, MONEY] 0 "dollars" "Lake Bonner House.";
+    HOME_SALTON: "homes" "salton_house" 360_000 [0, MONEY] 0 "dollars" "Salton House.";
+    HOME_HAMLET: "homes" "hamlet_cottage" 95_000 [0, MONEY] 0 "dollars" "Hamlet Cottage.";
+    HOME_KELLY_COUNTY: "homes" "kelly_county_house" 185_000 [0, MONEY] 0 "dollars" "Kelly County House.";
+    HOME_SOUTHSIDE: "homes" "southside_house" 195_000 [0, MONEY] 0 "dollars" "Southside House.";
     PRIVATE_ISLAND: "homes" "private_island" 8_500_000 [0, MONEY] 0 "dollars" "Panda Key Private Island.";
     ISLAND_MANSION: "homes" "island_mansion" 3_500_000 [0, MONEY] 0 "dollars" "Panda Key mansion.";
     MANSION_FLOOR: "homes" "mansion_second_floor" 250_000 [1, MONEY] 0 "dollars" "Second floor at the design office. Each further floor costs 50% more.";

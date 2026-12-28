@@ -6625,6 +6625,11 @@ mod tests {
 #[cfg(all(test, target_os = "linux"))]
 #[test]
 fn a_native_under_the_voyages_stub_is_still_called_by_the_title() {
+    // The stub saves the AVX registers, as the title has them. A processor without them would end the whole test program.
+    if !std::arch::is_x86_feature_detected!("avx") {
+        println!("SKIPPED, not tested: this processor has no AVX, which the stub under test needs");
+        return;
+    }
     use larp_loader::{native_hook, pengvin::is_title_code};
     static SEEN: Mutex<Vec<(&str, usize)>> = Mutex::new(Vec::new());
     extern "C" fn native(context: *mut std::ffi::c_void, caller: usize) {

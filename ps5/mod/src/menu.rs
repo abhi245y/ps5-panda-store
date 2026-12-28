@@ -1103,12 +1103,14 @@ mod tests {
     fn only_what_is_proven_can_be_asked_for() {
         use crate::shop::garage_ui;
         assert!(works(Some(ASTEROPE)));
-        // The game's garages and seven of its homes, but no home whose room the mod makes and no garage with a door of the mod's.
+        // The game's garages, but none with a door of the mod's, and all of its homes that have a way in.
         let (garages, homes): (Vec<u32>, Vec<u32>) = crate::shop::HOUSES.iter().filter(|k| works(Some(**k))).partition(|k| crate::shop::own_garage(**k));
-        assert!(garages.len() == 17 && garages.contains(&0x54b8_0379) && homes.len() == 7 && homes.contains(&0x3bbf_01dd), "{garages:x?} {homes:x?}");
+        assert!(garages.len() == 17 && garages.contains(&0x54b8_0379) && homes.len() == 9 && homes.contains(&0x3bbf_01dd) && homes.contains(&0x398a_64a7), "{garages:x?} {homes:x?}");
         // The businesses, but not PandaMart itself.
         assert!(crate::business::BUSINESSES.iter().all(|b| works(Some(b.key))) && !works(Some(larp_hle::settings::shop::PANDAMART)));
-        for k in [0x398a_64a7, 0x1d28_5cdb, 0x3bb3_ec12, 0xbb1c_2bf6, 0x846a_e545, crate::shoprooms::hangar::AIRFIELD, crate::shop::HOMES[0]] {
+        // The homes that only the mod keeps, with its door or with their own.
+        assert!(crate::shopentry::DEED_KEYS.iter().copied().chain(crate::shopentry::OWN_DOORS.iter().map(|h| h.key)).all(|k| works(Some(k))));
+        for k in [0x1d28_5cdb, 0x3bb3_ec12, 0xbb1c_2bf6, 0x846a_e545, crate::shoprooms::hangar::AIRFIELD, crate::shop::HOMES[0]] {
             assert!(!works(Some(k)), "{k:#x}");
         }
         // An aircraft, a boat, cover, the call for an owned car, and nothing at all.

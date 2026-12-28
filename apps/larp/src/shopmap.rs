@@ -73,7 +73,7 @@ const OBJECTIVE_STYLE: u32 = crate::shop::joaat(b"blip_style_objective");
 const RESERVE: usize = 32;
 // All homes, partnerships, operations, buyers, the airfield, a marked bay
 // and the building plots can be present together. Keep the title's own reserve unchanged.
-fn limit() -> usize { 46 + shopisland::listed() as usize + 3 + crate::shoprooms::house::most_pins() }
+fn limit() -> usize { 46 + crate::shopentry::OWN_DOORS.len() + shopisland::listed() as usize + 3 + crate::shoprooms::house::most_pins() }
 const BATCH: usize = 6;
 
 // One incoming service, one separate landing spot, one vehicle awaiting
@@ -582,6 +582,11 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
             if s.homes_generation == Some(generation) {
                 wanted.extend(home_markers(&s.homes));
             }
+            wanted.extend(crate::shopentry::OWN_DOORS.iter().map(|h| {
+                let [x, y, z] = h.at;
+                let pin = Want { key: h.key, at: [x, y, z - 0.5], sprite: HOME_SPRITE, label: 0 };
+                Marker::new(pin, h.name, if crate::shopentry::owned(h.key) { Status::Owned } else { Status::ForSale })
+            }));
             wanted.extend(island_marker(crate::shopentry::owned));
             wanted.extend(plot_markers(crate::shoprooms::house::pins()));
             wanted.push(airfield_marker(crate::shoprooms::hangar::owned()));
@@ -598,6 +603,9 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
                     wanted.push(Marker::new(pin, &name, Status::Destination));
                 }
             }
+            // PS5: nothing is offered on the map that the menu does not sell.
+            #[cfg(feature = "ps5")]
+            wanted.retain(|m| m.status != Status::ForSale || crate::shop::works(m.pin.key));
             s.wanted = catalog(wanted);
             s.pickup_at = 0;
         }
