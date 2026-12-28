@@ -41,7 +41,8 @@ pub fn pad() -> Option<&'static Pad> {
     Some(unsafe { &*c.add(super::channel::PAD_AT).cast() })
 }
 
-const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
+/// Of the arrow buttons and of the left stick.
+const DIRECTIONS: u32 = (UP | DOWN | LEFT | RIGHT) * (1 | 1 << STICK);
 
 pub struct Hands {
     /// Down now, and went down while the menu had the pad.
@@ -178,6 +179,8 @@ mod tests {
         h.down(DOWN, DOWN);
         assert_eq!(h.down(CROSS, CROSS | DOWN), [0, CROSS], "the row on the screen, not the next");
         assert_eq!(h.down(0, DOWN), [0, 0], "down again only when pressed again");
+        h.down(DOWN << STICK, DOWN << STICK);
+        assert_eq!(h.down(CROSS, CROSS | DOWN << STICK), [0, CROSS], "the stick as well");
     }
 
     #[test]
