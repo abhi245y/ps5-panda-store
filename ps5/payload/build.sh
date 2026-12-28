@@ -2,7 +2,7 @@
 # After the PS5 build of the mod's library with --features split: the helper's image, then the payload around both.
 # Usage: build.sh LIBRARY BUILD-NAME [seconds in the game]. ../docker/build.sh sets the Rust flags.
 set -eu
-. "${PANDA_ENV:-/srv/ps5-pandamart/env.sh}"
+. "${PANDA_ENV:-/dev/null}"
 here=$(cd "$(dirname "$0")" && pwd); rust=$1; name=$2; lib=$PS5_PAYLOAD_SDK/target/lib
 for f in channel drawlist pad; do [ "$rust" -nt "$here/../split/$f.rs" ] || { echo "the library is older than split/$f.rs"; exit 1; }; done
 sdk() { "$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -Wall -Wextra -Werror "$@"; }
@@ -35,7 +35,7 @@ llvm-nm --undefined-only "$rust" 2>/dev/null | awk '$2 ~ /@FBSD/ {n=$2; sub(/@.*
 echo "clock_nanosleep pandamart_clock_nanosleep" >> rename
 llvm-objcopy --redefine-syms=rename "$rust" mod.a
 cd ..
-sdk -c ../std-test/shim.c -o target/std.o
+sdk -c ../mod/shim-std.c -o target/std.o
 program() { out=$1; shift; sdk -Wl,--gc-sections -Wl,--eh-frame-hdr -I../helper -Itarget -DBUILD="\"$name\"" "$@" -o "target/$out" main.c target/std.o target/mod.a "$lib/libunwind.a" -lSceUserService; }
 program ps5-panda-store-selftest.elf -DSELFTEST -DSECONDS=12
 program ps5-panda-store.elf -DSECONDS="${3:-60}"

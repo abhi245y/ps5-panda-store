@@ -2,14 +2,14 @@
 # On build-server: links libphonemod.a for the PS5 into the flat image the loader places.
 # Usage: link.sh LIBRARY ENTRY [OUT folder]. See ../ingame/build.sh for the why of each step.
 set -eu
-. "${PANDA_ENV:-/srv/ps5-pandamart/env.sh}"
+. "${PANDA_ENV:-/dev/null}"
 here=$(cd "$(dirname "$0")" && pwd); rust=$1; entry=$2; out=${3:-$here/target}; lib=$PS5_PAYLOAD_SDK/target/lib
 mkdir -p "$out"; cd "$out"
 llvm-nm --undefined-only "$rust" 2>/dev/null | awk '$2 ~ /@FBSD/ {n=$2; sub(/@.*/, "", n); print $2, n}' | sort -u > rename
 echo "clock_nanosleep pandamart_clock_nanosleep" >> rename
 echo "pthread_setspecific pandamart_setspecific" >> rename
 llvm-objcopy --redefine-syms=rename "$rust" mod.a
-"$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -fPIC -c "$here/../std-test/shim.c" -o shim.o
+"$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -fPIC -c "$here/shim-std.c" -o shim.o
 "$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 -fPIC -Wall -Werror -c "$here/shim.c" -o shim2.o
 llvm-ar x "$lib/libc.a" emutls.o
 llvm-objcopy --redefine-sym=pthread_setspecific=pandamart_setspecific emutls.o

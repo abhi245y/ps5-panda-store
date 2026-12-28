@@ -1,6 +1,6 @@
 /* PandaMart for the PS5. This program is the whole mod: it runs here, on the work thread that
  * ../split/outside.rs starts, and only a small helper (../helper) goes into GTA VI. The two share
- * SHARED_BYTES of this program's memory at the same address. ../DESIGN-split.md
+ * SHARED_BYTES of this program's memory at the same address. docs/DESIGN.md
  * With SELFTEST the helper runs in this process too, in a stand-in game.
  * It leaves when SECONDS are over (PS5_SECONDS in phonemod.ini: 10 to 600, or 0: until the game is closed), when /data/pandamart/stop exists, or when the mod is off. */
 #define ROOM (1 << 20)
@@ -316,7 +316,7 @@ static bool screen_out(void) {
     say(out ? "the screen's hook is out" : "ERROR: the screen's hook is still in. Close the game normally, do not start this again before");
     return out && !s->failed;
 }
-/* The place from which the game calls the system's function by which it reads a pad (../MENU.md, "The controller"). What is in it
+/* The place from which the game calls the system's function by which it reads a pad (docs/MENU.md, "The controller"). What is in it
  * differs from start to start: it must lie in the pad library's code. If not, another mod has it, or a run of ours that was killed. */
 enum { PAD_SLOT = 0xa3ea780 };
 static uint64_t pad_theirs; /* 0: our hook was never put in */
