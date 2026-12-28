@@ -9,14 +9,15 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 what=${1:-player}; docker=${DOCKER:-docker}; name=ps5-panda-store-build; cache=$PWD/target/docker
 case $what in player | testing | tests) ;; *) sed -n '3,5p' "$0"; exit 1 ;; esac
-$docker image inspect $name > /dev/null 2>&1 || $docker build -t $name - < ps5/docker/Dockerfile
+$docker image inspect $name > /dev/null 2>&1 || $docker build -t $name -f ps5/docker/Dockerfile ps5/docker
 mkdir -p "$cache/$what" "$cache/registry" ps5/mod/build
 me=$(id -u):$(id -g)
 # Without root rights Docker's own root is this user, and any other number is a stranger to these folders.
 case "$docker $($docker info 2> /dev/null)" in *podman* | *rootless*) me=0:0 ;; esac
-run() { $docker run --rm --user "$me" -v "$PWD:/src" -v "$cache/$what:/target" -v "$cache/registry:/rust/cargo/registry" "$@"; }
+# label=disable: with SELinux (Fedora) a container may not read these folders otherwise.
+run() { $docker run --rm --user "$me" --security-opt label=disable -v "$PWD:/src" -v "$cache/$what:/target" -v "$cache/registry:/rust/cargo/registry" "$@"; }
 if [ "$what" = tests ]; then
-    $docker image inspect $name-tests > /dev/null 2>&1 || $docker build -t $name-tests - < ps5/docker/Dockerfile.tests
+    $docker image inspect $name-tests > /dev/null 2>&1 || $docker build -t $name-tests -f ps5/docker/Dockerfile.tests ps5/docker
     run $name-tests sh /src/ps5/docker/build-tests.sh
     mkdir -p ps5/mod/build/tests; cp "$cache"/tests/out/{unit,lists,fakesplit} ps5/mod/build/tests/
     ls -l ps5/mod/build/tests
