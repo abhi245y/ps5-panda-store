@@ -566,7 +566,10 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
             menu::status_args("Added the {0} for free.", &[&lower(&name)]);
             return;
         }
+        #[cfg(feature = "ps5")]
+        let inventory = who[2] as u32;
         // SAFETY: by contract; a native with no argument, then one with the ped.
+        #[cfg(not(feature = "ps5"))]
         let inventory = unsafe {
             let me = crate::shop::call(original, &[]);
             crate::shop::call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32

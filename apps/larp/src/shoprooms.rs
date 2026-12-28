@@ -6624,7 +6624,7 @@ mod tests {
 /// from beside the title and not from this library, then the poll.
 #[cfg(all(test, target_os = "linux"))]
 #[test]
-#[cfg_attr(feature = "ps5", ignore = "the cruise ship's stub is not used on the PS5; and the test gives its second value in rdx, as Windows does: on Linux it calls address 0")]
+#[ignore = "it gives its second value in rdx, as Windows does: on Linux it calls address 0. The PS5 does not use this stub"]
 fn a_native_under_the_voyages_stub_is_still_called_by_the_title() {
     use larp_loader::{native_hook, pengvin::is_title_code};
     static SEEN: Mutex<Vec<(&str, usize)>> = Mutex::new(Vec::new());
