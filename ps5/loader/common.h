@@ -43,6 +43,27 @@ static void say(const char *format, ...) {
     if (log_file) { fprintf(log_file, "%s\n", line); fflush(log_file); }
 }
 
+/* A message of the console's own, on the screen: a payload manager shows nothing of what is printed. */
+typedef struct { char reserved[45], message[3075]; } Notice;
+int sceKernelSendNotificationRequest(int, Notice *, size_t, int);
+static bool told; /* whether there was one */
+static void tell(const char *format, ...) __attribute__((format(printf, 1, 2)));
+static void tell(const char *format, ...) {
+    char line[400];
+    va_list a;
+    va_start(a, format);
+    vsnprintf(line, sizeof(line), format, a);
+    va_end(a);
+    say("%s", line);
+    told = true;
+#ifndef SELFTEST
+    static Notice n;
+    memset(&n, 0, sizeof(n));
+    snprintf(n.message, 200, "Panda Store: %s", strncmp(line, "refused: ", 9) ? line : line + 9);
+    sceKernelSendNotificationRequest(0, &n, sizeof(n), 0);
+#endif
+}
+
 static int pid;
 #ifdef SELFTEST
 static bool read_game(uint64_t at, void *out, uint32_t n) { memcpy(out, (void *)at, n); return true; }
@@ -188,7 +209,7 @@ static unsigned char *prepare(uint64_t base, uint32_t *size_out) {
     const Elf64_Shdr *sh = (const void *)(image_start + h.e_shoff);
     uint64_t end = 0;
     for (unsigned i = 0; i < h.e_phnum; ++i) {
-        if (ph[i].p_type == PT_TLS) { say("refused: the image has a TLS segment"); return 0; }
+        if (ph[i].p_type == PT_TLS) { tell("refused: the image has a TLS segment"); return 0; }
         if (ph[i].p_type != PT_LOAD) continue;
         if (ph[i].p_filesz > ph[i].p_memsz || !within(ph[i].p_offset, ph[i].p_filesz, n) || !within(ph[i].p_vaddr, ph[i].p_memsz, ROOM)) return 0;
         if (ph[i].p_vaddr + ph[i].p_memsz > end) end = ph[i].p_vaddr + ph[i].p_memsz;
@@ -202,7 +223,7 @@ static unsigned char *prepare(uint64_t base, uint32_t *size_out) {
     int heap = -1;
     for (unsigned i = 0; i < h.e_shnum; ++i) {
         const Elf64_Shdr *s = &sh[i];
-        if (s->sh_type == SHT_INIT_ARRAY && s->sh_size) { say("refused: the image has constructors"); goto bad; }
+        if (s->sh_type == SHT_INIT_ARRAY && s->sh_size) { tell("refused: the image has constructors"); goto bad; }
         if (s->sh_type == SHT_REL) goto bad;
         if (s->sh_type != SHT_RELA) continue;
         if (s->sh_link >= h.e_shnum || !within(s->sh_offset, s->sh_size, n)) goto bad;
@@ -236,30 +257,30 @@ static unsigned char *prepare(uint64_t base, uint32_t *size_out) {
                         value = (uint64_t)strict_setspecific;
                         strict_start = (uint64_t)kernel_dynlib_mapbase_addr(pid, module[from]);
                         say("strict check: libkernel at %#llx, pthread_setspecific at %#llx", (unsigned long long)strict_start, (unsigned long long)setspecific);
-                        if (setspecific < strict_start || setspecific >= strict_start + 0x49000) { say("refused: that is not its place"); goto bad; }
+                        if (setspecific < strict_start || setspecific >= strict_start + 0x49000) { tell("refused: that is not its place"); goto bad; }
 #endif
                     }
                     ++counts[from];
                     ++imported;
                     if (!strcmp(name, "malloc") || !strcmp(name, "free") || !strcmp(name, "realloc") || !strcmp(name, "calloc") || !strcmp(name, "posix_memalign")) {
-                        if (heap >= 0 && heap != from) { say("refused: %s is of another heap", name); goto bad; }
+                        if (heap >= 0 && heap != from) { tell("refused: %s is of another heap", name); goto bad; }
                         heap = from;
                     }
                 }
                 if (type != R_X86_64_JMP_SLOT) value += (uint64_t)r.r_addend;
-            } else { say("refused: relocation type %u", type); goto bad; }
+            } else { tell("refused: relocation type %u", type); goto bad; }
             memcpy(out + r.r_offset, &value, 8);
         }
     }
     uint8_t code[256];
     const uint8_t *ret = setspecific && read_code(setspecific, code, sizeof(code)) ? memchr(code, 0xc3, sizeof(code)) : 0;
-    if (!ret) { say("refused: no ret in pthread_setspecific"); goto bad; }
+    if (!ret) { tell("refused: no ret in pthread_setspecific"); goto bad; }
     uint64_t ret_at = setspecific + (uint64_t)(ret - code);
     memcpy(out + IMAGE_libkernel_ret, &ret_at, 8);
     say("image: %u KB, %u pointers, %u imports", *size_out >> 10, relative, imported);
     for (int i = 0; i < MODULES; ++i) if (counts[i]) say("  %u from %s%s", counts[i], modules[i], i == heap ? " (with the heap)" : "");
     if (!missing) return out;
-    say("refused: %u imports are missing", missing);
+    tell("refused: %u imports are missing", missing);
 bad:
     free(out);
     return 0;
@@ -304,7 +325,7 @@ static uint64_t sum_of(uint64_t sum, const unsigned char *bytes, uint32_t n) {
 static bool known_version(void) {
     enum { STEP = 1 << 20 };
     unsigned char *part = malloc(STEP);
-    if (!part) { say("refused: no memory in the loader"); return false; }
+    if (!part) { tell("refused: no memory in the loader"); return false; }
     uint64_t sum = UINT64_C(0xcbf29ce484222325);
     bool ok = true;
     for (uint32_t at = 0; ok && at < TABLES_SIZE; at += STEP) {
@@ -313,24 +334,24 @@ static bool known_version(void) {
         if (ok) sum = sum_of(sum, part, n);
     }
     free(part);
-    if (!ok) say("refused: the game's version cannot be read");
-    else if (sum != TABLES_SUM) say("refused: this is another version of GTA VI. This build is for 01.002.001 only (sum %016llx)", (unsigned long long)sum);
+    if (!ok) tell("refused: the game's version cannot be read");
+    else if (sum != TABLES_SUM) tell("refused: this is another version of GTA VI. This build is for 01.002.001 only (sum %016llx)", (unsigned long long)sum);
     return ok && sum == TABLES_SUM;
 }
 /* The right game, reachable, and nobody else at our place. */
 static bool game_ready(void) {
-    if (!find_game()) { say("refused: GTA VI is not running, or more than one game is"); return false; }
-    if (!connect_debug()) { say("refused: ps5debug does not answer on port 744"); return false; }
+    if (!find_game()) { tell("refused: GTA VI is not running, or more than one game is"); return false; }
+    if (!connect_debug()) { tell("refused: ps5debug does not answer on port 744"); return false; }
     /* 01.003.001 lies elsewhere. Asked of the list of its memory, not of its code: that must not be read on newer systems. */
     int there = held(GAME, 1);
-    if (there != 1) { say(there ? "refused: the list of the game's memory could not be read" : "refused: not GTA VI 01.002.001"); return false; }
+    if (there != 1) { tell(there ? "refused: the list of the game's memory could not be read" : "refused: not GTA VI 01.002.001"); return false; }
     static const uint8_t head[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x48, 0x83, 0xec, 0x18, 0x4c, 0x8b, 0x3d};
     static const uint8_t tail[] = {0x48, 0x89, 0xfb, 0x49, 0x8b, 0x07, 0x48, 0x89, 0x45, 0xe0, 0x83, 0x7f, 0x10, 0, 0x78, 0x55};
     static const uint8_t before[] = {0x3d, 0x15, 0xad, 0xa3, 7};
-    if (!same(PED_ID, head, 16) || !same(PED_ID + 20, tail, 16) || !same(EVENT - 5, before, 5)) { say("refused: not GTA VI 01.002.001"); return false; }
+    if (!same(PED_ID, head, 16) || !same(PED_ID + 20, tail, 16) || !same(EVENT - 5, before, 5)) { tell("refused: not GTA VI 01.002.001"); return false; }
     int32_t to_lock = LOCK - (EVENT + 5);
     memcpy(stock + 1, &to_lock, 4);
-    if (!same(EVENT, stock, 5)) { say("refused: another mod (KEYS?) already uses this place"); return false; }
+    if (!same(EVENT, stock, 5)) { tell("refused: another mod (KEYS?) already uses this place"); return false; }
     return known_version();
 }
 /* The image as it must lie in the first free place near the game; sets `base`. */
@@ -338,22 +359,22 @@ static unsigned char *prepare_near(uint32_t *size) {
     static const uint64_t places[] = {0x18000000, 0x1c000000, 0x30000000, 0x40000000};
     for (unsigned i = 0; i < 4; ++i)
         if (vacant(places[i], ROOM)) { base = places[i]; return prepare(base, size); }
-    say("refused: no free place near the game");
+    tell("refused: no free place near the game");
     return 0;
 }
 static bool place(const unsigned char *image, uint32_t size) {
     enum { STEP = 1 << 20 };
     unsigned char *check = malloc(STEP);
-    if (!check) { say("refused: no memory in the loader"); return false; }
+    if (!check) { tell("refused: no memory in the loader"); return false; }
     bool ok = allocate(base, size);
-    if (!ok) say("refused: the game has no %u KB for the image", size >> 10);
+    if (!ok) tell("refused: the game has no %u KB for the image", size >> 10);
     for (uint32_t at = 0; ok && at < size; at += STEP) {
         uint32_t n = size - at < STEP ? size - at : STEP;
         ok = write_game(base + at, image + at, n) && read_game(base + at, check, n) && !memcmp(check, image + at, n);
-        if (!ok) say("refused: the image did not arrive whole");
+        if (!ok) tell("refused: the image did not arrive whole");
     }
     free(check);
-    if (ok && !protect_game(base, size, 7)) { say("refused: the image cannot be made executable"); ok = false; }
+    if (ok && !protect_game(base, size, 7)) { tell("refused: the image cannot be made executable"); ok = false; }
     return ok;
 }
 static bool hooked; /* or tried to: then the place is ours to put right */
@@ -361,7 +382,7 @@ static uint8_t ours[5] = {0xe8}; /* and as we have it */
 static bool hook_in(void) {
     int32_t to_us = (int32_t)((int64_t)(base + IMAGE_script_hook) - (int64_t)(GAME + EVENT + 5));
     memcpy(ours + 1, &to_us, 4);
-    if (!same(EVENT, stock, 5)) { say("refused: the place changed meanwhile"); return false; }
+    if (!same(EVENT, stock, 5)) { tell("refused: the place changed meanwhile"); return false; }
     say("placed at %#llx, hooking", (unsigned long long)base);
     hooked = true;
     if (write_game(GAME + EVENT + 1, ours + 1, 4) && same(EVENT, ours, 5)) return true;

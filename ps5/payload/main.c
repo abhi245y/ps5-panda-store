@@ -14,6 +14,7 @@
 #endif
 #include "../loader/common.h"
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/syscall.h>
 #define Control ModControl /* the mod's own, in this process */
 #include "../mod/loader/control.h"
@@ -29,6 +30,7 @@ bool panda_stop(void);
 void panda_figures(uint64_t out[4]);
 
 static bool began, missing; /* what the log said */
+static bool game_closed; /* while the mod ran: nothing is left to take out */
 static bool show_log(void) {
     static uint64_t shown;
     static char line[1024];
@@ -69,7 +71,7 @@ static bool share(void) {
         if (n <= 0) break;
         at += (size_t)n;
     }
-    if (at != SHARED_BYTES) { say("refused: no file for the shared memory: %s", strerror(errno)); return false; }
+    if (at != SHARED_BYTES) { tell("refused: no file for the shared memory: %s", strerror(errno)); return false; }
     for (unsigned i = 0; i < 4; ++i) {
 #ifndef SELFTEST
         if (!vacant(places[i], SHARED_BYTES)) continue;
@@ -78,7 +80,7 @@ static bool share(void) {
         if (shared == (void *)places[i]) { close(fd); return true; }
         if (shared != MAP_FAILED) munmap(shared, SHARED_BYTES);
     }
-    say("refused: no place for the shared memory that is free in both. After four runs in one game: restart the game");
+    tell("refused: no place for the shared memory that is free in both. After four runs in one game: restart the game");
     return false;
 }
 
@@ -87,6 +89,7 @@ static _Noreturn void leave(bool ok, const char *what) {
     if (*shared_file) unlink(shared_file);
     show_log();
     say("%s %s", what, ok ? "PASSED" : "FAILED");
+    if (!ok && !told && !game_closed) tell("stopped because of an error. The log says more: /data/pandamart/" LOG_NAME);
     _exit(!ok);
 }
 
@@ -96,7 +99,7 @@ static bool start_mod(uint64_t title, uint64_t code_end) {
     CONTROL.code_end = code_end;
     if (panda_start(shared)) return true;
     show_log();
-    say("refused: the mod's thread did not start");
+    tell("refused: the mod's thread did not start");
     return false;
 }
 
@@ -119,13 +122,13 @@ static bool saves_kept(void) {
     char info[256] = {0}, from[128], list[128], to[160], day[32];
     int user = -1, last = sceKernelGetAppInfo(pid, info);
     const char *title = title_in(info), *why = 0;
-    if (last || !title) { say("refused: no copy of your saves: the game's number is not known (%#x)", last); return false; }
+    if (last || !title) { tell("refused: no copy of your saves: the game's number is not known (%#x)", last); return false; }
     sceUserServiceInitialize(0); /* says no when it already runs */
     last = sceUserServiceGetForegroundUser(&user);
-    if (last || user <= 0) { say("refused: no copy of your saves: the profile that plays is not known (%#x)", last); return false; }
+    if (last || user <= 0) { tell("refused: no copy of your saves: the profile that plays is not known (%#x)", last); return false; }
     char profile[12];
     snprintf(profile, sizeof(profile), "%x", (unsigned)user);
-    if (setenv("PANDA_PROFILE", profile, 1)) { say("refused: %s", strerror(errno)); return false; } /* the mod keeps a journal for each */
+    if (setenv("PANDA_PROFILE", profile, 1)) { tell("refused: %s", strerror(errno)); return false; } /* the mod keeps a journal for each */
     time_t now = time(0);
     struct tm t;
     if (!gmtime_r(&now, &t) || !strftime(day, sizeof(day), "%Y%m%d-%H%M%S", &t)) return false;
@@ -145,8 +148,8 @@ static bool saves_kept(void) {
     if (n && same_saves(from, last_copy)) { say("your saves are as they were in the last copy: %s", last_copy); return true; }
     long long bytes = 0;
     int files = copy_saves(from, to, &bytes, &why);
-    if (!files && n && !strcmp(why, NO_SPACE)) { say("NO NEW COPY of your saves: %s. The last one is %s", why, last_copy); return true; }
-    if (!files) { say("refused: no copy of your saves: %s", why); return false; }
+    if (!files && n && !strcmp(why, NO_SPACE)) { tell("NO NEW COPY of your saves: %s. The last one is %s", why, last_copy); return true; }
+    if (!files) { tell("refused: no copy of your saves: %s", why); return false; }
     char keep[200];
     const char *no;
     snprintf(keep, sizeof(keep), "%s/savedata.db", to);
@@ -196,11 +199,11 @@ static void read_settings(void) {
     if (run_seconds && (run_seconds < 10 || run_seconds > 600)) run_seconds = 60;
     char span[40] = "until the game is closed";
     if (run_seconds) snprintf(span, sizeof(span), "%d seconds", run_seconds);
+    if (!with_screen || !with_pad) tell("the menu is turned off in " SETTINGS ". Delete that file to get the standard settings back.");
     say("this run: %s%s", span, with_screen ? with_pad ? ", with the menu on the screen and the controller" : ", with the menu on the screen" : "");
 }
 #endif
 
-static bool game_closed; /* while the mod ran: nothing is left to take out */
 /* False when the helper cannot be reached any more, or the mod is off. */
 static bool watch(void) {
     const char *why = "the time is up";
@@ -214,7 +217,16 @@ static bool watch(void) {
         if (!alive()) { game_closed = true; say("the game was closed"); return began && !missing; }
         if ( !get(AT(state), &state) || !get(AT(error), &error)) return false;
         if (state == FAILED) { say("the helper did not get the shared memory: %s (%u)", error ? strerror((int)error) : "another address", error); return false; }
-        if (state == READY && !joined) { joined = true; say("the helper has the shared memory"); }
+        if (state == READY && !joined) {
+            joined = true;
+            say("the helper has the shared memory");
+#ifndef SELFTEST
+            if (!told) { /* else a line about something that is missing stands there, and must not be pushed away */
+                tell("is running in the game. If you see nothing yet, load your story until you can walk.");
+                told = false;
+            }
+#endif
+        }
         panda_figures(f);
         uint32_t mod = __atomic_load_n(&CONTROL.state, __ATOMIC_ACQUIRE);
         if (mod > RUNNING || f[3]) { off = true; why = mod == REFUSED ? "THE MOD REFUSED TO START" : mod == PANICKED ? "THE MOD PANICKED" : "THE MOD IS OFF"; break; }
@@ -289,7 +301,7 @@ static bool screen_is(uint64_t want) {
 /* After hook_in. A failure here is no reason to end the run: the menu is only not seen. */
 static void screen_in(void) {
     uint64_t ours = base + IMAGE_screen_hook;
-    if (!screen_known() || !screen_is(GAME + SCREEN_TAKE)) { say("no menu: the game's screen functions are not the known ones, or another mod uses them"); return; }
+    if (!screen_known() || !screen_is(GAME + SCREEN_TAKE)) { tell("no menu: the game's screen functions are not the known ones, or another mod uses them"); return; }
     screen_hooked = true; /* also when the write fails half way */
     if (!write_game(GAME + SCREEN_SLOT, &ours, 8) || !screen_is(ours)) say("the screen's hook did not go in");
     else say("the screen's hook is in");
@@ -338,8 +350,8 @@ static bool pad_is(uint64_t want) {
 /* After screen_in. A failure here is no reason to end the run either. */
 static void pad_in(void) {
     uint64_t now = 0, ours = base + IMAGE_pad_hook;
-    if (!read_game(GAME + PAD_SLOT, &now, 8) || !in_pad_library(now)) { say("no controller for the menu: the place where the game reads it is not the system's (%#llx). Another mod, or restart the game", (unsigned long long)now); return; }
-    if (!write_game(AT(original_pad), &now, 8)) { say("no controller for the menu: the helper cannot be told"); return; }
+    if (!read_game(GAME + PAD_SLOT, &now, 8) || !in_pad_library(now)) { tell("no controller for the menu: the place where the game reads it is not the system's (%#llx). Another mod, or restart the game", (unsigned long long)now); return; }
+    if (!write_game(AT(original_pad), &now, 8)) { tell("no controller for the menu: the helper cannot be told"); return; }
     pad_theirs = now; /* also when the write fails half way */
     if (!write_game(GAME + PAD_SLOT, &ours, 8) || !pad_is(ours)) say("the controller's hook did not go in");
     else say("the controller's hook is in");
@@ -357,14 +369,23 @@ static bool pad_out(void) {
     say(out ? "the controller's hook is out" : "ERROR: the controller's hook is still in, it only passes readings on. Close the game normally, do not start this again before");
     return out;
 }
+/* One at a time: a second one would write over the log of the first. The system takes the lock back when this process ends, however it ends. */
+static bool alone(void) {
+    mkdir("/data/pandamart", 0777);
+    int fd = open("/data/pandamart/running.lock", O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+    return fd < 0 || !flock(fd, LOCK_EX | LOCK_NB) || errno != EWOULDBLOCK;
+}
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
-    syscall(SYS_thr_set_name, -1, "ps5-panda-store.elf"); /* in the process list, instead of payload.elf */
+    /* In the process list, instead of payload.elf. It names this thread only, and the list shows any of them: ../split/outside.rs names the other. */
+    syscall(SYS_thr_set_name, -1, "ps5-panda-store.elf");
     alarm(600 + 180); /* This process only. Every wait below is shorter. */
+    if (!alone()) { tell("is already running. Close the game first if you want to start it again."); return 1; }
     begin("PandaMart, build " BUILD);
-    if (!settings_there()) { say("refused: " SETTINGS " could not be written: %s", strerror(errno)); return 1; }
+    say("system software %x.%02x", kernel_get_fw_version() >> 24, kernel_get_fw_version() >> 16 & 0xff);
+    if (!settings_there()) { tell("refused: " SETTINGS " could not be written: %s", strerror(errno)); return 1; }
     read_settings();
-    if (!access(STOP_FILE, F_OK)) { say("refused: " STOP_FILE " exists"); return 1; }
+    if (!access(STOP_FILE, F_OK)) { tell("refused: the file " STOP_FILE " is there. Delete it first"); return 1; }
     if (!game_ready() || !saves_kept()) return 1;
     find_modules();
     uint32_t size = 0;

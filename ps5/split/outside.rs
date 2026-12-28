@@ -298,6 +298,14 @@ pub unsafe fn run(shared: *mut u8, tick: fn() -> bool) -> Result<(), String> {
         let tick: fn() -> bool = unsafe { std::mem::transmute(tick) };
         let c = CHANNEL.load(Acquire);
         WORKER.set(true);
+        #[cfg(target_os = "freebsd")]
+        // SAFETY: thr_set_name for this thread; a failure costs only the name. The payload's main.c names its own.
+        unsafe {
+            unsafe extern "C" {
+                fn syscall(number: c_int, ...) -> c_int;
+            }
+            syscall(464, -1i64, c"ps5-panda-store.elf".as_ptr());
+        }
         loop {
             let on = std::panic::catch_unwind(|| {
                 wait_for(c, TICK) && tick()
