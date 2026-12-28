@@ -751,7 +751,10 @@ fn by_hand(image: usize, st: &mut State, p: &super::pad::Pad, now: u64) {
         unsafe { hands::at_leisure(image) }
     };
     if !app::is_open() {
-        if toggled && leisure(st) {
+        if !toggled {
+        } else if !leisure(st) {
+            shop::status("PandaMart opens only while you are on foot, and not during a scene.");
+        } else {
             tracing::info!("pad: the menu opens");
             p.pressed.store(0, Relaxed); // nothing from the last time
             st.hands.forget(u32::MAX);
