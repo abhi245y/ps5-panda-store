@@ -50,11 +50,13 @@ struct State {
     status: u64,
     next_look: u64,
     next_post: u64,
+    /// See [`unsaid`].
+    said: Option<String>,
 }
 
 /// The feed is not the known one, or an item could not be made: no more texts.
 static OFF: AtomicBool = AtomicBool::new(false);
-static STATE: Mutex<State> = Mutex::new(State { posted: None, status: 0, next_look: 0, next_post: 0 });
+static STATE: Mutex<State> = Mutex::new(State { posted: None, status: 0, next_look: 0, next_post: 0, said: None });
 
 #[derive(Clone, Debug, PartialEq)]
 enum Line {
@@ -137,10 +139,22 @@ enum Do {
 fn decide(posted: Option<Line>, over: bool, at: Option<Line>) -> Do {
     match (posted, at) {
         (None, Some(i)) => Do::Post(i),
-        (Some(p), Some(i)) if p == i => if over && !i.once() { Do::Post(i) } else { Do::Nothing },
+        (Some(p), Some(i)) if p == i => if over { Do::Post(i) } else { Do::Nothing },
         (Some(_), _) => if over { Do::Forget } else { Do::Clear },
         (None, None) => Do::Nothing,
     }
+}
+
+/// The line at his place, unless it is one that is said once and its life is over: `said` keeps it until he is told another.
+fn unsaid(said: &mut Option<String>, here: Option<&str>, last: Option<&Line>, over: bool) -> Option<Line> {
+    if said.as_deref() != here {
+        *said = None;
+    }
+    let line = Line::Here(here?.into());
+    if over && line.once() && last == Some(&line) {
+        *said = here.map(Into::into);
+    }
+    said.is_none().then_some(line)
 }
 
 /// The business the player is at. It begins at 5 m and ends at 7 m, so that a text does not flicker.
@@ -244,8 +258,6 @@ pub(crate) fn tick(image: usize, handler: usize) {
         let riding = call(image + IN_ANY_VEHICLE, &[me[0], me[1], 0, 0, 0])[0] & 0xff != 0;
         let last = s.posted.as_ref().map(|p| p.0.clone());
         let sale = match last { Some(Line::Sale(i)) => Some(i), _ => None };
-        // As menu.rs asks for the button: not while the menu is over it.
-        let here = larp_hle::settings::shop::door().filter(|_| !larp_hle::settings::ps5::is_open());
         if let Some(id) = s.posted.as_ref().map(|p| p.1) {
             let status = call(image + STATUS, &[HELP, id])[0] & 0xffff_ffff;
             if status != s.status {
@@ -253,6 +265,10 @@ pub(crate) fn tick(image: usize, handler: usize) {
                 s.status = status;
             }
         }
+        let over = s.status == OVER;
+        let here = unsaid(&mut s.said, larp_hle::settings::shop::door().as_deref(), last.as_ref(), over)
+            // As menu.rs asks for the button: not while the menu is over it.
+            .filter(|_| !larp_hle::settings::ps5::is_open());
         let mut say = SAY.lock().unwrap_or_else(|e| e.into_inner());
         if s.status == OVER && matches!(last, Some(Line::Say(_))) {
             say.text = None;
@@ -261,7 +277,7 @@ pub(crate) fn tick(image: usize, handler: usize) {
         let (number, text, _) = larp_hle::settings::shop::status_numbered();
         let told = say.look(now, larp_hle::settings::ps5::is_open(), (number, text), hello);
         drop(say);
-        let at = here.map(|l| (Line::Here(l), 0.0)).or_else(|| told.map(|l| (Line::Say(l), 0.0))).or_else(|| {
+        let at = here.map(|l| (l, 0.0)).or_else(|| told.map(|l| (Line::Say(l), 0.0))).or_else(|| {
             place(pos, sale).filter(|p| !riding && !crate::business::owns(BUSINESSES[p.0].key)).map(|p| (Line::Sale(p.0), p.1))
         });
         let far = at.as_ref().map_or(0.0, |p| p.1);
@@ -336,6 +352,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_way_out_is_said_once_and_then_makes_room() {
+        let (out, door) = ("To leave A, stand right where you came in.", "Hold Y   Leave A");
+        let here = |t: &str| Some(Line::Here(t.into()));
+        let mut said = None;
+        assert_eq!(unsaid(&mut said, Some(out), None, false), here(out));
+        assert_eq!(unsaid(&mut said, Some(out), here(out).as_ref(), false), here(out));
+        assert_eq!(unsaid(&mut said, Some(out), here(out).as_ref(), true), None, "its life is over: a message gets its turn");
+        assert_eq!(unsaid(&mut said, Some(out), None, false), None, "and it does not come back");
+        assert_eq!(unsaid(&mut said, Some(door), None, false), here(door));
+        assert_eq!(unsaid(&mut said, Some(door), here(door).as_ref(), true), here(door), "this one is posted again");
+        assert_eq!(unsaid(&mut said, Some(out), None, false), here(out), "he came back to it");
+        assert!(here(out).unwrap().life() < here(door).unwrap().life());
+    }
+
+    #[test]
     fn a_text_comes_stays_and_goes() {
         let (three, door) = (|| Some(Line::Sale(3)), || Some(Line::Here("Hold Y   Enter A".into())));
         assert_eq!(decide(None, false, None), Do::Nothing);
@@ -347,11 +378,6 @@ mod tests {
         assert_eq!(decide(door(), false, door()), Do::Nothing);
         assert_eq!(decide(door(), false, Some(Line::Here("Entering A.".into()))), Do::Clear);
         assert_eq!(decide(three(), true, None), Do::Forget);
-        let out = || Some(Line::Here("To leave A, stand right where you came in.".into()));
-        assert_eq!(decide(None, false, out()), Do::Post(out().unwrap()));
-        assert_eq!(decide(out(), true, out()), Do::Nothing, "said once");
-        assert_eq!(decide(out(), true, door()), Do::Forget, "and the next line gets its turn");
-        assert!(out().unwrap().life() < door().unwrap().life());
     }
 
     #[test]
