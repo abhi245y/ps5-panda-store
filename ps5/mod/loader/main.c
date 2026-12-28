@@ -99,7 +99,7 @@ int main(void) {
 enum { CODE_END = 0x936c000 }; /* of the game's first segment, which may be run but not read */
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
-    syscall(SYS_thr_set_name, -1, "ps5-panda-store.elf"); /* in the process list, instead of payload.elf */
+    syscall(SYS_thr_set_name, -1L, "ps5-panda-store.elf"); /* in the process list, instead of payload.elf */
     alarm(SECONDS + 120); /* This process only. Every wait below is shorter. */
     begin("PandaMart, build " BUILD);
     if (!access(STOP_FILE, F_OK)) { say("refused: " STOP_FILE " exists"); return 1; }

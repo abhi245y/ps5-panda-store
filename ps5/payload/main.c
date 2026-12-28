@@ -202,7 +202,6 @@ static void read_settings(void) {
     if (run_seconds && (run_seconds < 10 || run_seconds > 600)) run_seconds = 60;
     char span[40] = "until the game is closed";
     if (run_seconds) snprintf(span, sizeof(span), "%d seconds", run_seconds);
-    if (!with_screen || !with_saves || !pad_on) tell("the menu is turned off in " SETTINGS ". Delete that file to get the standard settings back.");
     say("this run: %s%s", span, with_screen ? with_pad ? ", with the menu on the screen and the controller" : ", with the menu on the screen" : "");
 }
 #endif
@@ -224,16 +223,6 @@ static bool watch(void) {
         if (!alive()) { game_closed = true; say("the game was closed"); return began && !missing; }
         if ( !get(AT(state), &state) || !get(AT(error), &error)) return false;
         if (state == FAILED) { tell("refused: the game did not get the memory it shares with the mod: %s (%u)", error ? strerror((int)error) : "another address", error); return false; }
-        if (state == READY && !joined) {
-            joined = true;
-            say("the helper has the shared memory");
-#ifndef SELFTEST
-            if (!told) { /* else a line about something that is missing stands there, and must not be pushed away */
-                tell("is running in the game. If you see nothing yet, load your story until you can walk.");
-                told = false;
-            }
-#endif
-        }
 #ifndef SELFTEST
         if (!joined && !waited && !told && seconds() - from >= 30) {
             waited = true;
@@ -245,6 +234,16 @@ static bool watch(void) {
         uint32_t mod = __atomic_load_n(&CONTROL.state, __ATOMIC_ACQUIRE);
         if (mod > RUNNING || f[3]) { off = true; why = mod == REFUSED ? "THE MOD REFUSED TO START" : mod == PANICKED ? "THE MOD PANICKED" : "THE MOD IS OFF"; break; }
         if (!access(STOP_FILE, F_OK)) { why = "asked to stop"; break; }
+        if (state == READY && !joined) {
+            joined = true;
+            say("the helper has the shared memory");
+#ifndef SELFTEST
+            if (!told) { /* else a line about something that is missing stands there, and must not be pushed away */
+                tell("is running in the game. If you see nothing yet, load your story until you can walk.");
+                told = false;
+            }
+#endif
+        }
     }
     show_log();
     uint64_t before = 0, now = 0;
@@ -392,7 +391,7 @@ static bool alone(void) {
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     /* In the process list, instead of payload.elf. It names this thread only, and the list shows any of them: ../split/outside.rs names the other. */
-    syscall(SYS_thr_set_name, -1, "ps5-panda-store.elf");
+    syscall(SYS_thr_set_name, -1L, "ps5-panda-store.elf");
     alarm(600 + 180); /* This process only. Every wait below is shorter. */
     if (!alone()) { tell("is already running. Close the game first if you want to start it again."); return 1; }
     begin("PandaMart, build " BUILD);
@@ -401,6 +400,7 @@ int main(void) {
     read_settings();
     if (!access(STOP_FILE, F_OK)) { tell("refused: the file " STOP_FILE " is there. Delete it first"); return 1; }
     if (!game_ready() || !saves_kept()) return 1;
+    if (!with_screen || !with_saves || !pad_on) tell("the menu is turned off in " SETTINGS ". Delete that file to get the standard settings back.");
     find_modules();
     uint32_t size = 0;
     say("step: putting the helper into the game");
