@@ -671,6 +671,44 @@ unsafe fn with_program_here<R>(image: usize, prog: usize, f: impl FnOnce() -> R)
     }
 }
 
+/// Where a pinned task is now. The PS5's collector moves what is young when it tidies up, and the pin's
+/// entry in the script context's table follows it: whoever goes on reading the first place reads what the
+/// game has put there since, another script's task among it. TASK_PIN (0x3403770) adds to the table at
+/// +0x15a0: its entries at +8, their size at +0x14. A pin is 8 << 28, the context's number << 28 and the
+/// entry << 4; an entry in use has a 1 in its top byte, above the address.
+#[cfg(feature = "ps5")]
+fn held_task(image: usize, pin: u32) -> Option<usize> {
+    let context = read_u64(script_block(image)? + crate::modaddr::SCRIPT_CONTEXT)? as usize;
+    let table = read(context + 0x15a0, 0x18)?;
+    held_entry(pin, u64_at(&table, 8) as usize, u32_at(&table, 0x14)).and_then(read_u64).and_then(held_at)
+}
+
+/// The place of the pin's entry in a table of entries of `size` bytes at `entries`.
+#[cfg(feature = "ps5")]
+fn held_entry(pin: u32, entries: usize, size: u32) -> Option<usize> {
+    (pin >> 31 == 1 && entries != 0 && (8..=64).contains(&size)).then(|| entries + ((pin & 0x0fff_ffff) >> 4) as usize * size as usize)
+}
+
+/// The address in an entry that is in use.
+#[cfg(feature = "ps5")]
+fn held_at(entry: u64) -> Option<usize> {
+    (entry >> 56 & 1 == 1 && entry << 8 != 0).then_some((entry & 0x00ff_ffff_ffff_ffff) as usize)
+}
+
+#[cfg(all(test, feature = "ps5"))]
+#[test]
+fn a_pins_entry_says_where_its_task_is_now() {
+    // As TASK_PIN made it in the game on 2027-01-01: context 3, entry 0x85.
+    assert_eq!(held_entry(0xb000_0850, 0x1000, 8), Some(0x1000 + 0x85 * 8));
+    assert_eq!(held_entry(0, 0x1000, 8), None);
+    assert_eq!(held_entry(0xb000_0850, 0, 8), None);
+    assert_eq!(held_entry(0xb000_0850, 0x1000, 0), None);
+    assert_eq!(held_at(0x0100_0010_31bb_49c8), Some(0x10_31bb_49c8));
+    // A free one has the number of the next free one.
+    assert_eq!(held_at(0x86), None);
+    assert_eq!(held_at(0x0100_0000_0000_0000), None);
+}
+
 /// The script context's handle table (+0x1588): used, free.
 fn handles(image: usize) -> (u32, u32) {
     let Some(b) = script_block(image) else { return (0, 0) };
@@ -2873,6 +2911,9 @@ enum PropState {
     Deleted,
 }
 
+/// How often a script thread is met, ten times a second one of all, before it becomes the maker.
+const MAKER_MET: u32 = if cfg!(feature = "ps5") { 10 } else { 1 };
+
 /// The script thread the props are made and deleted on, its program and
 /// the creation task index there.
 #[derive(Clone, Copy)]
@@ -2887,6 +2928,8 @@ struct Maker {
 
 struct Rooms {
     maker: Option<Maker>,
+    /// While there is no maker: how often each thread that could be it was met.
+    callers: HashMap<u32, u32>,
     office: Option<architect::Office>,
     mansion: Option<mansiontrial::Trial>,
     own: Option<house::Own>,
@@ -3387,6 +3430,7 @@ pub(crate) fn tick(image: usize, handler: usize) {
         let table = table().to_vec();
         let s = Rooms {
             maker: None,
+            callers: HashMap::new(),
             office: architect::Office::requested(),
             mansion: mansiontrial::Trial::requested(),
             own: house::Own::beside(mansiontrial::Trial::requested().is_some()),
@@ -4206,7 +4250,13 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
             if s.maker.is_none() && held && !s.bad_threads.contains(&thread) && !s.stopped {
                 let want = switch("LARP_ROOMS_TASK").and_then(|v| hexnum(&v)).unwrap_or(PROP_TASK);
                 let native = if program_name(prog) == NATIVE_MODULE { Some(prog) } else { import_program(prog, NATIVE_MODULE) };
-                if let Some((native, token)) = native.and_then(|n| token_of(n, want).map(|t| (n, t))) {
+                let native = native.and_then(|n| token_of(n, want).map(|t| (n, t)));
+                // PS5: among the scripts there are some that come by twice a second and end soon, and
+                // the game takes a script's objects away with it. The one met most often is the main one.
+                let met = s.callers.entry(thread).or_insert(0);
+                *met += u32::from(native.is_some());
+                if let Some((native, token)) = native.filter(|_| *met >= MAKER_MET) {
+                    s.callers.clear();
                     let script = call(image + SCRIPT_HASH, &[])[0] as u32;
                     tracing::info!("rooms: maker = thread {thread:#x} script {script:#010x} program {prog:#x}; the Native module {native:#x}: task type {want:#018x} is its index {token:#x}");
                     s.maker = Some(Maker { thread, script, token, hash: want, native });
@@ -5820,6 +5870,20 @@ unsafe fn people_within(image: usize, at: [f32; 3], r: f32) -> Vec<([u64; 2], u6
     v
 }
 
+/// Whether the object a task gave is of the model asked for. PS5 only: an object of the game's own must
+/// never be moved or deleted, should the task be another's after all.
+///
+/// # Safety
+/// As `call`.
+unsafe fn is_ours(image: usize, entity: [u64; 2], p: &Prop) -> bool {
+    // SAFETY: by contract; an entity that exists.
+    let ours = !cfg!(feature = "ps5") || unsafe { call(image + GET_ENTITY_MODEL, &entity)[0] } == p.model;
+    if !ours {
+        tracing::warn!("rooms: prop {:#x}: its task names an object of another model; left alone", p.model);
+    }
+    ours
+}
+
 /// The props' work on script thread `thread`: the tasks it made polled
 /// (and unpinned there), the props it made held still and, when their room
 /// is left, deleted; with the maker's thread, one new creation per call.
@@ -5837,7 +5901,20 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
         let native = s.maker.filter(|m| m.thread == thread).map(|m| m.native);
         let looked = native.is_some_and(|n| architect::find_lost(image, n, thread, &mut s.props, &s.going, now));
         for p in s.props.iter_mut().filter(|p| matches!(p.state, PropState::Making | PropState::Late) && p.thread == thread) {
+            #[cfg(not(feature = "ps5"))]
             let task = read(p.task, 0x40);
+            #[cfg(feature = "ps5")]
+            let task = crate::shop::in_one_go(|| {
+                p.task = held_task(image, p.holder[0] as u32)?;
+                read(p.task, 0x40)
+            });
+            #[cfg(feature = "ps5")]
+            if task.is_none() {
+                p.state = PropState::Failed;
+                s.failed += 1;
+                tracing::warn!("rooms: prop {:#x}: its task is not held any more; given up", p.model);
+                continue;
+            }
             let ended = p.office && task.as_ref().is_some_and(|b| {
                 b[0x12] == 5 && call(image + DOES_ENTITY_EXIST, &[u64_at(b, 0x28), u64_at(b, 0x30)])[0] & 0xff != 0
             });
@@ -5873,7 +5950,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                     let mut h = p.holder;
                     crate::shop::unpin(image + TASK_UNPIN, &mut h);
                 }
-                let exists = done && entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
+                let exists = done && entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0 && is_ours(image, entity, p);
                 if !exists {
                     p.state = PropState::Failed;
                     tracing::info!("rooms: late prop {:#x}: {} after {} ms, no entity", p.model, if done { "finished" } else { "given up" }, now - p.since);
@@ -5910,7 +5987,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                     let mut h = p.holder;
                     crate::shop::unpin(image + TASK_UNPIN, &mut h);
                 }
-                let exists = entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
+                let exists = entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0 && is_ours(image, entity, p);
                 if (found || status == 5) && exists {
                     let model = call(image + GET_ENTITY_MODEL, &[entity[0], entity[1]])[0];
                     let at = unplace(&call(image + GET_ENTITY_COORDS, &[entity[0], entity[1], 1]));
@@ -6051,6 +6128,8 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
             let cells = [p.model, q[0], q[1], 0, 1, 0, 0, 0, 0, 0, u64::from(maker.token)];
             let before = handles(image);
             let mut holder = [0u64; 4];
+            #[cfg(feature = "ps5")]
+            let mut held_now = None;
             OURS.store(true, Ordering::Relaxed);
             let made = with_program(image, maker.native, || {
                 let r = call(image + CREATE_OBJECT, &cells);
@@ -6058,6 +6137,10 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                 if task != 0 {
                     let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
                     pin(holder.as_mut_ptr(), task as u64);
+                    #[cfg(feature = "ps5")]
+                    {
+                        held_now = held_task(image, holder[0] as u32);
+                    }
                 }
                 task
             });
@@ -6079,6 +6162,12 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
             let header = read_u64(task).unwrap_or(0) as usize;
             if task != 0 && !(maker.native..maker.native + 0x400_0000).contains(&header) {
                 tracing::warn!("rooms: prop {:#x}: task {task:#x} has the runtime type {header:#x}, not the Native module's ({:#x}): no more props are made this run", p.model, maker.native);
+                s.stopped = true;
+                s.maker = None;
+            }
+            #[cfg(feature = "ps5")]
+            if task != 0 && held_now != Some(task) {
+                tracing::warn!("rooms: prop {:#x}: the pin {:#x} holds {held_now:x?}, not the task {task:#x}: no more props are made this run", p.model, holder[0]);
                 s.stopped = true;
                 s.maker = None;
             }

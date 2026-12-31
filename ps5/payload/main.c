@@ -154,15 +154,27 @@ static bool saves_kept(void) {
 }
 /* What a player gets who has no settings yet: only what was tried on a PS5, until the game is closed. */
 #define SETTINGS "/data/pandamart/phonemod.ini"
-static const char settings[] =
-    "# PandaMart for the PS5. Delete this file to get the standard settings back.\n"
-    "LARP_SHOP=1\n"
-    "LARP_PARTS=modsave,tellmoney,shopphone,shopnames,shopmoney,buy,menu,business,shopentry,shophelp,shophome,shopmap\n"
-    "# How the menu opens: press the right stick (R3) and the down button together\n"
-    "LARP_PAD=on\n"
-    "# How long it runs, in seconds from 10 to 600. 0: until the game is closed\n"
-    "PS5_SECONDS=0\n";
+#define STANDARD(parts) \
+    "# PandaMart for the PS5. Delete this file to get the standard settings back.\n" \
+    "LARP_SHOP=1\n" \
+    "LARP_PARTS=" parts "\n" \
+    "# How the menu opens: press the right stick (R3) and the down button together\n" \
+    "LARP_PAD=on\n" \
+    "# How long it runs, in seconds from 10 to 600. 0: until the game is closed\n" \
+    "PS5_SECONDS=0\n"
+#define PARTS_BEFORE "modsave,tellmoney,shopphone,shopnames,shopmoney,buy,menu,business,shopentry,shophelp,shophome,shopmap"
+static const char settings_before[] = STANDARD(PARTS_BEFORE); /* of 0.1.0-alpha.1 and 0.1.0-alpha.2 */
+static const char settings[] = STANDARD(PARTS_BEFORE ",shoprooms,shoppacks");
+/* The standard settings of an earlier version, not changed since: they would keep what is new switched off. */
+static bool settings_old(void) {
+    char now[sizeof(settings_before)];
+    int fd = open(SETTINGS, O_RDONLY);
+    ssize_t n = fd < 0 ? -1 : read(fd, now, sizeof(now));
+    if (fd >= 0) close(fd);
+    return n == (ssize_t)sizeof(settings_before) - 1 && !memcmp(now, settings_before, (size_t)n);
+}
 static bool settings_there(void) {
+    if (settings_old()) unlink(SETTINGS);
     int fd = open(SETTINGS, O_WRONLY | O_CREAT | O_EXCL, 0666);
     if (fd < 0) return errno == EEXIST;
     bool ok = write(fd, settings, sizeof(settings) - 1) == (ssize_t)sizeof(settings) - 1;
