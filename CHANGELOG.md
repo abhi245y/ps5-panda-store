@@ -10,6 +10,7 @@
 - At Bump & Grind Coffee you collect the money right at the glass door. Before, the place was in the middle of the car park.
 - The line that offers a business's money is calm: no new text and sound for every dollar, and no offer for less than an hour's money.
 - At the bed, the line says how many hours you will sleep.
+- Tried on a PS5 for the first time: business upgrades, buying nine more homes, and going into those nine and out again.
 - The mod starts while another app runs behind the game, such as a music player. Before, it said that more than one game was running.
 - PandaMart itself can be bought. Asked for by paperrolla666 in pull request 10. Tried on a PS5 (system software 13.00): the exact price, the daily money, and still owned with the full balance after a restart.
 - If only a part of its price was taken and could not be put back at once, that money is still given back. Before, the player was only told to look at the balance.

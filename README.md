@@ -29,21 +29,22 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | The shop refuses a car if you have no free garage spot. It takes no money then. |
 | My Vehicles lists the vehicles that are yours. A car that stands outside still shows "Yours". |
 | In one test on a normal story save, we bought a garage, a car and a motel on the same day. The player then died, we saved by hand and we restarted the game. All three were still owned. |
-| You can buy homes at the exact price. 14 of 26 were tried. |
-| You can go into these homes: Leonida Keys Trailer, Port Gellhorn Motel Room, Gellhorn Motor Lodge, East Grace House and RASPUTIN's vacation home (hold Triangle). |
+| You can buy homes at the exact price. 23 of 26 were tried. |
+| You can go into these 14 homes and out again (hold Triangle): Leonida Keys Trailer, Port Gellhorn Motel Room, Gellhorn Motor Lodge, East Grace House, RASPUTIN's vacation home, Bayside Apartment, Little Cuba Upstairs, Vice Seven Condo, Vice Seven Sky Loft, Key Lento House, Key Lento Beach House, Port Gellhorn Motel Suite, Starfish Island Mansion and Lake Tallaloko Bungalow. |
 | You can go into 10th Ave Apartment and 9th Ave House. Their real doors open. |
 | You can sleep and save at the bed. This was tried in one home. |
-| You can buy one share of one business (Salon Belle). The money comes in and can be collected at the place. |
+| You can buy businesses at the exact price: Salon Belle, Bump & Grind Coffee and Peewees - Belville were tried. After each night the right money comes into BuckMe. What has come in since then can be collected at the place. |
+| You can buy business upgrades: a business then earns more. Three were tried. |
+| A purchase needs two presses, and Circle cancels it. |
 | You can buy PandaMart itself for $500,000,000 of story money. The game took exactly that price. After one full day of the game, PandaMart paid $2,500,000 into BuckMe. We saved by hand and restarted: we still owned PandaMart and had the full balance. This was tried once, on a finished save. |
 | A save that does not own a home keeps its door locked. This was tried with two homes. |
 | The menu shows prices, details and photographs. It answers a button as fast as the game's own menu. The markers show on the map. |
 
 | Not tried yet |
 | --- |
-| Going into these 17 homes: Bayside Apartment, Key Lento House, Key Lento Beach House, Watson Bay House, Vice Seven Condo, Vice Seven Sky Loft, Port Gellhorn Motel Suite, Star Point House, Little Cuba Upstairs, Starfish Island Mansion, Lake Tallaloko Bungalow, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. |
+| Going into these 8 homes: Watson Bay House, Star Point House, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. |
 | Pegassi Penthouse. Our finished save already owned it before the mod was used, so being inside it is the game's own doing. Buying it and the mod's way in were not tried. |
-| Most garages and businesses. |
-| Business upgrades. |
+| Most garages, and 10 of the 14 businesses. |
 | Motorbikes and service vehicles. |
 | A real controller. The tests pressed the buttons with a program. |
 | Other system software. |
