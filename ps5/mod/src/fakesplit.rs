@@ -417,13 +417,16 @@ fn a_call_as_nobody_sees_no_script() {
             outside::native_as_nobody(f, &[0, 1]);
             outside::native(f, &[0, 2]);
             assert!(outside::later_as_nobody(f, &[0, 3], 60_000) && outside::when(20));
+            // Only seen if nothing above failed: the call put off comes in any case.
+            outside::native(f, &[0, 4]);
             // SAFETY: that is the test.
             unsafe { _exit(0) }
         });
         std::thread::sleep(Duration::from_secs(5));
     });
-    let saw = SAW.lock().unwrap().clone();
-    assert_eq!((saw, helper::SCRIPT.swap(1, Relaxed)), (vec![[0, 1], [5, 2], [0, 3]], 5));
+    let mut saw = SAW.lock().unwrap().clone();
+    saw.sort();
+    assert_eq!((saw, helper::SCRIPT.swap(1, Relaxed)), (vec![[0, 1], [0, 3], [5, 2], [5, 4]], 5));
     println!("as nobody: no script seen, and the script is back");
 }
 

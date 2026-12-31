@@ -946,6 +946,7 @@ unsafe fn called_off(image: usize, me: [u64; 2], s: &mut State, now: u64) -> boo
             _ => Where::Outside,
         };
     }
+    crate::shopfade::light(0);
     crate::shopprompt::offer(Source::Door, None);
     tracing::info!("shop entry: called off while the place loaded: the player is needed, or it is another one");
     true
@@ -974,7 +975,9 @@ unsafe fn put_loaded(image: usize, me: [u64; 2], to: [f32; 4], s: &mut State, si
     });
     // The first moments there are not for the eyes: furniture still comes, and daylight is far too bright.
     #[cfg(all(feature = "ps5", feature = "split"))]
-    crate::shopfade::light(if there { 1_000 } else { 0 });
+    if there {
+        crate::shopfade::light(1_000);
+    }
     there
 }
 

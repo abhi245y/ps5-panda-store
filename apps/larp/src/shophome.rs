@@ -549,6 +549,13 @@ unsafe fn choose_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bo
             tracing::info!("home: sleep until {} chosen", clock_text(wake, 0));
             let bed_at = PROMPT_AT.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or(pos);
             if !start_lie(image, me, bed_at, owned, now) {
+                // PS5: dark all the same (lie_step's next stage).
+                #[cfg(all(feature = "ps5", feature = "split"))]
+                if kind == Kind::Bed {
+                    let stand = [pos[0], pos[1], pos[2], f32::from_bits(call(image + GET_ENTITY_HEADING, &[me[0], me[1]])[0] as u32)];
+                    *LIE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Lie { at: pos, stand, owned, since: now, down: None, stage: 1, staged: now });
+                    return true;
+                }
                 let line = act(image, me, kind);
                 if owned {
                     let mut n = NUDGE.lock().unwrap_or_else(|e| e.into_inner());
@@ -695,11 +702,18 @@ unsafe fn lie_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bool 
                     // Never down: the sleep at once, as before.
                     None if now >= l.since + 6000 => {
                         call(image + CLEAR_TASKS, &[me[0], me[1], 1, 0]);
-                        let owned = l.owned;
-                        *g = None;
-                        drop(g);
                         tracing::warn!("home: he did not lie down; the sleep at once");
-                        finish_sleep(image, me, owned, now);
+                        #[cfg(all(feature = "ps5", feature = "split"))]
+                        {
+                            (l.stage, l.staged) = (1, now);
+                        }
+                        #[cfg(not(all(feature = "ps5", feature = "split")))]
+                        {
+                            let owned = l.owned;
+                            *g = None;
+                            drop(g);
+                            finish_sleep(image, me, owned, now);
+                        }
                         return true;
                     }
                     None => {}
