@@ -1759,7 +1759,10 @@ fn redraw() {
                         } else {
                             button.detail = Some("Press again to buy. Press Back to cancel.".into());
                         }
-                        button.label = "Confirm purchase".into();
+                        // One of several on the page, such as an upgrade, keeps its name: what is bought must be seen.
+                        if key == a.item {
+                            button.label = "Confirm purchase".into();
+                        }
                         button.value = Some(money(quote));
                     } else {
                         a.acquisition = None;
