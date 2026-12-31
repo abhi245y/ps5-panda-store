@@ -802,6 +802,9 @@ unsafe fn spot_line(image: usize, s: &mut State, me: [u64; 2], pos: [f32; 3], pr
     if s.daily.as_ref().is_some_and(|p| p.receipt.held) || s.retry_at == u64::MAX {
         return Some((d, "Collection paused until BuckMe confirms the last deposit.".into()));
     }
+    if let Some(Job { what: What::Collect { amount, .. }, .. }) = &s.job {
+        return Some((d, collecting(*amount, b.name)));
+    }
     if s.job.is_some() || s.daily.is_some() {
         return Some((d, format!("Collecting from {}.", b.name)));
     }
@@ -816,7 +819,7 @@ unsafe fn spot_line(image: usize, s: &mut State, me: [u64; 2], pos: [f32; 3], pr
                 Ok(ticket) => {
                     tracing::info!("business: Y held at {}: collecting {} (clock {now}, last {})", b.name, money(i64::from(amount)), s.last[j]);
                     s.job = Some(Job { what: What::Collect { i: j, amount, at }, ticket });
-                    return Some((d, format!("Collecting {} from {}.", money(i64::from(amount)), b.name)));
+                    return Some((d, collecting(amount, b.name)));
                 }
                 Err(why) => {
                     tracing::warn!("business: collection at {} failed: {why}", b.name);
@@ -829,8 +832,8 @@ unsafe fn spot_line(image: usize, s: &mut State, me: [u64; 2], pos: [f32; 3], pr
     // less than an hour's takings is not offered yet.
     if cfg!(feature = "ps5")
         && let Some((_, amount, _)) = s.shown.filter(|&(j, a, t)| j == i && a > 0 && (t..t + DAY / 96).contains(&now) && a == takings(s, i, t)
-            // A full safe earns nothing: its offer is as of now.
-            && a != takings(s, i, now))
+            // A full safe earns nothing, not even in a day: its offer is as of now.
+            && a != takings(s, i, t + DAY))
     {
         return Some((d, format!("Hold Y   Collect {} from {}", money(i64::from(amount)), b.name)));
     }
@@ -842,6 +845,11 @@ unsafe fn spot_line(image: usize, s: &mut State, me: [u64; 2], pos: [f32; 3], pr
         d,
         if amount > 0 { format!("Hold Y   Collect {} from {}", money(i64::from(amount)), b.name) } else { format!("{} has {some}. It earns {} a day.", b.name, money(i64::from(upgrades::per_day(i)))) },
     ))
+}
+
+/// The line while the payment is under way: the same from the press on, so it comes in once.
+fn collecting(amount: u32, name: &str) -> String {
+    format!("Collecting {} from {name}.", money(i64::from(amount)))
 }
 
 /// What the line at the door offers of the takings that wait.

@@ -201,11 +201,16 @@ pub(crate) fn tick(image: usize, handler: usize) {
                 let at = whereabouts(image, s.me);
                 match s.now.take() {
                     Some(m) if s.arrived && !fell(at, m.to) => tracing::info!("test move: there, at {at:.2?}"),
-                    _ => {
+                    // They were put back, and are free now.
+                    None => {}
+                    Some(_) => {
                         s.moves.clear();
                         // Dead, in a car or somebody else by now: the game has them, and they are free since HOLD_MS.
                         let me = call(handler, &[]);
                         let back = [me[0], me[1]] == s.me && on_foot(image, s.me) && hold_at(image, s.me, s.from, None);
+                        if back {
+                            s.stage = Stage::Free(now_ms() + HOLD_MS);
+                        }
                         tracing::warn!("test move: at {at:.2?}, not at the place: {}, no more moves", if back { "put back" } else { "left there" });
                     }
                 }

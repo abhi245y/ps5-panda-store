@@ -544,7 +544,7 @@ unsafe fn choose_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bo
             *g = None;
             drop(g);
             hle::set_chooser(false);
-            let chosen = call(image + CLOCK_HOURS, &[])[0] as u32 % 24 * 60 + call(image + CLOCK_MINUTES, &[])[0] as u32 % 60;
+            let chosen = crate::shop::in_one_go(|| call(image + CLOCK_HOURS, &[])[0] as u32 % 24 * 60 + call(image + CLOCK_MINUTES, &[])[0] as u32 % 60);
             *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = Some((wake, chosen));
             tracing::info!("home: sleep until {} chosen", clock_text(wake, 0));
             let bed_at = PROMPT_AT.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or(pos);
@@ -1089,9 +1089,13 @@ unsafe fn act(image: usize, me: [u64; 2], kind: Kind) -> String {
         let line = match kind {
             Kind::Bed => match WAKE.lock().unwrap_or_else(|e| e.into_inner()).take() {
                 Some((wake, chosen)) => {
-                    let (h, m) = (call(image + CLOCK_HOURS, &[])[0] as u32 % 24, call(image + CLOCK_MINUTES, &[])[0] as u32 % 60);
-                    let d = sleeps(chosen, h, m, wake);
-                    call(image + ADD_TO_CLOCK_TIME, &[u64::from(d / 60), u64::from(d % 60), 0]);
+                    // In one go: the hour and the minute of the same moment.
+                    let (h, m, d) = crate::shop::in_one_go(|| {
+                        let (h, m) = (call(image + CLOCK_HOURS, &[])[0] as u32 % 24, call(image + CLOCK_MINUTES, &[])[0] as u32 % 60);
+                        let d = sleeps(chosen, h, m, wake);
+                        call(image + ADD_TO_CLOCK_TIME, &[u64::from(d / 60), u64::from(d % 60), 0]);
+                        (h, m, d)
+                    });
                     heal();
                     tracing::info!("home: slept from {} until {} ({} min)", clock_text(h, m), clock_text(wake, 0), d);
                     format!("You slept until {}.", clock_text(wake, 0))
