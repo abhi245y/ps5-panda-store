@@ -4201,7 +4201,9 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
             // The maker: a thread whose program imports the Native module;
             // the creation runs as that module (with_program), with the
             // module's own index of Task<Prop>.
-            if s.maker.is_none() && !s.bad_threads.contains(&thread) && !s.stopped {
+            // PS5: not before what holds the task is known: without it a prop would be made and lost.
+            let held = !cfg!(feature = "ps5") || crate::modaddr::present(&[TASK_PIN, TASK_UNPIN]);
+            if s.maker.is_none() && held && !s.bad_threads.contains(&thread) && !s.stopped {
                 let want = switch("LARP_ROOMS_TASK").and_then(|v| hexnum(&v)).unwrap_or(PROP_TASK);
                 let native = if program_name(prog) == NATIVE_MODULE { Some(prog) } else { import_program(prog, NATIVE_MODULE) };
                 if let Some((native, token)) = native.and_then(|n| token_of(n, want).map(|t| (n, t))) {
