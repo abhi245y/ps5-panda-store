@@ -150,11 +150,11 @@ pub(crate) fn coded(c: &crate::shop::Count) -> i64 {
 /// As `modsave::tick`.
 pub(crate) unsafe fn begin(image: usize, inventory: u32, key: u32, price: u32, had: i64) -> Result<(), &'static str> {
     // SAFETY: by contract.
-    let (clock, cash) = unsafe { super::moment(image, inventory) };
-    begin_at(clock, cash, key, price, had)
+    begin_at(unsafe { super::moment(image, inventory) }, key, price, had)
 }
 
-fn begin_at(clock: i64, cash: i64, key: u32, price: u32, had: i64) -> Result<(), &'static str> {
+fn begin_at(now: super::Moment, key: u32, price: u32, had: i64) -> Result<(), &'static str> {
+    let (clock, cash, _) = now;
     let was = open().clone();
     {
         let mut all = open();
@@ -170,7 +170,7 @@ fn begin_at(clock: i64, cash: i64, key: u32, price: u32, had: i64) -> Result<(),
         all.drain(..more);
         all.push(Open { due: Due { key, price, had, cash, clock, stage: Stage::Begun }, found: None, kept: false });
     }
-    if super::note(clock, cash, &save_lines()) {
+    if super::note(now, &save_lines()) {
         return Ok(());
     }
     *open() = was;
@@ -185,8 +185,7 @@ fn begin_at(clock: i64, cash: i64, key: u32, price: u32, had: i64) -> Result<(),
 #[must_use]
 pub(crate) unsafe fn taken(image: usize, inventory: u32) -> bool {
     // SAFETY: by contract.
-    let (clock, cash) = unsafe { super::moment(image, inventory) };
-    stage_at(clock, cash, |d| d.stage = Stage::Taken)
+    stage_at(unsafe { super::moment(image, inventory) }, |d| d.stage = Stage::Taken)
 }
 
 /// `left` is asked back from the game now. Written before: a save made after it came must not get it again. Where that
@@ -196,8 +195,9 @@ pub(crate) unsafe fn taken(image: usize, inventory: u32) -> bool {
 /// As `modsave::tick`.
 pub(crate) unsafe fn back(image: usize, inventory: u32, left: u32) {
     // SAFETY: by contract.
-    let (clock, cash) = unsafe { super::moment(image, inventory) };
-    stage_at(clock, cash, |d| (d.stage, d.price, d.cash, d.clock) = (Stage::Back, left, cash, clock));
+    let now = unsafe { super::moment(image, inventory) };
+    let (clock, cash, _) = now;
+    stage_at(now, |d| (d.stage, d.price, d.cash, d.clock) = (Stage::Back, left, cash, clock));
 }
 
 /// The money could not be given back in this world: the line stays, a later load of a save with it tries again.
@@ -207,13 +207,13 @@ pub(crate) fn not_back() {
     }
 }
 
-fn stage_at(clock: i64, cash: i64, set: impl FnOnce(&mut Due)) -> bool {
+fn stage_at(now: super::Moment, set: impl FnOnce(&mut Due)) -> bool {
     {
         let mut all = open();
         let Some(o) = all.iter_mut().find(|o| !o.kept && o.found.is_none()) else { return false };
         set(&mut o.due);
     }
-    let done = super::note(clock, cash, &save_lines());
+    let done = super::note(now, &save_lines());
     if !done {
         tracing::warn!("shop due: not written: {:?}", save_lines());
     }
@@ -414,7 +414,7 @@ mod tests {
         }
         /// What the mod does in a tick after all else: the state goes into the journal.
         fn note(&self) {
-            super::super::note(self.clock, self.cash, &save_lines());
+            super::super::note((self.clock, self.cash, None), &save_lines());
         }
         /// Loaded by a mod that comes so much `late`: what comes back, and whether the player was only told.
         fn load(&mut self, f: &std::path::Path, late: i64) -> (u32, bool) {
@@ -475,20 +475,20 @@ mod tests {
                 w.clock += 5;
                 if i == *hitch {
                     w.clock -= 27;
-                    super::super::set_back(w.clock, w.cash);
+                    super::super::set_back((w.clock, w.cash, None));
                     // Saved just before that was seen.
                     seen.push((World { clock: w.clock - 10, ..w }, std::fs::read_to_string(&file).unwrap(), i));
                 }
                 match *step {
-                    Begin(key, price) => begin_at(w.clock, w.cash, key, price, w.of(key)).unwrap(),
+                    Begin(key, price) => begin_at((w.clock, w.cash, None), key, price, w.of(key)).unwrap(),
                     Cash(by) => w.cash += by,
-                    Taken => assert!(stage_at(w.clock, w.cash, |d| d.stage = Stage::Taken)),
+                    Taken => assert!(stage_at((w.clock, w.cash, None), |d| d.stage = Stage::Taken)),
                     Item(key) => *(if key == OTHER.0 { &mut w.others } else { &mut w.cars }) += 1,
                     Over => over(),
-                    Back(left) => drop(stage_at(w.clock, w.cash, |d| (d.stage, d.price, d.cash, d.clock) = (Stage::Back, left, w.cash, w.clock))),
+                    Back(left) => drop(stage_at((w.clock, w.cash, None), |d| (d.stage, d.price, d.cash, d.clock) = (Stage::Back, left, w.cash, w.clock))),
                     NotBack => {
                         not_back();
-                        assert!(begin_at(w.clock, w.cash, 1, 1, 0).is_err(), "a debt is open");
+                        assert!(begin_at((w.clock, w.cash, None), 1, 1, 0).is_err(), "a debt is open");
                     }
                 }
                 // The money moves between two ticks, the item too: only the later ones note it.
@@ -515,7 +515,7 @@ mod tests {
                                 backs += 1;
                                 // Played on from there: the money comes back, that is saved and loaded: nothing more.
                                 w.clock += 60;
-                                stage_at(w.clock, w.cash, |d| (d.stage, d.price, d.cash, d.clock) = (Stage::Back, back, w.cash, w.clock));
+                                stage_at((w.clock, w.cash, None), |d| (d.stage, d.price, d.cash, d.clock) = (Stage::Back, back, w.cash, w.clock));
                                 w.cash += i64::from(back);
                                 over();
                                 w.clock += 5;
@@ -524,7 +524,7 @@ mod tests {
                                 assert_eq!(w.load(&f, late), (0, false), "{at}: saved after the refund");
                                 // And the shop is open again.
                                 let text = std::fs::read_to_string(&file).unwrap();
-                                begin_at(w.clock, w.cash, 1, 1, 0).unwrap_or_else(|e| panic!("{at}: {e}"));
+                                begin_at((w.clock, w.cash, None), 1, 1, 0).unwrap_or_else(|e| panic!("{at}: {e}"));
                                 std::fs::write(&file, text).unwrap();
                             }
                         }
@@ -559,7 +559,7 @@ mod tests {
         let mut step = |clock: i64, cash: i64, owned: bool| seen.push((clock, cash, owned, std::fs::read_to_string(&file).unwrap()));
         now(5_000, 10_000, false);
         step(5_000, 10_000, false);
-        begin_at(5_010, 10_000, DEED, PRICE, 0).unwrap();
+        begin_at((5_010, 10_000, None), DEED, PRICE, 0).unwrap();
         step(5_010, 10_000, false);
         step(5_020, 7_750, false); // the game took the money
         step(5_030, 7_750, true); // seen, his
@@ -641,24 +641,24 @@ mod tests {
         let text = || std::fs::read_to_string(f.join("journal.txt")).unwrap();
         journal(None);
         loaded(&[], 1, 1, ME);
-        assert!(begin_at(5_000, 10_000, 0x318d_0040, 2_250, 1).is_err(), "no journal: nothing is charged");
+        assert!(begin_at((5_000, 10_000, None), 0x318d_0040, 2_250, 1).is_err(), "no journal: nothing is charged");
         assert!(save_lines().is_empty());
         loaded(&[], 1, 1, ME);
         open().push(Open { due: CAME, found: None, kept: true });
-        assert!(begin_at(5_000, 10_000, 1, 1, 0).is_err() && save_lines() == [CAME.line()], "what was kept stays");
+        assert!(begin_at((5_000, 10_000, None), 1, 1, 0).is_err() && save_lines() == [CAME.line()], "what was kept stays");
         loaded(&[], 1, 1, ME);
         let mut j = Journal::new(&f);
         j.loaded(1_000, 10_000, |_| Ok(())).unwrap();
         j.now(4_000, 10_000, &["h 1".into()]).unwrap();
         journal(Some(j));
-        begin_at(5_000, 10_000, 0x318d_0040, 2_250, 1).unwrap();
+        begin_at((5_000, 10_000, None), 0x318d_0040, 2_250, 1).unwrap();
         assert!(text().ends_with(&format!("S 5000 10000 2 .\n\th 1\n\t{}\n.\n", BEGUN.line())), "{}", text());
-        assert!(begin_at(5_001, 10_000, 1, 1, 0).is_err(), "one at a time");
-        assert!(stage_at(5_010, 7_750, |d| d.stage = Stage::Taken));
+        assert!(begin_at((5_001, 10_000, None), 1, 1, 0).is_err(), "one at a time");
+        assert!(stage_at((5_010, 7_750, None), |d| d.stage = Stage::Taken));
         assert!(text().ends_with(&format!("S 5010 7750 2 .\n\th 1\n\t{}\n.\n", TAKEN.line())), "{}", text());
         // No journal any more: the item must not be asked for.
         journal(None);
-        assert!(!stage_at(5_010, 7_750, |d| d.stage = Stage::Taken));
+        assert!(!stage_at((5_010, 7_750, None), |d| d.stage = Stage::Taken));
         loaded(&[], 1, 1, ME);
         assert!(save_lines().is_empty(), "another world");
     }
@@ -672,12 +672,12 @@ mod tests {
         journal(Some(j));
         loaded(&[], 1, 1, ME);
         for n in 0..20 {
-            begin_at(5_000 + n, 10_000, n as u32, 1, 0).unwrap();
-            assert!(stage_at(5_000 + n, 10_000, |d| d.stage = Stage::Taken));
+            begin_at((5_000 + n, 10_000, None), n as u32, 1, 0).unwrap();
+            assert!(stage_at((5_000 + n, 10_000, None), |d| d.stage = Stage::Taken));
             over();
         }
         assert_eq!(open().iter().map(|o| o.due.key).collect::<Vec<_>>(), (12..20).collect::<Vec<_>>());
-        begin_at(5_000 + 3 * 86_400, 10_000, 99, 1, 0).unwrap();
+        begin_at((5_000 + 3 * 86_400, 10_000, None), 99, 1, 0).unwrap();
         assert_eq!(save_lines().len(), 1);
         journal(None);
     }

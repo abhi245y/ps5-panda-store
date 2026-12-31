@@ -171,6 +171,12 @@ impl Snapshot {
         Some((c, expected))
     }
 
+    /// Whether this world holds that very stack, cut to the game's limit.
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    pub(crate) fn fits(self, all: &[Item]) -> bool {
+        self.expected(all).is_some()
+    }
+
     /// # Safety
     /// Called once on the script thread for the validated slot at load.
     pub(crate) unsafe fn restore(self, image: usize, inventory: u32, all: &[Item]) -> bool {
