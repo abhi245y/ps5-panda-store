@@ -16,13 +16,17 @@ This is an early test version, so errors can happen. Please keep your own backup
 
 ## What has been tried
 
-On a PS5 these have worked: buying cars, garages, 14 homes and one business share at the exact price; cars, garages and homes still there after a restart; calling the bought car with the phone; money from the business; going into eight homes and one garage; the menu.
+On a PS5 these have worked: buying cars, garages, 14 homes and one business share at the exact price; cars, garages and homes still there after a restart; calling the bought car with the phone; money from the business; buying PandaMart itself, its daily money, and still owning it with the full balance after a restart (tried once, on a finished save); going into seven homes and one garage; the menu.
 
-Nobody has gone into these 17 homes yet: Bayside Apartment, Key Lento House, Key Lento Beach House, Watson Bay House, Vice Seven Condo, Vice Seven Sky Loft, Port Gellhorn Motel Suite, Star Point House, Little Cuba Upstairs, Starfish Island Mansion, Lake Tallaloko Bungalow, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. Also not tried: most garages and businesses, upgrades of a business, and buying PandaMart itself. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
+Nobody has gone into these 17 homes yet: Bayside Apartment, Key Lento House, Key Lento Beach House, Watson Bay House, Vice Seven Condo, Vice Seven Sky Loft, Port Gellhorn Motel Suite, Star Point House, Little Cuba Upstairs, Starfish Island Mansion, Lake Tallaloko Bungalow, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. Pegassi Penthouse does not count as tried either: our finished save already owned it before the mod was used. Also not tried: most garages and businesses, and upgrades of a business. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
 
-## Known problem
+## Known problems
 
 On 28 December 2026, our test PS5 (system software 13.00) crashed once after the player walked into Southside House, a home bought with the mod. About two seconds after going in, the picture froze, and then the console went off and had to be started again. The saved games were fine afterwards. We do not know if the house or the mod caused it. It happened once and has not been tried again. You can still buy the house, but if you want to test it, please save your game first, because the console may crash and need a restart. Then tell us what happened, whether it crashed or not.
+
+**Money above $400,000 in BuckMe.** When the game loads a save, it cuts a BuckMe balance above $400,000 to that amount. The mod puts the rest back when it starts, so send the mod before you spend, earn or save anything. Until your next payment, the number at the top right of the screen can still show the smaller amount. The BuckMe app on the phone shows the right one.
+
+**Saves with edited money.** On our finished save, whose money had been edited into hundreds of small parts, the menu of the mod sometimes showed far less money than there was. The money itself was not lost. In an earlier test the menu showed the right amount again after another payment.
 
 ## Not in this version
 
