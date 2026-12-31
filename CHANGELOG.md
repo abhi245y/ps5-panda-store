@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Everything that costs money asks for a second press: "Confirm purchase". Before, one press on "Buy" or "Buy another" was enough.
+- "My Homes" lists the homes and garages that are yours. The homes stand before the garages.
+- A list opens again at the entry you left it on.
 - PandaMart itself can be bought. Asked for by paperrolla666 in pull request 10. Tried on a PS5 (system software 13.00): the exact price, the daily money, and still owned with the full balance after a restart.
 - If only a part of its price was taken and could not be put back at once, that money is still given back. Before, the player was only told to look at the balance.
 - BuckMe money above $400,000 is still there after a save is loaded. The game cuts BuckMe to that amount when it loads; the mod now writes the balance down and puts it back. Tried on a PS5: $2,501,601 came back to the dollar after a restart.
