@@ -122,12 +122,12 @@ const SALON: u32 = joaat(b"larp_business_salon_belle");
 /// where that point is inside the building, the street-level point next to
 /// it that `LARP_BUSINESS_SPOTPROBE` measured (run 105: the car wash 1 m,
 /// Riverbank 5 m, Rusty Anchor 3 m, Vice Auto Customs 14.5 m from the blip
-/// point; run 108, outside any interior: Bump & Grind 13.5 m, on the street
-/// in front of it - its run 105 spot was in the shop's interior and the
-/// player fell through, run 106), with the heading that faces it. Income
+/// point), with the heading that faces it. Bump & Grind: where the player
+/// stood right before its glass door on the PS5 (its run 105 spot was in
+/// the shop's interior, run 108's in the car park 13.5 m away). Income
 /// is 2.2 to 3.6 % of the price per in-game day.
 pub(crate) static BUSINESSES: [Business; N] = [
-    Business { key: joaat(b"larp_business_bump_and_grind_coffee"), name: "Bump & Grind Coffee", kind: "coffee shop", spot: [-1371.89, 786.62, 4.55, 30.0], label: 0x4bf3_07af, price: crate::shopconfig::K::BIZ_BUMP_PRICE, per_day: crate::shopconfig::K::BIZ_BUMP_DAY, tier: Tier::Legal, blip: None, privacy: false },
+    Business { key: joaat(b"larp_business_bump_and_grind_coffee"), name: "Bump & Grind Coffee", kind: "coffee shop", spot: [-1378.11, 798.57, 4.62, 30.0], label: 0x4bf3_07af, price: crate::shopconfig::K::BIZ_BUMP_PRICE, per_day: crate::shopconfig::K::BIZ_BUMP_DAY, tier: Tier::Legal, blip: None, privacy: false },
     Business { key: joaat(b"larp_business_ron_car_wash_salton"), name: "RON Car Wash - Salton", kind: "car wash", spot: [-1986.52, 197.81, 3.35, 165.0], label: 0x290b_13ef, price: crate::shopconfig::K::BIZ_WASH_PRICE, per_day: crate::shopconfig::K::BIZ_WASH_DAY, tier: Tier::Legal, blip: None, privacy: false },
     Business { key: joaat(b"larp_business_riverbank_waterside_bar"), name: "Riverbank Waterside Bar", kind: "bar", spot: [-1220.63, -125.60, 2.20, 285.0], label: 0xa2d0_9ceb, price: crate::shopconfig::K::BIZ_RIVERBANK_PRICE, per_day: crate::shopconfig::K::BIZ_RIVERBANK_DAY, tier: Tier::Legal, blip: None, privacy: false },
     Business { key: joaat(b"larp_business_the_rusty_anchor"), name: "The Rusty Anchor", kind: "Keys bar", spot: [-2245.72, -5276.69, 3.64, 15.0], label: 0x4d22_8969, price: crate::shopconfig::K::BIZ_ANCHOR_PRICE, per_day: crate::shopconfig::K::BIZ_ANCHOR_DAY, tier: Tier::Legal, blip: None, privacy: false },
@@ -802,6 +802,9 @@ unsafe fn spot_line(image: usize, s: &mut State, me: [u64; 2], pos: [f32; 3], pr
     if s.daily.as_ref().is_some_and(|p| p.receipt.held) || s.retry_at == u64::MAX {
         return Some((d, "Collection paused until BuckMe confirms the last deposit.".into()));
     }
+    if let Some(Job { what: What::Collect { amount, .. }, .. }) = &s.job {
+        return Some((d, collecting(*amount, b.name)));
+    }
     if s.job.is_some() || s.daily.is_some() {
         return Some((d, format!("Collecting from {}.", b.name)));
     }
@@ -816,7 +819,7 @@ unsafe fn spot_line(image: usize, s: &mut State, me: [u64; 2], pos: [f32; 3], pr
                 Ok(ticket) => {
                     tracing::info!("business: Y held at {}: collecting {} (clock {now}, last {})", b.name, money(i64::from(amount)), s.last[j]);
                     s.job = Some(Job { what: What::Collect { i: j, amount, at }, ticket });
-                    return Some((d, format!("Collecting {} from {}.", money(i64::from(amount)), b.name)));
+                    return Some((d, collecting(amount, b.name)));
                 }
                 Err(why) => {
                     tracing::warn!("business: collection at {} failed: {why}", b.name);
@@ -825,12 +828,33 @@ unsafe fn spot_line(image: usize, s: &mut State, me: [u64; 2], pos: [f32; 3], pr
             }
         }
     }
-    let amount = takings(s, i, now);
+    // On the PS5 a changed line comes in anew, with a sound: the amount offered stays for a quarter of an hour of the game, and
+    // less than an hour's takings is not offered yet.
+    if cfg!(feature = "ps5")
+        && let Some((_, amount, _)) = s.shown.filter(|&(j, a, t)| j == i && a > 0 && (t..t + DAY / 96).contains(&now) && a == takings(s, i, t)
+            // A full safe earns nothing, not even in a day: its offer is as of now.
+            && a != takings(s, i, t + DAY))
+    {
+        return Some((d, format!("Hold Y   Collect {} from {}", money(i64::from(amount)), b.name)));
+    }
+    let waiting = takings(s, i, now);
+    let amount = offered(waiting, upgrades::per_day(i));
     s.shown = Some((i, amount, now));
+    let some = if waiting > 0 { "less than an hour's takings" } else { "no takings yet" };
     Some((
         d,
-        if amount > 0 { format!("Hold Y   Collect {} from {}", money(i64::from(amount)), b.name) } else { format!("{} has no takings yet. It earns {} a day.", b.name, money(i64::from(upgrades::per_day(i)))) },
+        if amount > 0 { format!("Hold Y   Collect {} from {}", money(i64::from(amount)), b.name) } else { format!("{} has {some}. It earns {} a day.", b.name, money(i64::from(upgrades::per_day(i)))) },
     ))
+}
+
+/// The line while the payment is under way: the same from the press on, so it comes in once.
+fn collecting(amount: u32, name: &str) -> String {
+    format!("Collecting {} from {name}.", money(i64::from(amount)))
+}
+
+/// What the line at the door offers of the takings that wait.
+fn offered(waiting: u32, per_day: u32) -> u32 {
+    if cfg!(feature = "ps5") && waiting < per_day / 24 { 0 } else { waiting }
 }
 
 /// Where business `i`'s takings are collected: a spot measured this run
@@ -924,9 +948,13 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                 s.last[i] = clock;
             }
         }
+        let mut collected = false;
         if let Some(job) = s.job.take() {
             match crate::shopmoney::take(job.ticket) {
-                Some(o) => finish(s, job.what, &o, clock),
+                Some(o) => {
+                    collected = matches!(job.what, What::Collect { .. });
+                    finish(s, job.what, &o, clock);
+                }
                 None => s.job = Some(job),
             }
         }
@@ -978,6 +1006,10 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
         let pressed = crate::shopprompt::pressed(Source::Business);
         let in_vehicle = call(image + IN_ANY_VEHICLE, &[me[0], me[1], 0, 0, 0])[0] & 0xff != 0;
         let line = if in_vehicle || menu::world_ms().is_none() { None } else { spot_line(image, s, me, pos, pressed) };
+        // Gone from the spot before the money came: told all the same.
+        if cfg!(feature = "ps5") && collected && line.is_none() && let Some((text, _)) = &s.said {
+            menu::status(text.clone());
+        }
         crate::shopprompt::offer(Source::Business, line);
         // LARP_BUSINESS_SPOTPROBE=1: 3 s after the player comes within 30 m
         // of a business, the nearest open-sky point at street height around
@@ -1131,7 +1163,10 @@ fn finish(s: &mut State, what: What, o: &crate::shopmoney::Outcome, clock: i64) 
                 } else {
                     format!("Collected {} from {}", money(got), b.name)
                 };
-                menu::status(line.clone());
+                // On the PS5 both come in the same place: once is enough (`step`).
+                if !cfg!(feature = "ps5") {
+                    menu::status(line.clone());
+                }
                 s.said = Some((line, Instant::now() + Duration::from_secs(5)));
             } else if got > 0 {
                 // Less came in than asked (a full wallet or account): what
@@ -1457,6 +1492,12 @@ mod daily_tests {
             assert!(!BUSINESSES.iter().any(|other| near(door, other.spot)));
             assert_eq!(accrued(DAY, 0, DAY * 2, b.per_day(), 2).due, rate);
         }
+    }
+
+    #[cfg(feature = "ps5")]
+    #[test]
+    fn less_than_an_hour_of_takings_is_not_offered_at_the_door() {
+        assert_eq!([0, 1, 55, 56, 1_350].map(|n| offered(n, 1_350)), [0, 0, 0, 56, 1_350]);
     }
 
     #[test]

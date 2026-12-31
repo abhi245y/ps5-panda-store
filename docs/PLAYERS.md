@@ -16,9 +16,9 @@ This is an early test version, so errors can happen. Please keep your own backup
 
 ## What has been tried
 
-On a PS5 these have worked: buying cars, garages, 14 homes and one business share at the exact price; cars, garages and homes still there after a restart; calling the bought car with the phone; money from the business; buying PandaMart itself, its daily money, and still owning it with the full balance after a restart (tried once, on a finished save); going into seven homes and one garage; the menu.
+On a PS5 these have worked: buying cars, garages, 23 homes, three businesses and three business upgrades at the exact price; cars, garages and homes still there after a restart; calling the bought car with the phone; the businesses' money after each night, and collecting the rest at the place; buying PandaMart itself, its daily money, and still owning it with the full balance after a restart (tried once, on a finished save); going into 16 homes and one garage; the menu.
 
-Nobody has gone into these 17 homes yet: Bayside Apartment, Key Lento House, Key Lento Beach House, Watson Bay House, Vice Seven Condo, Vice Seven Sky Loft, Port Gellhorn Motel Suite, Star Point House, Little Cuba Upstairs, Starfish Island Mansion, Lake Tallaloko Bungalow, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. Pegassi Penthouse does not count as tried either: our finished save already owned it before the mod was used. Also not tried: most garages and businesses, and upgrades of a business. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
+Nobody has gone into these 8 homes yet: Watson Bay House, Star Point House, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. Pegassi Penthouse does not count as tried either: our finished save already owned it before the mod was used. Also not tried: most garages, and 11 of the 14 businesses. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
 
 ## Known problems
 
@@ -61,6 +61,7 @@ Press the right stick (R3) and the down button together to open and close the me
 
 - Use the D-pad to move.
 - Press Cross to choose and Circle to go back.
+- A purchase needs two presses: Cross on Buy, then Cross on "Confirm purchase". An upgrade's button keeps its name: press it again. Circle cancels it.
 - Press L1 and R1 to switch between tabs. In a list they skip 8 rows.
 - My Vehicles lists the vehicles that are yours.
 
@@ -98,7 +99,8 @@ The log is in `/data/pandamart/ps5-panda-store.log` on the PS5. The log of the s
 
 | Message | What it means | What to do |
 |---|---|---|
-| "GTA VI is not running, or more than one game is" | The mod could not find GTA VI as the only running game. | Start the game first. |
+| "GTA VI is not running" | No game or app runs. | Start the game first. |
+| "GTA VI was not found among the … apps that run" | Several apps run, and the mod could not tell which one is GTA VI. | Start the game first. Close the other apps. |
 | "ps5debug does not answer on port 744" | The mod cannot reach ps5debug. | Start ps5debug-NG. |
 | "this mod is for GTA VI 01.002.001 only" | Your game version is not supported. The message names your title ID and version. | Use the mod only with GTA VI 01.002.001. The region of the game is not checked. |
 | "functions of this game are changed" | Your game is 01.002.001, but a patch or another mod changed code that this mod needs. | Load no other mod or patch and start the game again. If it stays, please send us the log. |

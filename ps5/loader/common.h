@@ -147,22 +147,26 @@ static bool connect_debug(void) {
            !setsockopt(connection, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit)) &&
            !connect(connection, (void *)&peer, sizeof(peer));
 }
-static bool find_game(void) {
+/* Every app has this process name, and one may go on behind the game, such as a music player. */
+static int apps[8];
+static unsigned app_count;
+static bool find_apps(void) {
     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
     size_t size = 0;
     if (sysctl(mib, 4, 0, &size, 0, 0) || !size || size > 16 << 20) return false;
     size += size / 4;
     unsigned char *all = malloc(size);
     if (!all || sysctl(mib, 4, all, &size, 0, 0)) { free(all); return false; }
-    unsigned found = 0;
+    app_count = 0;
     for (size_t at = 0; at + sizeof(struct kinfo_proc) <= size;) { /* Records are larger than the SDK's. */
         const struct kinfo_proc *p = (const void *)(all + at);
         if (p->ki_structsize < (int)sizeof(*p)) break;
-        if (!strcmp(p->ki_comm, "eboot.bin")) { pid = p->ki_pid; ++found; }
+        if (!strcmp(p->ki_comm, "eboot.bin")) { if (app_count < sizeof(apps) / sizeof(*apps)) apps[app_count] = p->ki_pid; ++app_count; }
         at += (size_t)p->ki_structsize;
     }
     free(all);
-    return found == 1;
+    pid = app_count ? apps[0] : 0;
+    return app_count && app_count <= sizeof(apps) / sizeof(*apps);
 }
 #endif
 
@@ -338,12 +342,25 @@ static void name_game(void) {
     }
     snprintf(which_game, sizeof(which_game), "%s %s", title, *version ? version : "(version not known)");
 }
+/* Of several apps, the game is the one whose program reaches as far as GTA VI's tables. Asked of the lists of their memory only. */
+static bool pick_game(void) {
+    int game = 0;
+    for (unsigned i = 0; i < app_count; ++i) {
+        pid = apps[i];
+        int there = held(GAME + TABLES + TABLES_SIZE - 1, 1);
+        say("app %u of %u, process %d: %s", i + 1, app_count, pid, there == 1 ? "as large as the game" : there ? "its memory could not be read" : "not the game");
+        if (there < 0 || (there && game)) return false;
+        if (there) game = pid;
+    }
+    return (pid = game) != 0;
+}
 static bool game_ready(void) {
     say("step: looking for the game");
-    if (!find_game()) { tell("refused: GTA VI is not running, or more than one game is"); return false; }
-    name_game();
-    say("step: the game is %s, process %d; asking ps5debug", which_game, pid);
+    if (!find_apps()) { tell("refused: GTA VI is not running"); return false; }
     if (!connect_debug()) { tell("refused: ps5debug does not answer on port 744"); return false; }
+    if (app_count > 1 && !pick_game()) { tell("refused: GTA VI was not found among the %u apps that run. Close the others", app_count); return false; }
+    name_game();
+    say("step: the game is %s, process %d", which_game, pid);
     /* 01.003.001 lies elsewhere. Asked of the list of its memory, not of its code: that must not be read on newer systems. */
     int there = held(GAME, 1);
     if (there != 1) { if (there < 0) tell("refused: the list of the game's memory could not be read"); else tell(OTHER, which_game); return false; }

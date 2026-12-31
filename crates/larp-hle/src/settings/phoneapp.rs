@@ -47,7 +47,7 @@ const NOTICE_FOR: Duration = Duration::from_secs(7);
 /// them goes on the first. LB/RB or left/right on the home page change tab.
 const TABS: [(&str, &[&str]); 8] = [
     ("Vehicles", &["Cars", "Motorcycles & bicycles", "Trucks, vans & service", "Boats", "Helicopters", "Planes", "Other", "My Vehicles"]),
-    ("Homes", &["Garages", "Homes"]),
+    ("Homes", &["Homes", "Garages", MY_HOMES]),
     ("Businesses", &["Businesses"]),
     ("Drugs", &["Empire"]),
     ("Bribes", &["Bribes"]),
@@ -57,15 +57,21 @@ const TABS: [(&str, &[&str]); 8] = [
 ];
 
 const MINE: &str = "My Vehicles";
+/// Only where a part of the shop is offered (the PS5's): the homes and garages that are the player's.
+const MY_HOMES: &str = "My Homes";
 
 /// The tab that holds group `name`.
 fn tab_of(name: &str) -> usize {
     TABS.iter().position(|t| t.1.contains(&name)).unwrap_or(0)
 }
 
-/// The groups (indices into [`groups`]) on tab `tab`.
+/// The groups (indices into [`groups`]) on tab `tab`. The homes stand before the garages, whatever the catalogue's order.
 fn on_tab(groups: &[Group], tab: usize) -> Vec<usize> {
-    (0..groups.len()).filter(|&i| tab_of(&groups[i].name) == tab).collect()
+    let mut on: Vec<usize> = (0..groups.len()).filter(|&i| tab_of(&groups[i].name) == tab).collect();
+    if TABS.get(tab).is_some_and(|t| t.0 == "Homes") {
+        on.sort_by_key(|&i| TABS[tab].1.iter().position(|n| *n == groups[i].name));
+    }
+    on
 }
 
 /// Set by a host that offers only a part of the shop (the PS5's): a tab without a listing is left out, and so are the price
@@ -189,8 +195,12 @@ struct App {
     item_at: usize,
     group: usize,
     item: u32,
-    /// The exact offer being reviewed. Only a second press at this price may submit it.
-    acquisition: Option<u64>,
+    /// The exact offer being reviewed, its entry and its price. Only a second press at this price may submit it.
+    acquisition: Option<(u32, u64)>,
+    /// What the second press has just asked for: its button does not say "Buy" again while the game takes the money.
+    paying: Option<(u32, Instant)>,
+    /// Per group's name the entry the cursor was last on in its list.
+    places: Vec<(String, u32)>,
     /// The pages a button opened from (a home's Customize page: its home).
     came_from: Vec<(u32, usize)>,
     /// The lists sorted by price (else by name).
@@ -284,6 +294,10 @@ fn groups(by_price: bool) -> Vec<Group> {
     let order = |g: &Group| details.iter().position(|d| d.group == g.name).unwrap_or(usize::MAX);
     groups.sort_by_key(order);
     if part() {
+        // Last, so that no other group's number changes. Without a home on offer there is no such list either.
+        if groups.iter().any(|g| g.name == "Homes") {
+            groups.push(Group { name: MY_HOMES.into(), icon: '\u{1F3E0}', items: Vec::new() });
+        }
         list_what_is_owned(&mut groups, |key| shop::live(key).tag.is_some_and(|t| t.starts_with("Owned")));
     }
     for g in &mut groups {
@@ -304,9 +318,12 @@ fn groups(by_price: bool) -> Vec<Group> {
 /// The PC's page there only removes parked vehicles for good, which a host of a part does not offer: it lists the vehicles that
 /// are the player's instead, each with its own page. The group stays when there are none, so that no group's number changes.
 fn list_what_is_owned(groups: &mut [Group], owned: impl Fn(u32) -> bool) {
-    let mine = groups.iter().filter(|g| g.name != MINE && TABS[0].1.contains(&g.name.as_str())).flat_map(|g| &g.items).filter(|i| owned(i.0)).cloned().collect();
-    if let Some(g) = groups.iter_mut().find(|g| g.name == MINE) {
-        g.items = mine;
+    for list in [MINE, MY_HOMES] {
+        let tab = TABS[tab_of(list)].1;
+        let mine = groups.iter().filter(|g| g.name != list && tab.contains(&g.name.as_str())).flat_map(|g| &g.items).filter(|i| owned(i.0)).cloned().collect();
+        if let Some(g) = groups.iter_mut().find(|g| g.name == list) {
+            g.items = mine;
+        }
     }
 }
 
@@ -350,6 +367,31 @@ fn acquisition_price() -> Option<u64> {
     } else {
         shop::price(shop::PANDAMART)
     }
+}
+
+/// The purchase that the button `at` of `item`'s page would make, and its price (none: not known yet). None: it costs nothing.
+/// PandaMart itself is asked for twice everywhere; where a part of the shop is offered (the PS5's), everything that costs money is.
+fn offer_at(item: u32, at: usize) -> Option<Option<(u32, u64)>> {
+    if item == shop::PANDAMART {
+        return Some(acquisition_price().map(|p| (item, p)));
+    }
+    if !part() {
+        return None;
+    }
+    let live: Vec<Action> = actions(item).into_iter().filter(|x| x.enabled).collect();
+    let x = live.get(at.min(live.len().checked_sub(1)?))?;
+    (x.target == Target::Item && (x.key == item || !opens(x.key))).then_some(())?;
+    cost(&price_text(x.key)).map(|p| p.map(|p| (x.key, p)))
+}
+
+/// What a price text asks for: an amount, or one that is not known yet. None: nothing ("Free", "2 of 3 installed").
+fn cost(price: &str) -> Option<Option<u64>> {
+    if price == "Price at checkout" { Some(None) } else { dollars(price).map(Some) }
+}
+
+/// The amount a price chip shows. None: it is no price ("2 of 3 installed").
+fn dollars(value: &str) -> Option<u64> {
+    value.strip_prefix('$')?.chars().filter(char::is_ascii_digit).collect::<String>().parse().ok()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -521,6 +563,7 @@ fn count_line(group: &str, n: usize) -> String {
         "Reptiles" => "Upper homes. Cold-blooded.",
         "Exotics" => "Upper homes. Unusual guests.",
         MINE if part() => "Some are even where you left them.",
+        MY_HOMES => "The keys fit. We checked.",
         _ => "Available on request.",
     });
     tr_n("{0} listed. {1}", "{0} listed. {1}", n as u64, &[clause.as_str()])
@@ -1031,6 +1074,10 @@ impl App {
     fn mark(&mut self, groups: &[Group]) {
         if self.level == Level::List {
             self.list_key = self.list_at.checked_sub(1).and_then(|i| groups.get(self.group)?.items.get(i)).map(|i| i.0);
+            if let (Some(key), Some(g)) = (self.list_key, groups.get(self.group)) {
+                self.places.retain(|p| p.0 != g.name);
+                self.places.push((g.name.clone(), key));
+            }
         }
     }
 
@@ -1038,9 +1085,9 @@ impl App {
         held & !std::mem::replace(&mut self.held, held)
     }
 
-    /// Only called on the company page. The ordinary action handler receives
+    /// Only called with a purchase under the cursor. The ordinary action handler receives
     /// CONFIRM once, after release and a new press for the same displayed offer.
-    fn review_acquisition(&mut self, act: u32, price: Option<u64>) -> u32 {
+    fn review_acquisition(&mut self, act: u32, price: Option<(u32, u64)>) -> u32 {
         if act == 0 {
             return 0;
         }
@@ -1051,6 +1098,7 @@ impl App {
             return act & !CONFIRM;
         }
         if reviewed == price {
+            self.paying = price.map(|p| (p.0, Instant::now()));
             return act;
         }
         self.acquisition = price;
@@ -1109,6 +1157,7 @@ mod navigation_tests {
         a.follow(&list([1, 3, 2]));
         a.mark(&list([1, 3, 2]));
         assert_eq!((a.list_key, a.list_at), (Some(2), 3));
+        assert_eq!(a.places, [(String::new(), 2)], "once per list, the last one");
         // The sort row is no entry, and one that is gone leaves the cursor where it was.
         (a.level, a.list_at) = (Level::List, 0);
         a.mark(&list([1, 2, 3]));
@@ -1155,7 +1204,7 @@ mod navigation_tests {
         assert!(edit.value.is_none());
     }
 
-    fn offer(app: &mut App, held: u32, quote: Option<u64>) -> u32 {
+    fn offer(app: &mut App, held: u32, quote: Option<(u32, u64)>) -> u32 {
         let act = app.pressed(held);
         app.review_acquisition(act, quote)
     }
@@ -1163,7 +1212,7 @@ mod navigation_tests {
     #[test]
     fn buying_pandamart_requires_a_fresh_second_press_at_the_displayed_price() {
         let mut app = App { level: Level::Item, item: shop::PANDAMART, held: CONFIRM, ..Default::default() };
-        let quote = Some(500_000_000);
+        let quote = Some((shop::PANDAMART, 500_000_000));
         // Holding the button that opened the listing must not arm a purchase.
         assert_eq!(offer(&mut app, CONFIRM, quote), 0);
         assert_eq!(app.acquisition, None);
@@ -1179,7 +1228,7 @@ mod navigation_tests {
 
     #[test]
     fn company_review_cancels_on_navigation_and_rechecks_the_quote() {
-        let quote = Some(500_000_000);
+        let quote = Some((shop::PANDAMART, 500_000_000));
         for dir in [BACK, UP, DOWN, LEFT, RIGHT, PREV_PAGE, NEXT_PAGE] {
             let mut app = App { acquisition: quote, ..Default::default() };
             assert_eq!(offer(&mut app, dir | CONFIRM, quote), dir);
@@ -1188,7 +1237,7 @@ mod navigation_tests {
             assert_eq!(offer(&mut app, CONFIRM, quote), 0);
             assert_eq!(app.acquisition, quote);
         }
-        let mut app = App { acquisition: Some(0), ..Default::default() };
+        let mut app = App { acquisition: Some((shop::PANDAMART, 0)), ..Default::default() };
         assert_eq!(offer(&mut app, CONFIRM, quote), 0);
         assert_eq!(app.acquisition, quote);
         offer(&mut app, 0, quote);
@@ -1242,6 +1291,35 @@ mod navigation_tests {
         assert_eq!((all.len(), all[0].items.len()), (4, 3));
         list_what_is_owned(&mut all, |_| false);
         assert!(all[2].items.is_empty() && all.len() == 4, "the group keeps its place");
+    }
+
+    #[test]
+    fn my_homes_lists_homes_and_garages_and_stands_last_on_its_tab() {
+        let group = |name: &str, items: &[u32]| Group { name: name.into(), items: items.iter().map(|&k| (k, String::new())).collect(), ..Default::default() };
+        let mut all = vec![group("Cars", &[1]), group("Garages", &[2, 3]), group("Homes", &[4, 5]), group(MY_HOMES, &[])];
+        list_what_is_owned(&mut all, |k| [1, 3, 4].contains(&k));
+        assert_eq!(all[3].items.iter().map(|i| i.0).collect::<Vec<_>>(), [3, 4]);
+        assert_eq!(on_tab(&all, 1), [2, 1, 3], "homes, garages, his own");
+    }
+
+    #[test]
+    fn a_price_is_told_from_a_count() {
+        assert_eq!(["$25,000", "Price at checkout", "Free", "No charge", "2 of 3 installed", "Owned"].map(cost), [Some(Some(25_000)), Some(None), None, None, None, None]);
+        assert_eq!(["$25,000", "$4.750", "$0", "2 of 3 installed", "Free", "$"].map(dollars), [Some(25_000), Some(4_750), Some(0), None, None, None]);
+    }
+
+    #[test]
+    fn another_purchase_is_not_confirmed_by_the_press_for_this_one() {
+        let mut app = App { acquisition: Some((7, 100)), ..Default::default() };
+        assert_eq!(offer(&mut app, CONFIRM, Some((8, 100))), 0);
+        assert_eq!(app.acquisition, Some((8, 100)));
+        offer(&mut app, 0, Some((8, 100)));
+        assert!(app.paying.is_none());
+        assert_eq!(offer(&mut app, CONFIRM, Some((8, 100))), CONFIRM);
+        assert_eq!(app.paying.map(|p| p.0), Some(8));
+        // The same again ("Buy another") needs two presses again.
+        offer(&mut app, 0, Some((8, 100)));
+        assert_eq!(offer(&mut app, CONFIRM, Some((8, 100))), 0);
     }
 
     #[test]
@@ -1359,8 +1437,13 @@ fn act_on(act: u32) {
                     close_now = true;
                 } else if act & CONFIRM != 0 && a.home_at < shown.len() {
                     a.group = shown[a.home_at];
-                    a.list_at = 1;
+                    // (An empty list has only its sort row to stand on.)
+                    a.list_at = usize::from(!groups[a.group].items.is_empty());
                     a.level = Level::List;
+                    // Back in a list seen before: on the entry it was left on.
+                    let name = &groups[a.group].name;
+                    a.list_key = a.places.iter().find(|p| p.0 == *name).map(|p| p.1);
+                    a.follow(&groups);
                 } else if act & BACK != 0 {
                     close_now = true;
                 }
@@ -1391,11 +1474,17 @@ fn act_on(act: u32) {
                 at_text = if a.list_at == 0 { "sort".to_owned() } else { g.items.get(a.list_at - 1).map_or(String::new(), |i| i.1.clone()) };
             }
             Level::Item => {
-                let act = if a.item == shop::PANDAMART {
-                    let next = a.review_acquisition(act, acquisition_price());
+                let offer = offer_at(a.item, a.item_at);
+                let act = if let Some(offer) = offer {
+                    if offer.is_none() && a.item != shop::PANDAMART && act & CONFIRM != 0 {
+                        a.notice_refused = true;
+                        a.notice = Some((tr("The price is not known yet. Try again in a moment."), Instant::now()));
+                    }
+                    let next = a.review_acquisition(act, offer);
                     if next == 0 { return; }
                     next
                 } else {
+                    a.acquisition = None;
                     act
                 };
                 // The cursor moves over the buttons only.
@@ -1624,7 +1713,7 @@ fn redraw() {
                     Row { value, tag, detail: owned, thumb, ..Row::item(None, tr(&name)) }
                 }));
                 if g.items.is_empty() {
-                    let none = if g.name == MINE { "Nothing in your name yet. Discretion starts somewhere." } else { "Nothing on offer here at present." };
+                    let none = if g.name == MINE || g.name == MY_HOMES { "Nothing in your name yet. Discretion starts somewhere." } else { "Nothing on offer here at present." };
                     rows.push(Row { detail: Some(tr(none)), ..Row::of(RowKind::Note, None, "") });
                 }
                 let n = g.items.len();
@@ -1665,17 +1754,28 @@ fn redraw() {
                 }
                 let price = price_text(a.item);
                 let mut all = actions(a.item);
-                if a.item == shop::PANDAMART && let Some(quote) = a.acquisition {
-                    if acquisition_price() == Some(quote)
-                        && let Some(button) = all.iter_mut().find(|x| x.key == shop::PANDAMART && x.enabled)
+                if let Some((key, quote)) = a.acquisition {
+                    if offer_at(a.item, a.item_at) == Some(Some((key, quote)))
+                        && let Some(button) = all.iter_mut().find(|x| x.key == key && x.enabled)
                     {
-                        about = "Buy PandaMart outright? The sale is final. Press Back to cancel.".into();
-                        shown_about = tr(&about);
-                        button.label = "Confirm purchase".into();
+                        if key == shop::PANDAMART {
+                            about = "Buy PandaMart outright? The sale is final. Press Back to cancel.".into();
+                            shown_about = tr(&about);
+                        } else {
+                            button.detail = Some("Press again to buy. Press Back to cancel.".into());
+                        }
+                        // One of several on the page, such as an upgrade, keeps its name: what is bought must be seen.
+                        if key == a.item {
+                            button.label = "Confirm purchase".into();
+                        }
                         button.value = Some(money(quote));
                     } else {
                         a.acquisition = None;
                     }
+                } else if a.paying.is_some_and(|(key, at)| key == a.item && at.elapsed() < Duration::from_millis(1500))
+                    && let Some(button) = all.iter_mut().find(|x| x.key == a.item && x.enabled)
+                {
+                    button.label = "Confirm purchase".into();
                 }
                 // (A price a button's label says, "Pay $11,000", is not shown
                 // again at the top: the price once.)

@@ -29,21 +29,22 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | The shop refuses a car if you have no free garage spot. It takes no money then. |
 | My Vehicles lists the vehicles that are yours. A car that stands outside still shows "Yours". |
 | In one test on a normal story save, we bought a garage, a car and a motel on the same day. The player then died, we saved by hand and we restarted the game. All three were still owned. |
-| You can buy homes at the exact price. 14 of 26 were tried. |
-| You can go into these homes: Leonida Keys Trailer, Port Gellhorn Motel Room, Gellhorn Motor Lodge, East Grace House and RASPUTIN's vacation home (hold Triangle). |
+| You can buy homes at the exact price. 23 of 26 were tried. |
+| You can go into these 14 homes and out again (hold Triangle): Leonida Keys Trailer, Port Gellhorn Motel Room, Gellhorn Motor Lodge, East Grace House, RASPUTIN's vacation home, Bayside Apartment, Little Cuba Upstairs, Vice Seven Condo, Vice Seven Sky Loft, Key Lento House, Key Lento Beach House, Port Gellhorn Motel Suite, Starfish Island Mansion and Lake Tallaloko Bungalow. |
 | You can go into 10th Ave Apartment and 9th Ave House. Their real doors open. |
 | You can sleep and save at the bed. This was tried in one home. |
-| You can buy one share of one business (Salon Belle). The money comes in and can be collected at the place. |
+| You can buy businesses at the exact price: Salon Belle, Bump & Grind Coffee and Peewees - Belville were tried. After each night the right money comes into BuckMe. What has come in since then can be collected at the place. |
+| You can buy business upgrades: a business then earns more. Three were tried. |
+| A purchase needs two presses, and Circle cancels it. |
 | You can buy PandaMart itself for $500,000,000 of story money. The game took exactly that price. After one full day of the game, PandaMart paid $2,500,000 into BuckMe. We saved by hand and restarted: we still owned PandaMart and had the full balance. This was tried once, on a finished save. |
 | A save that does not own a home keeps its door locked. This was tried with two homes. |
 | The menu shows prices, details and photographs. It answers a button as fast as the game's own menu. The markers show on the map. |
 
 | Not tried yet |
 | --- |
-| Going into these 17 homes: Bayside Apartment, Key Lento House, Key Lento Beach House, Watson Bay House, Vice Seven Condo, Vice Seven Sky Loft, Port Gellhorn Motel Suite, Star Point House, Little Cuba Upstairs, Starfish Island Mansion, Lake Tallaloko Bungalow, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. |
+| Going into these 8 homes: Watson Bay House, Star Point House, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. |
 | Pegassi Penthouse. Our finished save already owned it before the mod was used, so being inside it is the game's own doing. Buying it and the mod's way in were not tried. |
-| Most garages and businesses. |
-| Business upgrades. |
+| Most garages, and 11 of the 14 businesses. |
 | Motorbikes and service vehicles. |
 | A real controller. The tests pressed the buttons with a program. |
 | Other system software. |
@@ -144,19 +145,19 @@ Before its first start the mod copies your saves. Keep a backup of your own too.
 3. Use the D-pad to move, Cross to choose and Circle to go back.
 4. Use L1 and R1 to switch tabs. In a list, L1 and R1 skip 8 rows.
 
-"My Vehicles" lists the vehicles that are yours.
+"My Vehicles" lists the vehicles that are yours. "My Homes" lists the homes and garages that are yours.
 
 ### Buy a car
 
 1. You need a garage with a free spot. Buy a garage first if you have none.
-2. Choose the car and press Cross on Buy. The money is taken from your character's story money.
+2. Choose the car and press Cross on Buy. Nothing is bought yet. Press Cross again on "Confirm purchase", or Circle to cancel. The money is taken from your character's story money after the second press.
 3. On the game's own phone, open Scooter Bros, then My Vehicles, then Request.
 
 The car is brought to you for a small fee or a daily Scooter Bros Premium credit. A bought car does not stand in the garage room.
 
 ### Homes
 
-1. Buy the home in the menu. Its icon is on the map.
+1. Buy the home in the menu, with the same two presses. Its icon is on the map.
 2. Go to the icon.
 3. Nine homes open by their own doors. At the others, hold Triangle when "Hold Triangle: Enter" appears.
 4. To leave, stand where you came in.
@@ -167,7 +168,7 @@ The mod does not warn you when police guard the area around a home in the story.
 
 A garage gives you spots for vehicles. A business earns money for every day of the game. To collect the money, go to the business and hold Triangle.
 
-PandaMart itself is also for sale, on the Businesses page. It has no place in the world: its money goes into BuckMe. The menu asks a second time before you buy it. The payment took 33 seconds in our test. Wait until the menu says that PandaMart is yours before you save or close the game.
+PandaMart itself is also for sale, on the Businesses page. It has no place in the world: its money goes into BuckMe. The payment took 33 seconds in our test. Wait until the menu says that PandaMart is yours before you save or close the game.
 
 When the game loads a save, it cuts a BuckMe balance above $400,000 to that amount. The mod puts the rest back when it starts, so send the mod before you spend, earn or save anything. Until your next payment, the number at the top right of the screen can still show the smaller amount. The BuckMe app on the phone shows the right one.
 
