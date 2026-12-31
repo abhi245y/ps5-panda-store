@@ -672,22 +672,29 @@ unsafe fn with_program_here<R>(image: usize, prog: usize, f: impl FnOnce() -> R)
 }
 
 /// Where a pinned task is now. The PS5's collector moves what is young when it tidies up, and the pin's
-/// entry in the script context's table follows it: whoever goes on reading the first place reads what the
+/// entry in a table of the script context follows it: whoever goes on reading the first place reads what the
 /// game has put there since, another script's task among it. TASK_PIN (0x3403770) adds to the table at
 /// +0x15a0: its entries at +8, their size at +0x14. A pin is 8 << 28, the context's number << 28 and the
-/// entry << 4. The top byte of an entry says how often it is held: 0xff is free, and a task that the
-/// game holds already gets a 2.
+/// entry << 4 (0x11AFE90 takes it apart). The top byte of an entry says how often it is held: 0xff is free,
+/// and a task that the game holds already gets a 2. Only good in the context the pin was made in.
 #[cfg(feature = "ps5")]
-fn held_task(image: usize, pin: u32) -> Option<usize> {
-    let context = read_u64(script_block(image)? + crate::modaddr::SCRIPT_CONTEXT)? as usize;
+fn held_task(context: usize, pin: u32) -> Option<usize> {
     let table = read(context + 0x15a0, 0x18)?;
-    held_entry(pin, u64_at(&table, 8) as usize, u32_at(&table, 0x14)).and_then(read_u64).and_then(held_at)
+    let entry = held_entry(pin, u64_at(&table, 8) as usize, u32_at(&table, 0x14))?;
+    held_at(read_u64(entry)?)
+}
+
+/// The script context of this call. Each of the game's workers has its own, and a script's next call can
+/// come from another worker.
+#[cfg(feature = "ps5")]
+fn script_context(image: usize) -> usize {
+    script_block(image).and_then(|b| read_u64(b + crate::modaddr::SCRIPT_CONTEXT)).unwrap_or(0) as usize
 }
 
 /// The place of the pin's entry in a table of entries of `size` bytes at `entries`.
 #[cfg(feature = "ps5")]
 fn held_entry(pin: u32, entries: usize, size: u32) -> Option<usize> {
-    (pin >> 31 == 1 && entries != 0 && (8..=64).contains(&size)).then(|| entries + ((pin & 0x0fff_ffff) >> 4) as usize * size as usize)
+    (pin >> 31 == 1 && pin & 15 == 0 && entries != 0 && (8..=64).contains(&size)).then(|| entries + (pin >> 4 & 0xffff) as usize * size as usize)
 }
 
 /// The address in an entry that is in use.
@@ -2332,6 +2339,11 @@ struct Prop {
     /// The task while it is made, and the pin holding it.
     task: usize,
     holder: [u64; 4],
+    /// The script context the pin was made in, and how often a poll came from another.
+    #[cfg(feature = "ps5")]
+    context: usize,
+    #[cfg(feature = "ps5")]
+    elsewhere: u32,
     since: u64,
     /// The entity (two cells) once made.
     entity: [u64; 2],
@@ -2408,7 +2420,7 @@ unsafe fn scale_site_object(image: usize, entity: [u64; 2], p: &Prop) {
 
 impl Prop {
     fn new(model: u64, at: [f32; 3], heading: f32, nosnap: bool, room: Option<usize>, until: u64, now: u64) -> Self {
-        Prop { model, at, heading, task: 0, holder: [0; 4], since: now, entity: [0; 2], state: PropState::Asked, room, until, thread: 0, tries: 0, nosnap, ground_until: 0, tilt: 0.0, pitch: 0.0, scale: 1.0, collision: true, role: Role::Plain, extra: None, channel: 0, furniture: None, preview: false, office: false, office_scale: 1.0 }
+        Prop { model, at, heading, task: 0, holder: [0; 4], #[cfg(feature = "ps5")] context: 0, #[cfg(feature = "ps5")] elsewhere: 0, since: now, entity: [0; 2], state: PropState::Asked, room, until, thread: 0, tries: 0, nosnap, ground_until: 0, tilt: 0.0, pitch: 0.0, scale: 1.0, collision: true, role: Role::Plain, extra: None, channel: 0, furniture: None, preview: false, office: false, office_scale: 1.0 }
     }
 
     /// Take the pose, size and collision of the piece asked for.
@@ -5905,15 +5917,25 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
             #[cfg(not(feature = "ps5"))]
             let task = read(p.task, 0x40);
             #[cfg(feature = "ps5")]
-            let task = crate::shop::in_one_go(|| {
-                p.task = held_task(image, p.holder[0] as u32)?;
-                read(p.task, 0x40)
+            let (here, task) = crate::shop::in_one_go(|| {
+                let here = script_context(image);
+                let task = (here == p.context).then(|| {
+                    p.task = held_task(here, p.holder[0] as u32)?;
+                    read(p.task, 0x40)
+                });
+                (here, task.flatten())
             });
+            // The pin can be asked, and given back, only where it was made.
+            #[cfg(feature = "ps5")]
+            if here != p.context {
+                p.elsewhere += 1;
+                continue;
+            }
             #[cfg(feature = "ps5")]
             if task.is_none() {
                 p.state = PropState::Failed;
                 s.failed += 1;
-                tracing::warn!("rooms: prop {:#x}: its task is not held any more; given up", p.model);
+                tracing::warn!("rooms: prop {:#x}: its task is not held any more; given up (pin {:#x}, {} looks from another worker)", p.model, p.holder[0], p.elsewhere);
                 continue;
             }
             let ended = p.office && task.as_ref().is_some_and(|b| {
@@ -6010,8 +6032,12 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                     p.entity = entity;
                     p.state = PropState::Made;
                     s.made += 1;
+                    #[cfg(feature = "ps5")]
+                    let elsewhere = p.elsewhere;
+                    #[cfg(not(feature = "ps5"))]
+                    let elsewhere = 0;
                     tracing::info!(
-                        "rooms: prop {:#x} made after {} ms (try {}): entity {:x?} model {model:#x} at ({:.2} {:.2} {:.2}) -> put at ({:.2} {:.2} {:.2}) heading {:.0}, on the ground {snapped}: ({:.2} {:.2} {:.2}), interior {inside:#x}",
+                        "rooms: prop {:#x} made after {} ms (try {}, {elsewhere} looks from another worker): entity {:x?} model {model:#x} at ({:.2} {:.2} {:.2}) -> put at ({:.2} {:.2} {:.2}) heading {:.0}, on the ground {snapped}: ({:.2} {:.2} {:.2}), interior {inside:#x}",
                         p.model,
                         now - p.since,
                         p.tries,
@@ -6130,7 +6156,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
             let before = handles(image);
             let mut holder = [0u64; 4];
             #[cfg(feature = "ps5")]
-            let mut held_now = None;
+            let (mut held_now, mut context) = (None, 0);
             OURS.store(true, Ordering::Relaxed);
             let made = with_program(image, maker.native, || {
                 let r = call(image + CREATE_OBJECT, &cells);
@@ -6140,7 +6166,8 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                     pin(holder.as_mut_ptr(), task as u64);
                     #[cfg(feature = "ps5")]
                     {
-                        held_now = held_task(image, holder[0] as u32);
+                        context = script_context(image);
+                        held_now = held_task(context, holder[0] as u32);
                     }
                 }
                 task
@@ -6171,6 +6198,10 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                 tracing::warn!("rooms: prop {:#x}: the pin {:#x} holds {held_now:x?}, not the task {task:#x}: no more props are made this run", p.model, holder[0]);
                 s.stopped = true;
                 s.maker = None;
+            }
+            #[cfg(feature = "ps5")]
+            {
+                (p.context, p.elsewhere) = (context, 0);
             }
             p.task = task;
             p.holder = holder;
