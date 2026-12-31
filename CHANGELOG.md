@@ -5,6 +5,7 @@
 - Everything that costs money asks for a second press: "Confirm purchase". Before, one press on "Buy" or "Buy another" was enough.
 - "My Homes" lists the homes and garages that are yours. The homes stand before the garages.
 - A list opens again at the entry you left it on.
+- After sleeping a few times, the menu could show far too little money, and businesses stopped paying. A few dollars in other accounts made the mod unsure which accounts are yours. It now tells them apart.
 - The mod starts while another app runs behind the game, such as a music player. Before, it said that more than one game was running.
 - PandaMart itself can be bought. Asked for by paperrolla666 in pull request 10. Tried on a PS5 (system software 13.00): the exact price, the daily money, and still owned with the full balance after a restart.
 - If only a part of its price was taken and could not be put back at once, that money is still given back. Before, the player was only told to look at the balance.
