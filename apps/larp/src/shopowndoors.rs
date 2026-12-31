@@ -349,7 +349,7 @@ impl Welcome {
         let now_warned = warned();
         // Asked again and declined with the game standing still: a crime of this very moment is not wiped away.
         if now_warned && crate::shop::in_one_go(|| warned() && clean() && { ask(natives[4], &me); true }) && !self.warned {
-            tracing::info!("welcome: the guards of {} let their owner be, at {pos:.1?}", home.name);
+            tracing::info!("welcome: the guards of {} do not report their owner, at {pos:.1?}", home.name);
         }
         self.warned = now_warned;
     }
