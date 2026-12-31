@@ -93,16 +93,25 @@ fn pick(all: &[Stretch], clock: i64, cash: i64) -> Option<(Vec<String>, bool)> {
 // and what the mod keeps fit each other. A sign that the game has saved would solve it.
 fn pick_cut(all: &[Stretch], clock: i64, cash: i64, fits: impl Fn(Snapshot) -> bool) -> Option<(Vec<String>, i64, Snapshot)> {
     // A stretch that is only known from later on is no guess for a save from before that (`set_back`), as in `pick`.
-    all.iter().filter(|s| s.until.is_none_or(|u| u <= clock)).filter_map(|s| {
+    let known = || all.iter().filter(|s| s.until.is_none_or(|u| u <= clock));
+    let state = |s: &Stretch, i: usize| {
+        let lines = s.rows[..=i].iter().rev().find_map(|r| r.lines.clone())?;
+        let saved = Snapshot::matched(&lines, s.rows[i].cash, cash).filter(|b| fits(*b))?;
+        Some((lines, s.rows[i].cash, saved))
+    };
+    let force = known().filter_map(|s| {
         let last = s.rows.iter().rposition(|r| r.clock <= clock)?;
         let at = s.rows[last].clock;
-        (0..=last).rev().take_while(|&i| s.rows[i].clock == at).find_map(|i| {
-            let lines = s.rows[..=i].iter().rev().find_map(|r| r.lines.clone())?;
-            let saved = Snapshot::matched(&lines, s.rows[i].cash, cash).filter(|b| fits(*b))?;
-            // `set_back` writes its rows a little early: they count from `until` on.
-            Some((at.max(s.until.unwrap_or(at)), (lines, s.rows[i].cash, saved)))
-        })
-    }).max_by_key(|f| f.0).map(|f| f.1)
+        let found = (0..=last).rev().take_while(|&i| s.rows[i].clock == at).find_map(|i| state(s, i))?;
+        // `set_back` writes its rows a little early: they count from `until` on.
+        Some((at.max(s.until.unwrap_or(at)), found))
+    }).max_by_key(|f| f.0).map(|f| f.1);
+    // Else the money had moved and the game saved before it was noted: the first row just after that, as `soon` in `pick`.
+    // The first, because a purchase is noted before it is paid: a balance from after it comes later.
+    force.or_else(|| known().rev().find_map(|s| {
+        let last = s.rows.iter().rposition(|r| r.clock <= clock)?;
+        (last + 1..s.rows.len()).take_while(|&i| s.rows[i].clock <= clock + LEAD).find_map(|i| state(s, i))
+    }))
 }
 
 /// `lines` with the BuckMe line of the same moment as the cash noted with them. It stands first, as `modsave::sample` puts it:
@@ -389,6 +398,27 @@ mod tests {
         // $300,000 in BuckMe and $101,000 elsewhere: the same sum, but nothing was cut. As without that line, and no money.
         assert_eq!(j.load(1_010, 401_000, |_| Ok(()), |_| false, |_| panic!("no money")).unwrap(), (vec![bank(3_000_000), "h 1".into()], false));
         assert!(j.cut.is_none() && text().contains("L 1010 401000 .\n"));
+    }
+
+    #[test]
+    fn a_balance_noted_just_after_the_save_comes_back_too() {
+        let f = folder("cut-soon");
+        let mut j = Journal::new(&f);
+        j.loaded(1_000, 3_001_000, |_| Ok(())).unwrap();
+        j.now(1_900, 3_001_000, &[bank(3_000_000)]).unwrap();
+        // $100 are spent, the game saves at 1_990, and only then it is noted. A home is paid from BuckMe right after.
+        j.now(2_010, 3_000_900, &[bank(3_000_000)]).unwrap();
+        j.only(2_020, 3_000_900, Some(bank(3_000_000)), "due ", &own("due x")).unwrap();
+        j.now(2_040, 2_000_900, &[bank(2_000_000), "h 1".into()]).unwrap();
+        let all = read(&std::fs::read_to_string(f.join("journal.txt")).unwrap());
+        let load = |clock, cash| pick_cut(&all, clock, cash, |_| true).map(|p| p.0);
+        assert_eq!(load(1_990, 400_900), Some(vec![bank(3_000_000)]), "not the balance after the purchase");
+        assert_eq!(load(1_990, 401_000), Some(vec![bank(3_000_000)]), "the row in force");
+        assert_eq!(load(2_050, 400_900), Some(vec![bank(2_000_000), "h 1".into()]), "saved after the purchase");
+        assert_eq!(load(2_010 - LEAD - 1, 400_900), None, "too long before");
+        // It is whole again in the file as well.
+        assert_eq!(Journal::new(&f).loaded(1_990, 400_900, |_| Ok(())).unwrap(), (vec![bank(3_000_000)], true));
+        assert_eq!(Journal::new(&f).loaded(1_990, 400_900, |_| Ok(())).unwrap(), (vec![bank(3_000_000)], true));
     }
 
     #[test]
