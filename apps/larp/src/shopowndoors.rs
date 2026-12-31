@@ -5,6 +5,7 @@
 //! `GIVE_BACK`). So a door is only opened while its owner stands near it on foot, and given back as soon as he does not,
 //! or another save is loaded that has not got the home.
 use super::{DOOR_TABLE, OBJECT_POOL, Pool, REQUEST_DOOR_FLAGS, call, panel, pool_from, read, read_u64, u32_at, u64_at};
+use crate::modaddr::Addr;
 use crate::shopconfig::K;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -314,16 +315,18 @@ impl Survey {
     }
 }
 
-/// A test run at an owned home with guards (Leaf Links): what the game holds against him there, each time it changes. With
-/// `LARP_WELCOME=1` the warning is declined as the airport's is (shopairport.rs), only while he is still clean.
-#[cfg(feature = "testing")]
+/// Leaf Links has guards of the game's: they warn whoever walks in, about five seconds before they report him, and he gets a
+/// star (measured 2027-01-01). For the owner on his own ground the warning is declined as the airport's is (shopairport.rs), only
+/// while he is clean: a crime there stays a crime.
 #[derive(Default)]
 pub(crate) struct Welcome {
     next: u64,
-    last: Option<(bool, bool, u32, i32, i32, i32)>,
+    warned: bool,
 }
 
-#[cfg(feature = "testing")]
+/// The guards' warning, the airport's too.
+const WARNING: u32 = 0x51b1_978e;
+
 impl Welcome {
     /// # Safety
     /// As [`Keys::tick`].
@@ -333,40 +336,27 @@ impl Welcome {
             return;
         }
         self.next = now + 100;
-        let Some(home) = HOMES.iter().find(|h| (h.at[0] - pos[0]).hypot(h.at[1] - pos[1]) <= 150.0).filter(|h| owned(h.key)) else {
-            self.last = None;
+        let natives = [LAW::_GET_CRIME_DISPATCH_TYPE_FOR_PLAYER, PLAYER::GET_PLAYER_WANTED_LEVEL, LAW::GET_WANTED_SCORE, LAW::_GET_WANTED_INCIDENT_FOR_PED, PLAYER::CLEAR_PLAYER_WANTED_LEVEL];
+        let home = HOMES.iter().find(|h| ground(h.key, pos)).filter(|h| owned(h.key));
+        let Some(home) = home.filter(|_| natives.iter().all(|&n| image + n != 0)) else {
+            self.warned = false;
             return;
         };
-        let natives = [LAW::_IS_TRESPASSING_IN_ANY_AREA, LAW::_GET_CRIME_DISPATCH_TYPE_FOR_PLAYER, PLAYER::GET_PLAYER_WANTED_LEVEL, LAW::GET_WANTED_SCORE, LAW::_GET_WANTED_INCIDENT_FOR_PED, PLAYER::CLEAR_PLAYER_WANTED_LEVEL];
-        if natives.iter().any(|&n| image + n == 0) {
-            return;
-        }
         // SAFETY: by contract; the arguments as in shopbribes.rs and shopairport.rs.
-        let ask = |native: usize, with: &[u64]| unsafe { call(native, with)[0] };
-        let seen = (
-            ground(home.key, pos),
-            ask(image + LAW::_IS_TRESPASSING_IN_ANY_AREA, &[me[0], me[1], 1]) as u8 == 1,
-            ask(image + LAW::_GET_CRIME_DISPATCH_TYPE_FOR_PLAYER, &[me[0], me[1], 0, 0]) as u32,
-            ask(image + PLAYER::GET_PLAYER_WANTED_LEVEL, &me) as i32,
-            ask(image + LAW::GET_WANTED_SCORE, &me) as i32,
-            ask(image + LAW::_GET_WANTED_INCIDENT_FOR_PED, &[me[0], me[1], 0, 0]) as i32,
-        );
-        let changed = self.last.replace(seen) != Some(seen);
-        if changed {
-            tracing::info!("welcome: {} at {pos:.1?}, ms {now}: ground {}, restricted {}, dispatch {:08x}, stars {}, score {}, incident {}", home.name, seen.0, seen.1, seen.2, seen.3, seen.4, seen.5);
-        }
-        let (ground, restricted, dispatch, stars, score, incident) = seen;
-        if ground && restricted && dispatch != 0 && (stars, score, incident) == (0, 0, -1) && std::env::var("LARP_WELCOME").is_ok() {
-            ask(image + PLAYER::CLEAR_PLAYER_WANTED_LEVEL, &me);
-            if changed {
-                tracing::info!("welcome: declined, dispatch now {:08x}", ask(image + LAW::_GET_CRIME_DISPATCH_TYPE_FOR_PLAYER, &[me[0], me[1], 0, 0]) as u32);
+        let ask = |native: Addr, with: &[u64]| unsafe { call(image + native, with)[0] };
+        let warned = ask(natives[0], &[me[0], me[1], 0, 0]) as u32 == WARNING;
+        let clean = || ask(natives[1], &me) as i32 == 0 && ask(natives[2], &me) as i32 == 0 && ask(natives[3], &[me[0], me[1], 0, 0]) as i32 == -1;
+        if warned && clean() {
+            ask(natives[4], &me);
+            if !self.warned {
+                tracing::info!("welcome: the guards of {} let their owner be, at {pos:.1?}", home.name);
             }
         }
+        self.warned = warned;
     }
 }
 
 /// Within the outline of a home's doors, and 4 m around it.
-#[cfg(feature = "testing")]
 fn ground(home: u32, pos: [f32; 3]) -> bool {
     let at = || doors().iter().filter(|d| d.home == home).filter_map(|d| d.at);
     at().next().is_some() && (0..3).all(|i| {
@@ -379,7 +369,6 @@ fn ground(home: u32, pos: [f32; 3]) -> bool {
 mod tests {
     use super::*;
 
-    #[cfg(feature = "testing")]
     #[test]
     fn the_ground_of_leaf_links_is_its_courtyard_and_not_the_street() {
         assert!(ground(0x504d_480c, [537.0, 2260.0, 3.5]));
