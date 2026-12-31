@@ -99,7 +99,8 @@ fn pick_cut(all: &[Stretch], clock: i64, cash: i64, fits: impl Fn(Snapshot) -> b
         (0..=last).rev().take_while(|&i| s.rows[i].clock == at).find_map(|i| {
             let lines = s.rows[..=i].iter().rev().find_map(|r| r.lines.clone())?;
             let saved = Snapshot::matched(&lines, s.rows[i].cash, cash).filter(|b| fits(*b))?;
-            Some((at, (lines, s.rows[i].cash, saved)))
+            // `set_back` writes its rows a little early: they count from `until` on.
+            Some((at.max(s.until.unwrap_or(at)), (lines, s.rows[i].cash, saved)))
         })
     }).max_by_key(|f| f.0).map(|f| f.1)
 }
@@ -413,6 +414,15 @@ mod tests {
         let load = |clock| pick_cut(&all, clock, 401_000, |_| true).unwrap().0;
         assert_eq!(load(1_000), [bank(3_000_000)], "from before the purchase");
         assert_eq!(load(1_010), [bank(1_999_900), "h 1".into()]);
+        // The last note from before is newer than the early time of the rows written at the setting back.
+        let f = folder("cut-back-close");
+        let mut j = Journal::new(&f);
+        j.loaded(900, 3_001_000, |_| Ok(())).unwrap();
+        j.now(1_000, 3_001_000, &[bank(3_000_000)]).unwrap();
+        j.now(1_020, 2_001_000, &[bank(2_000_000), "h 1".into()]).unwrap();
+        j.set_back(1_008, 2_000_900, Some(bank(1_999_900))).unwrap();
+        let all = read(&std::fs::read_to_string(f.join("journal.txt")).unwrap());
+        assert_eq!(pick_cut(&all, 1_010, 401_000, |_| true).unwrap().0, [bank(1_999_900), "h 1".into()]);
     }
 
     #[test]
