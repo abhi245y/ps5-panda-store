@@ -640,6 +640,8 @@ struct State {
     access: doors::Access,
     #[cfg(feature = "ps5")]
     keys: doors::own::Keys,
+    #[cfg(all(feature = "ps5", feature = "testing"))]
+    welcome: doors::own::Welcome,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -861,6 +863,8 @@ pub(crate) fn tick(image: usize, handler: usize) {
             session: (0, [0; 2]), access: doors::Access::default(),
             #[cfg(feature = "ps5")]
             keys: doors::own::Keys::default(),
+            #[cfg(all(feature = "ps5", feature = "testing"))]
+            welcome: doors::own::Welcome::default(),
         });
     }
     if let Some(s) = guard.as_mut() {
@@ -1136,6 +1140,8 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
             s.keys.tick(image, now, generation, pos, free, |key| {
                 ready && if is_deed(key) { owned(key) } else { WAYS.iter().position(|w| w.key == key).is_some_and(|i| has[i]) }
             });
+            #[cfg(feature = "testing")]
+            s.welcome.tick(image, now, me, pos, |key| ready && owned(key));
         }
         let owner_of_doors = owner.filter(|&i| !cfg!(feature = "ps5") || !matches!(WAYS[i].key, BELVILLE));
         if ready {
