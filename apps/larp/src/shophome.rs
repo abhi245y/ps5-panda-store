@@ -561,18 +561,20 @@ unsafe fn choose_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bo
     }
 }
 
-/// "8 hours, " from the clock's time to the full hour `wake`; the full day at the same time.
+/// "8 hours, " from the clock's time to the full hour `wake`; minutes when it is less than one.
 fn how_long(h: u32, m: u32, wake: u32) -> String {
-    let minutes = match (wake * 60 + 1440 - (h * 60 + m)) % 1440 { 0 => 1440, n => n };
-    match (minutes + 30) / 60 {
-        0 | 1 => "1 hour, ".into(),
-        n => format!("{n} hours, "),
+    match minutes_to(h, m, wake) {
+        1 => "1 minute, ".into(),
+        n @ 2..60 => format!("{n} minutes, "),
+        n @ 60..90 => format!("{} hour, ", n / 60),
+        n => format!("{} hours, ", (n + 30) / 60),
     }
 }
 
 #[test]
 fn the_sleep_line_says_how_long() {
-    assert_eq!([(9, 51, 9), (9, 16, 17), (23, 40, 7), (8, 50, 9), (8, 0, 8)].map(|(h, m, w)| how_long(h, m, w)), ["23 hours, ", "8 hours, ", "7 hours, ", "1 hour, ", "24 hours, "]);
+    assert_eq!([(9, 51, 9), (9, 16, 17), (23, 40, 7), (8, 40, 10), (7, 59, 9), (8, 59, 9), (8, 0, 8)].map(|(h, m, w)| how_long(h, m, w)),
+        ["23 hours, ", "8 hours, ", "7 hours, ", "1 hour, ", "1 hour, ", "1 minute, ", "24 hours, "]);
 }
 
 /// A place from the cells a native returns.

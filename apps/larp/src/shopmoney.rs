@@ -758,6 +758,11 @@ fn a_few_dollars_do_not_hide_an_account_of_the_same_bank() {
     counts = vec![(1, 2), (2, 2), (3, 100), (4, 7)];
     assert_eq!(found(109, &counts), None);
     assert_eq!(found(111, &counts), hers);
+    // The second bucket's $3 are hers alone, or $1 of hers and $2 of the other character's.
+    let kinds = [(1, 0x2645_7c8e, 9), (2, 0x7215_1ac3, 9), (3, 0x7215_1ac3, 8)];
+    let parents: Vec<_> = kinds.iter().map(|k| ([k.0; 4], k.1)).collect();
+    let cache: Vec<_> = kinds.iter().map(|k| ([k.0; 4], Some(Item { id: k.1, parent: [k.2; 4], guid: [k.0; 4], count: 1, slot: 0 }))).collect();
+    assert_eq!(bank_accounts([50, 3], &cash(&[(1, 50), (2, 1), (2, 3), (3, 2)]), &parents, &cache, false).map(|f| f.0), None);
 }
 
 /// The accounts that make up the title's bank figure, one bucket at a time:
@@ -836,16 +841,18 @@ fn bank_accounts([a, b]: [i64; 2], all: &[Item], parents: &[([u32; 4], u32)], ca
     // even if there is only one possible union of both buckets.
     if require_holder || picks.len() > 1 {
         let items: Vec<_> = accounts.iter().map(|(g, _)| cache.iter().find(|c| c.0 == *g).and_then(|c| c.1)).collect();
-        picks.clear();
+        let mut fit = Vec::new();
         for (ma, mb) in pairs {
-            if bank_pair_matches(ma, mb, &items)? && !picks.contains(&(ma | mb)) {
-                picks.push(ma | mb);
+            if bank_pair_matches(ma, mb, &items)? {
+                fit.push((ma, mb));
             }
         }
-        // All of these lie under one character's bank holder. One that leaves out an account of that holder only adds up because
-        // of a few dollars elsewhere: $4,820,301 + $3 + $1 + $1 is $4,820,301 + $3 + $2 as well.
-        let all = picks.clone();
-        picks.retain(|m| !all.iter().any(|o| o != m && o & m == *m));
+        // The first bucket's accounts lie under one character's bank holder. A choice that leaves out an account of that holder only
+        // adds up because of a few dollars elsewhere: $4,820,301 + $3 + $1 + $1 is $4,820,301 + $3 + $2 as well. (Of the second
+        // bucket's the holder is not known: there nothing is dropped.)
+        picks = fit.iter().filter(|(a, b)| !fit.iter().any(|(c, d)| d == b && c != a && c & a == *a)).map(|(a, b)| a | b).collect();
+        picks.sort_unstable();
+        picks.dedup();
     }
     let figure = format!("the title's bank figure {} (buckets {} + {})", money(a + b), money(a), money(b));
     static SAID: Mutex<Option<(i64, i64)>> = Mutex::new(None);
