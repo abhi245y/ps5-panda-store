@@ -991,7 +991,7 @@ fn dump(l: &List, picture: Option<std::path::PathBuf>) {
 
 /// The notice's ground and edge.
 fn edges(notice: &str, refused: bool) -> (u32, u32) {
-    match (refused, notice.contains(" is now yours")) {
+    match (refused, notice.contains(" is now yours") || notice.contains("PandaMart is yours")) {
         (true, _) => (0xff15_171c, WARN),
         (_, true) => (0xff12_2a1c, GREEN),
         _ => (0xff15_171c, 0x6a_6f78),
@@ -1040,6 +1040,7 @@ mod tests {
     #[test]
     fn only_a_purchase_is_green() {
         assert_eq!(edges("Star Point House is now yours, for $1,650,000.", false).1, GREEN);
+        assert_eq!(edges("Welcome back, Chairman. PandaMart is yours for $500,000,000.", false).1, GREEN);
         for n in ["$4,400 could not be returned.", "PandaMart could not save your purchases. Check the save folder and disk space.", "Buying a car."] {
             assert_eq!(edges(n, false).1, 0x6a_6f78, "{n}");
         }
