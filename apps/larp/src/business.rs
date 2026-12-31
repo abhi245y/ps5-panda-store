@@ -828,15 +828,19 @@ unsafe fn spot_line(image: usize, s: &mut State, me: [u64; 2], pos: [f32; 3], pr
     // On the PS5 a changed line comes in anew, with a sound: the amount offered stays for a quarter of an hour of the game, and
     // less than an hour's takings is not offered yet.
     if cfg!(feature = "ps5")
-        && let Some((_, amount, _)) = s.shown.filter(|&(j, a, t)| j == i && a > 0 && (t..t + DAY / 96).contains(&now) && a == takings(s, i, t))
+        && let Some((_, amount, _)) = s.shown.filter(|&(j, a, t)| j == i && a > 0 && (t..t + DAY / 96).contains(&now) && a == takings(s, i, t)
+            // A full safe earns nothing: its offer is as of now.
+            && a != takings(s, i, now))
     {
         return Some((d, format!("Hold Y   Collect {} from {}", money(i64::from(amount)), b.name)));
     }
-    let amount = offered(takings(s, i, now), upgrades::per_day(i));
+    let waiting = takings(s, i, now);
+    let amount = offered(waiting, upgrades::per_day(i));
     s.shown = Some((i, amount, now));
+    let some = if waiting > 0 { "less than an hour's takings" } else { "no takings yet" };
     Some((
         d,
-        if amount > 0 { format!("Hold Y   Collect {} from {}", money(i64::from(amount)), b.name) } else { format!("{} has no takings yet. It earns {} a day.", b.name, money(i64::from(upgrades::per_day(i)))) },
+        if amount > 0 { format!("Hold Y   Collect {} from {}", money(i64::from(amount)), b.name) } else { format!("{} has {some}. It earns {} a day.", b.name, money(i64::from(upgrades::per_day(i)))) },
     ))
 }
 
@@ -936,9 +940,13 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                 s.last[i] = clock;
             }
         }
+        let mut collected = false;
         if let Some(job) = s.job.take() {
             match crate::shopmoney::take(job.ticket) {
-                Some(o) => finish(s, job.what, &o, clock),
+                Some(o) => {
+                    collected = matches!(job.what, What::Collect { .. });
+                    finish(s, job.what, &o, clock);
+                }
                 None => s.job = Some(job),
             }
         }
@@ -990,6 +998,10 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
         let pressed = crate::shopprompt::pressed(Source::Business);
         let in_vehicle = call(image + IN_ANY_VEHICLE, &[me[0], me[1], 0, 0, 0])[0] & 0xff != 0;
         let line = if in_vehicle || menu::world_ms().is_none() { None } else { spot_line(image, s, me, pos, pressed) };
+        // Gone from the spot before the money came: told all the same.
+        if cfg!(feature = "ps5") && collected && line.is_none() && let Some((text, _)) = &s.said {
+            menu::status(text.clone());
+        }
         crate::shopprompt::offer(Source::Business, line);
         // LARP_BUSINESS_SPOTPROBE=1: 3 s after the player comes within 30 m
         // of a business, the nearest open-sky point at street height around
@@ -1143,7 +1155,7 @@ fn finish(s: &mut State, what: What, o: &crate::shopmoney::Outcome, clock: i64) 
                 } else {
                     format!("Collected {} from {}", money(got), b.name)
                 };
-                // On the PS5 both come in the same place: once is enough.
+                // On the PS5 both come in the same place: once is enough (`step`).
                 if !cfg!(feature = "ps5") {
                     menu::status(line.clone());
                 }

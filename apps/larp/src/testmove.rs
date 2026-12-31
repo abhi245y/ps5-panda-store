@@ -39,6 +39,8 @@ enum Stage {
     Held(u64),
     /// Looked at there; let go half a second later.
     Free(u64),
+    /// Let go since then; looked at once more.
+    Loose(u64),
 }
 
 struct State {
@@ -189,10 +191,13 @@ pub(crate) fn tick(image: usize, handler: usize) {
                 s.arrived = now.saturating_sub(since) >= HOLD_MS || s.now.as_ref().is_some_and(|m| there(at, m.to));
                 s.stage = Stage::Free(now_ms());
             }
-            Stage::Free(since) if now.saturating_sub(since) >= 500 + SETTLE_MS => {
-                s.stage = Stage::Idle;
+            Stage::Free(since) if now.saturating_sub(since) >= 500 => {
                 // The helper's letting go is lost now and then.
                 call(image + FREEZE, &[s.me[0], s.me[1], 0]);
+                s.stage = Stage::Loose(now_ms());
+            }
+            Stage::Loose(since) if now.saturating_sub(since) >= SETTLE_MS => {
+                s.stage = Stage::Idle;
                 let at = whereabouts(image, s.me);
                 match s.now.take() {
                     Some(m) if s.arrived && !fell(at, m.to) => tracing::info!("test move: there, at {at:.2?}"),

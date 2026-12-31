@@ -284,8 +284,8 @@ struct Choose {
     since: u64,
 }
 static CHOOSE: Mutex<Option<Choose>> = Mutex::new(None);
-/// The hour he wakes at, once chosen (taken by the sleep).
-static WAKE: Mutex<Option<u32>> = Mutex::new(None);
+/// The hour he wakes at and the minute of the day in which it was chosen (taken by the sleep).
+static WAKE: Mutex<Option<(u32, u32)>> = Mutex::new(None);
 
 /// "8:00 pm" from 20, 0.
 fn clock_text(h: u32, m: u32) -> String {
@@ -300,6 +300,13 @@ fn minutes_to(h: u32, m: u32, wake: u32) -> u32 {
     let to = wake * 60;
     let d = (to + 1440 - now) % 1440;
     if d == 0 { 1440 } else { d }
+}
+
+/// How long he sleeps at (h, m) until `wake`, chosen in minute `chosen` of the day. Lying down takes some minutes of the
+/// game: if `wake` has come by then, no whole day is added.
+fn sleeps(chosen: u32, h: u32, m: u32, wake: u32) -> u32 {
+    let gone = (h * 60 + m + 1440 - chosen) % 1440;
+    minutes_to(chosen / 60, chosen % 60, wake).saturating_sub(gone)
 }
 /// The camera while he lies (from, looking at): a set camera beyond the
 /// bed's foot, 0.9 m to one side, 1.5 m up, looking at the pillows; drawn by
@@ -537,7 +544,8 @@ unsafe fn choose_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bo
             *g = None;
             drop(g);
             hle::set_chooser(false);
-            *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = Some(wake);
+            let chosen = call(image + CLOCK_HOURS, &[])[0] as u32 % 24 * 60 + call(image + CLOCK_MINUTES, &[])[0] as u32 % 60;
+            *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = Some((wake, chosen));
             tracing::info!("home: sleep until {} chosen", clock_text(wake, 0));
             let bed_at = PROMPT_AT.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or(pos);
             if !start_lie(image, me, bed_at, owned, now) {
@@ -561,11 +569,10 @@ unsafe fn choose_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bo
     }
 }
 
-/// "8 hours, " from the clock's time to the full hour `wake`; minutes when it is less than one.
+/// "8 hours, " from the clock's time to the full hour `wake`.
 fn how_long(h: u32, m: u32, wake: u32) -> String {
     match minutes_to(h, m, wake) {
-        1 => "1 minute, ".into(),
-        n @ 2..60 => format!("{n} minutes, "),
+        1..60 => "less than an hour, ".into(),
         n @ 60..90 => format!("{} hour, ", n / 60),
         n => format!("{} hours, ", (n + 30) / 60),
     }
@@ -574,7 +581,7 @@ fn how_long(h: u32, m: u32, wake: u32) -> String {
 #[test]
 fn the_sleep_line_says_how_long() {
     assert_eq!([(9, 51, 9), (9, 16, 17), (23, 40, 7), (8, 40, 10), (7, 59, 9), (8, 59, 9), (8, 0, 8)].map(|(h, m, w)| how_long(h, m, w)),
-        ["23 hours, ", "8 hours, ", "7 hours, ", "1 hour, ", "1 hour, ", "1 minute, ", "24 hours, "]);
+        ["23 hours, ", "8 hours, ", "7 hours, ", "1 hour, ", "1 hour, ", "less than an hour, ", "24 hours, "]);
 }
 
 /// A place from the cells a native returns.
@@ -1081,9 +1088,9 @@ unsafe fn act(image: usize, me: [u64; 2], kind: Kind) -> String {
         };
         let line = match kind {
             Kind::Bed => match WAKE.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                Some(wake) => {
+                Some((wake, chosen)) => {
                     let (h, m) = (call(image + CLOCK_HOURS, &[])[0] as u32 % 24, call(image + CLOCK_MINUTES, &[])[0] as u32 % 60);
-                    let d = minutes_to(h, m, wake);
+                    let d = sleeps(chosen, h, m, wake);
                     call(image + ADD_TO_CLOCK_TIME, &[u64::from(d / 60), u64::from(d % 60), 0]);
                     heal();
                     tracing::info!("home: slept from {} until {} ({} min)", clock_text(h, m), clock_text(wake, 0), d);
@@ -1137,7 +1144,7 @@ unsafe fn act(image: usize, me: [u64; 2], kind: Kind) -> String {
 
 #[cfg(test)]
 mod alarm_tests {
-    use super::{clock_text, minutes_to};
+    use super::{clock_text, minutes_to, sleeps};
 
     #[test]
     fn loft_bed_does_not_take_the_bungalow_entrance_prompt() {
@@ -1185,6 +1192,10 @@ mod alarm_tests {
         assert_eq!(minutes_to(7, 0, 7), 1440);
         // 23:30, wake at 06:00: 6 h 30 min, over midnight.
         assert_eq!(minutes_to(23, 30, 6), 390);
+        // Chosen at 08:59 for 09:00, asleep at 09:00 or later: not a day more.
+        assert_eq!([(8, 59), (9, 0), (9, 3)].map(|(h, m)| sleeps(539, h, m, 9)), [1, 0, 0]);
+        // Chosen at 23:58 for 08:00, asleep at 00:02; a whole day chosen stays one.
+        assert_eq!((sleeps(1438, 0, 2, 8), sleeps(420, 7, 4, 7)), (478, 1436));
     }
 }
 
