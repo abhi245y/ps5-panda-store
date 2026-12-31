@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- PandaMart itself can be bought. Asked for by paperrolla666 in pull request 10.
+- If only a part of its price was taken and could not be put back at once, that money is still given back. Before, the player was only told to look at the balance.
+- The bribes' "Loading" row looked for a part under a wrong name.
+
 ## 0.1.0-alpha.2 (29 December 2026)
 
 - A patched game 01.002.001 is no longer refused. The mod looks whether at least nine tenths of the game's data and code, and all functions it uses, are as in our copy. The log names what differs.

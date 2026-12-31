@@ -12,12 +12,13 @@ This is an early test version, so errors can happen. Please keep your own backup
 - Buy garages. There are 17.
 - Buy homes. There are 26. Nine of them open by their own doors. At the others you hold Triangle at the door.
 - Buy businesses that earn money for every day of the game. There are 14. You can collect the money at the place by holding Triangle.
+- Buy PandaMart itself, if you have $500,000,000 of story money. It pays into BuckMe for every full day of the game.
 
 ## What has been tried
 
 On a PS5 these have worked: buying cars, garages, 14 homes and one business share at the exact price; cars, garages and homes still there after a restart; calling the bought car with the phone; money from the business; going into eight homes and one garage; the menu.
 
-Nobody has gone into these 17 homes yet: Bayside Apartment, Key Lento House, Key Lento Beach House, Watson Bay House, Vice Seven Condo, Vice Seven Sky Loft, Port Gellhorn Motel Suite, Star Point House, Little Cuba Upstairs, Starfish Island Mansion, Lake Tallaloko Bungalow, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. Also not tried: most garages and businesses, and upgrades of a business. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
+Nobody has gone into these 17 homes yet: Bayside Apartment, Key Lento House, Key Lento Beach House, Watson Bay House, Vice Seven Condo, Vice Seven Sky Loft, Port Gellhorn Motel Suite, Star Point House, Little Cuba Upstairs, Starfish Island Mansion, Lake Tallaloko Bungalow, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. Also not tried: most garages and businesses, upgrades of a business, and buying PandaMart itself. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
 
 ## Known problem
 
@@ -25,7 +26,7 @@ On 28 December 2026, our test PS5 (system software 13.00) crashed once after the
 
 ## Not in this version
 
-The app on the game's own phone, furniture, staff, pets, guards, services, boats, aircraft, building your own house, buying PandaMart itself and a button that sets a waypoint. The markers on the map show you the places.
+The app on the game's own phone, furniture, staff, pets, guards, services, boats, aircraft, building your own house and a button that sets a waypoint. The markers on the map show you the places.
 
 ## What you need
 

@@ -84,7 +84,7 @@ fn words(text: &str) -> String {
     let mut s = text.to_owned();
     for (from, to) in [("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press X "), (" on your phone", ""), ("phonemod.log", "/data/pandamart/ps5-panda-store.log"), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "..."),
         // What the PS5 does not offer yet.
-        ("Find the airfield under Garages. ", ""), ("Own a business to open the Drugs tab. ", ""), (", or buy PandaMart itself", "")] {
+        ("Find the airfield under Garages. ", ""), ("Own a business to open the Drugs tab. ", "")] {
         s = s.replace(from, to);
     }
     s
@@ -1149,8 +1149,8 @@ mod tests {
         // The game's garages, but none with a door of the mod's, and all of its homes that have a way in.
         let (garages, homes): (Vec<u32>, Vec<u32>) = crate::shop::HOUSES.iter().filter(|k| works(Some(**k))).partition(|k| crate::shop::own_garage(**k));
         assert!(garages.len() == 17 && garages.contains(&0x54b8_0379) && homes.len() == 9 && homes.contains(&0x3bbf_01dd) && homes.contains(&0x398a_64a7), "{garages:x?} {homes:x?}");
-        // The businesses, but not PandaMart itself.
-        assert!(crate::business::BUSINESSES.iter().all(|b| works(Some(b.key))) && !works(Some(larp_hle::settings::shop::PANDAMART)));
+        // The businesses, PandaMart itself too.
+        assert!(crate::business::BUSINESSES.iter().all(|b| works(Some(b.key))) && works(Some(larp_hle::settings::shop::PANDAMART)));
         // The homes that only the mod keeps, with its door or with their own.
         assert!(crate::shopentry::DEED_KEYS.iter().copied().chain(crate::shopentry::OWN_DOORS.iter().map(|h| h.key)).all(|k| works(Some(k))));
         for k in [0x1d28_5cdb, 0x3bb3_ec12, 0xbb1c_2bf6, 0x846a_e545, crate::shoprooms::hangar::AIRFIELD, crate::shop::HOMES[0]] {

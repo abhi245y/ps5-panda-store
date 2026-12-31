@@ -42,6 +42,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | Going into these 17 homes: Bayside Apartment, Key Lento House, Key Lento Beach House, Watson Bay House, Vice Seven Condo, Vice Seven Sky Loft, Port Gellhorn Motel Suite, Star Point House, Little Cuba Upstairs, Starfish Island Mansion, Lake Tallaloko Bungalow, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. |
 | Most garages and businesses. |
 | Business upgrades. |
+| Buying PandaMart itself ($500,000,000 of story money). It pays $2,500,000 for every full day of the game into BuckMe. |
 | Motorbikes and service vehicles. |
 | A real controller. The tests pressed the buttons with a program. |
 | Other system software. |
@@ -55,7 +56,6 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | Furniture, staff, pets, guards and services. |
 | Boats and aircraft. |
 | Building a house. |
-| Buying PandaMart itself. |
 | A waypoint button. |
 | Nine homes have no photograph. |
 | The mod gives no warning when a home lies in an area that the police guard in the story. |
@@ -165,6 +165,8 @@ The mod does not warn you when police guard the area around a home in the story.
 ### Garages and businesses
 
 A garage gives you spots for vehicles. A business earns money for every day of the game. To collect the money, go to the business and hold Triangle.
+
+PandaMart itself is also for sale, on the Businesses page. It has no place in the world: its money goes into BuckMe. The menu asks a second time before you buy it.
 
 ### Save
 
