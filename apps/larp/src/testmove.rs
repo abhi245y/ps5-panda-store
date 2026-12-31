@@ -191,6 +191,8 @@ pub(crate) fn tick(image: usize, handler: usize) {
             }
             Stage::Free(since) if now.saturating_sub(since) >= 500 + SETTLE_MS => {
                 s.stage = Stage::Idle;
+                // The helper's letting go is lost now and then.
+                call(image + FREEZE, &[s.me[0], s.me[1], 0]);
                 let at = whereabouts(image, s.me);
                 match s.now.take() {
                     Some(m) if s.arrived && !fell(at, m.to) => tracing::info!("test move: there, at {at:.2?}"),
