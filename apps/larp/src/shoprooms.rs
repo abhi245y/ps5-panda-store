@@ -675,7 +675,8 @@ unsafe fn with_program_here<R>(image: usize, prog: usize, f: impl FnOnce() -> R)
 /// entry in the script context's table follows it: whoever goes on reading the first place reads what the
 /// game has put there since, another script's task among it. TASK_PIN (0x3403770) adds to the table at
 /// +0x15a0: its entries at +8, their size at +0x14. A pin is 8 << 28, the context's number << 28 and the
-/// entry << 4; an entry in use has a 1 in its top byte, above the address.
+/// entry << 4. The top byte of an entry says how often it is held: 0xff is free, and a task that the
+/// game holds already gets a 2.
 #[cfg(feature = "ps5")]
 fn held_task(image: usize, pin: u32) -> Option<usize> {
     let context = read_u64(script_block(image)? + crate::modaddr::SCRIPT_CONTEXT)? as usize;
@@ -692,7 +693,7 @@ fn held_entry(pin: u32, entries: usize, size: u32) -> Option<usize> {
 /// The address in an entry that is in use.
 #[cfg(feature = "ps5")]
 fn held_at(entry: u64) -> Option<usize> {
-    (entry >> 56 & 1 == 1 && entry << 8 != 0).then_some((entry & 0x00ff_ffff_ffff_ffff) as usize)
+    ((1..0xff).contains(&(entry >> 56)) && entry << 8 != 0).then_some((entry & 0x00ff_ffff_ffff_ffff) as usize)
 }
 
 #[cfg(all(test, feature = "ps5"))]
@@ -704,8 +705,8 @@ fn a_pins_entry_says_where_its_task_is_now() {
     assert_eq!(held_entry(0xb000_0850, 0, 8), None);
     assert_eq!(held_entry(0xb000_0850, 0x1000, 0), None);
     assert_eq!(held_at(0x0100_0010_31bb_49c8), Some(0x10_31bb_49c8));
-    // A free one has the number of the next free one.
-    assert_eq!(held_at(0x86), None);
+    assert_eq!(held_at(0x0200_0010_31bb_49c8), Some(0x10_31bb_49c8));
+    assert_eq!((held_at(0xffff_0000_0000_0086), held_at(0x10_31bb_49c8)), (None, None));
     assert_eq!(held_at(0x0100_0000_0000_0000), None);
 }
 
