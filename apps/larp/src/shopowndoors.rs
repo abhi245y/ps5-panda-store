@@ -344,15 +344,14 @@ impl Welcome {
         };
         // SAFETY: by contract; the arguments as in shopbribes.rs and shopairport.rs.
         let ask = |native: Addr, with: &[u64]| unsafe { call(image + native, with)[0] };
-        let warned = ask(natives[0], &[me[0], me[1], 0, 0]) as u32 == WARNING;
+        let warned = || ask(natives[0], &[me[0], me[1], 0, 0]) as u32 == WARNING;
         let clean = || ask(natives[1], &me) as i32 == 0 && ask(natives[2], &me) as i32 == 0 && ask(natives[3], &[me[0], me[1], 0, 0]) as i32 == -1;
-        if warned && clean() {
-            ask(natives[4], &me);
-            if !self.warned {
-                tracing::info!("welcome: the guards of {} let their owner be, at {pos:.1?}", home.name);
-            }
+        let now_warned = warned();
+        // Asked again and declined with the game standing still: a crime of this very moment is not wiped away.
+        if now_warned && crate::shop::in_one_go(|| warned() && clean() && { ask(natives[4], &me); true }) && !self.warned {
+            tracing::info!("welcome: the guards of {} let their owner be, at {pos:.1?}", home.name);
         }
-        self.warned = warned;
+        self.warned = now_warned;
     }
 }
 
