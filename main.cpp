@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "include/gtm_bridge.h"
+#include "patches/all_gameplay_subsystems.h"
 
 extern "C" int ps5debug_ng_check_attached();
 extern void init_businesses();
@@ -42,9 +43,10 @@ int main() {
     init_web_companion_bridge();
     panda_store_main_loop();
     (void)g_imageBase;
+    (void)pandamart::ps5::all_gameplay::ENABLED_GAMEPLAY_PART_COUNT;
 #ifdef __PS5__
     ps5_notify_request_t req{};
-    const char* banner = "PandaMart PS5 (01.002.001) Active: 17/17 Modules · 20 Menu Items";
+    const char* banner = "PandaMart PS5 (01.002.001) Active: 24/24 Gameplay Subsystems · L1+Down";
     strncpy(req.message, banner, sizeof(req.message) - 1);
     sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
 #endif
