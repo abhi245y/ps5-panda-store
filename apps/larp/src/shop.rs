@@ -1028,6 +1028,13 @@ fn part(name: &'static &'static str) -> bool {
     on
 }
 
+/// The tests that look at what is owed run one after the other.
+#[cfg(all(test, feature = "ps5"))]
+pub(crate) fn owed_alone() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// What is owed, taken out.
 #[cfg(all(test, feature = "ps5"))]
 pub(crate) fn owed_now() -> Option<(u32, u32, [u64; 3])> {
@@ -2225,10 +2232,10 @@ pub(crate) fn own_home(key: u32) -> bool {
     HOUSES.contains(&key) && WAYS.iter().any(|w| w.key == key && w.made.is_some()) || DEED_KEYS.contains(&key) || OWN_DOORS.iter().any(|h| h.key == key)
 }
 
-/// What the PS5's menu sells so far. Of the businesses the 14 places in the world, not PandaMart itself.
+/// What the PS5's menu sells so far. Of the businesses the 14 places in the world and PandaMart itself, which has no place.
 #[cfg(feature = "ps5")]
 pub(crate) fn sells(key: u32) -> bool {
-    road_vehicle(key) || own_garage(key) || own_home(key) || crate::business::is_business(key) && key != menu::PANDAMART
+    road_vehicle(key) || own_garage(key) || own_home(key) || crate::business::is_business(key)
         || crate::business::upgrades::of_business(key)
 }
 
@@ -4968,7 +4975,7 @@ mod purchase_tests {
         for h in crate::shopentry::OWN_DOORS {
             assert!(sells(h.key) && crate::shopentry::is_deed(h.key) && home_price(h.key).is_some_and(|p| p > 0), "{}", h.name);
         }
-        assert!(sells(joaat(b"larp_business_salon_belle")) && !sells(menu::PANDAMART));
+        assert!(sells(joaat(b"larp_business_salon_belle")) && sells(menu::PANDAMART));
         for key in [crate::shopisland::KEY, med::KEY, crate::shoprooms::gallery::KEY, hangar::AIRFIELD, crate::shopentry::PEGASSI_GARAGE] {
             assert!(!sells(key), "{key:08x}");
         }

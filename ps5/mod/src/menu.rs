@@ -84,7 +84,7 @@ fn words(text: &str) -> String {
     let mut s = text.to_owned();
     for (from, to) in [("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press X "), (" on your phone", ""), ("phonemod.log", "/data/pandamart/ps5-panda-store.log"), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "..."),
         // What the PS5 does not offer yet.
-        ("Find the airfield under Garages. ", ""), ("Own a business to open the Drugs tab. ", ""), (", or buy PandaMart itself", "")] {
+        ("Find the airfield under Garages. ", ""), ("Own a business to open the Drugs tab. ", "")] {
         s = s.replace(from, to);
     }
     s
@@ -745,19 +745,19 @@ fn left_out(image: usize, st: &mut State, act: u32, now: u64) -> bool {
             tracing::info!("menu: a press on \"{}\" is left out: the page was another player's", shop::phone_app().2);
             return true;
         }
-        st.asked = now;
     }
     false
 }
 
 /// Gives the pages these keys. What they ask for with it is the wish of the player whose page it is.
-fn input(st: &State, keys: u32) {
+fn input(st: &mut State, keys: u32, now: u64) {
     if !FIRST_READ.load(Relaxed) && keys & key::BACK == 0 {
         return;
     }
     let before = shop::asked();
     app::input(keys);
     if !before && shop::asked() {
+        st.asked = now;
         crate::shop::pressed(st.drawn_for);
     }
 }
@@ -814,7 +814,7 @@ fn by_hand(image: usize, st: &mut State, p: &super::pad::Pad, now: u64) {
         st.hands.forget(hands::CROSS);
     }
     for buttons in st.hands.down(pressed, held) {
-        input(st, hands::keys(buttons));
+        input(st, hands::keys(buttons), now);
     }
     // The circle on the first page closes it.
     p.want.store(u32::from(app::is_open()), Release);
@@ -879,7 +879,7 @@ pub(crate) fn tick(image: usize) {
             if left_out(image, &mut st, act, now) {
                 act = 0;
             }
-            input(&st, act);
+            input(&mut st, act, now);
             // Let go again at once: a key held would repeat.
             app::input(0);
         }
@@ -991,7 +991,7 @@ fn dump(l: &List, picture: Option<std::path::PathBuf>) {
 
 /// The notice's ground and edge.
 fn edges(notice: &str, refused: bool) -> (u32, u32) {
-    match (refused, notice.contains(" is now yours")) {
+    match (refused, notice.contains(" is now yours") || notice.contains("PandaMart is yours")) {
         (true, _) => (0xff15_171c, WARN),
         (_, true) => (0xff12_2a1c, GREEN),
         _ => (0xff15_171c, 0x6a_6f78),
@@ -1040,6 +1040,7 @@ mod tests {
     #[test]
     fn only_a_purchase_is_green() {
         assert_eq!(edges("Star Point House is now yours, for $1,650,000.", false).1, GREEN);
+        assert_eq!(edges("Welcome back, Chairman. PandaMart is yours for $500,000,000.", false).1, GREEN);
         for n in ["$4,400 could not be returned.", "PandaMart could not save your purchases. Check the save folder and disk space.", "Buying a car."] {
             assert_eq!(edges(n, false).1, 0x6a_6f78, "{n}");
         }
@@ -1149,8 +1150,8 @@ mod tests {
         // The game's garages, but none with a door of the mod's, and all of its homes that have a way in.
         let (garages, homes): (Vec<u32>, Vec<u32>) = crate::shop::HOUSES.iter().filter(|k| works(Some(**k))).partition(|k| crate::shop::own_garage(**k));
         assert!(garages.len() == 17 && garages.contains(&0x54b8_0379) && homes.len() == 9 && homes.contains(&0x3bbf_01dd) && homes.contains(&0x398a_64a7), "{garages:x?} {homes:x?}");
-        // The businesses, but not PandaMart itself.
-        assert!(crate::business::BUSINESSES.iter().all(|b| works(Some(b.key))) && !works(Some(larp_hle::settings::shop::PANDAMART)));
+        // The businesses, PandaMart itself too.
+        assert!(crate::business::BUSINESSES.iter().all(|b| works(Some(b.key))) && works(Some(larp_hle::settings::shop::PANDAMART)));
         // The homes that only the mod keeps, with its door or with their own.
         assert!(crate::shopentry::DEED_KEYS.iter().copied().chain(crate::shopentry::OWN_DOORS.iter().map(|h| h.key)).all(|k| works(Some(k))));
         for k in [0x1d28_5cdb, 0x3bb3_ec12, 0xbb1c_2bf6, 0x846a_e545, crate::shoprooms::hangar::AIRFIELD, crate::shop::HOMES[0]] {

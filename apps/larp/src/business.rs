@@ -1088,15 +1088,15 @@ fn finish_purchase(s: &mut State, i: usize, price: u32, who: [u64; 3], o: &crate
     }
     if o.charged_some() {
         tracing::warn!("business: {name} payment mismatch: cash {before} -> {after}, expected {}", money(i64::from(price)));
-        // A refunded or incomplete charge cannot transfer the company.
-        if i == COMPANY {
-            return format!("PandaMart not bought. Check your balance before retrying. Net charge {}.", money(-o.delta()));
-        }
         // A part was taken and could not all be put back: the rest is owed, as for a vehicle.
         if cfg!(feature = "ps5") {
             let left = (-o.delta()).min(i64::from(price)) as u32;
             crate::shop::owe(account(i).0, left, who);
             return format!("{name} not bought: {}. Your {} is coming back.", o.why(), money(i64::from(left)));
+        }
+        // A refunded or incomplete charge cannot transfer the company.
+        if i == COMPANY {
+            return format!("PandaMart not bought. Check your balance before retrying. Net charge {}.", money(-o.delta()));
         }
         // Preserve the storefront policy when a native refund falls short.
         return transfer(s, i, clock, Some(-o.delta()));
@@ -1337,6 +1337,7 @@ mod daily_tests {
     #[test]
     fn a_business_paid_in_part_is_not_given_and_the_rest_comes_back() {
         use crate::shopmoney::{CHANGED, NOT_SEEN, Outcome};
+        let _one = crate::shop::owed_alone();
         let mut s = State::default();
         let exact = Outcome { ask: Ask::Charge(25_000), state: Some(5), code: 0, before: 80_000, after: 55_000 };
         for (o, left) in [(Outcome { state: Some(6), after: 79_900, ..exact }, 100), (Outcome { after: 54_000, ..exact }, 25_000)] {
@@ -1351,6 +1352,12 @@ mod daily_tests {
         }
         assert!(finish_purchase(&mut s, 0, 25_000, [1, 2, 3], &exact, DAY).contains("is now yours") && s.owned[0]);
         assert_eq!(crate::shop::owed_now(), None);
+        // PandaMart itself: the same, with its larger sum.
+        let price = company_price();
+        let part = Outcome { ask: Ask::Charge(price), state: Some(6), code: 0, before: 900_000_000, after: 899_600_000 };
+        let text = finish_purchase(&mut s, COMPANY, price, [1, 2, 3], &part, DAY);
+        assert!(text.contains("not bought") && text.contains("is coming back") && !s.owned[COMPANY], "{text}");
+        assert_eq!(crate::shop::owed_now(), Some((menu::PANDAMART, 400_000, [1, 2, 3])));
         // Takings whose end nobody saw are not said to be collected, and not paid again.
         s.unpaid[0] = 700;
         let income = Outcome { ask: Ask::Income(700), state: Some(5), code: NOT_SEEN, before: 0, after: 700 };
@@ -1381,7 +1388,11 @@ mod daily_tests {
         let paid = Outcome { ask: Ask::Charge(price), state: Some(5), code: 0, before: 800_000_000, after: 300_000_000 };
         let refused = Outcome { state: Some(6), after: paid.before, ..paid };
         for failed in [refused, Outcome { after: paid.before - 1, ..paid }] {
+            #[cfg(feature = "ps5")]
+            let _one = crate::shop::owed_alone();
             assert!(finish_purchase(&mut s, COMPANY, price, [0; 3], &failed, DAY).contains("not bought"));
+            #[cfg(feature = "ps5")]
+            assert_eq!(crate::shop::owed_now().map(|o| o.1), (failed.after != paid.before).then_some(1));
             assert!(!s.owned[COMPANY]);
             assert!(account_lines(&s).is_empty());
             assert_eq!(balance(&s, COMPANY, DAY * 2), Takings::default());

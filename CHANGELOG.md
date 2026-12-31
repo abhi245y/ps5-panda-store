@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- PandaMart itself can be bought. Asked for by paperrolla666 in pull request 10. Tried on a PS5 (system software 13.00): the exact price, the daily money, and still owned with the full balance after a restart.
+- If only a part of its price was taken and could not be put back at once, that money is still given back. Before, the player was only told to look at the balance.
+- BuckMe money above $400,000 is still there after a save is loaded. The game cuts BuckMe to that amount when it loads; the mod now writes the balance down and puts it back. Tried on a PS5: $2,501,601 came back to the dollar after a restart.
+- The second press on "Confirm purchase" counts at once, not only after a second.
+- The bribes' "Loading" row looked for a part under a wrong name.
+
 ## 0.1.0-alpha.2 (29 December 2026)
 
 - A patched game 01.002.001 is no longer refused. The mod looks whether at least nine tenths of the game's data and code, and all functions it uses, are as in our copy. The log names what differs.
@@ -16,7 +24,7 @@ Works in tests on a PS5 (system software 13.00, GTA VI 01.002.001):
 - Buy cars, garages, 14 homes and one business share at the exact price.
 - The bought car comes by the game's own phone (Scooter Bros, My Vehicles, Request).
 - Money from the business.
-- Go into eight homes and one garage. The wait at the door is gone (it was 8 seconds).
+- Go into seven homes and one garage. (This list first said eight. That counted Pegassi Penthouse, which our finished save already owned without the mod.) The wait at the door is gone (it was 8 seconds).
 - A menu with prices, details and photographs, opened with R3 and down.
 - My Vehicles lists the vehicles that are yours, also those standing outside.
 

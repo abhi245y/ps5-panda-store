@@ -62,9 +62,9 @@ pub(crate) mod due;
 static JOURNAL: Mutex<Option<journal::Journal>> = Mutex::new(None);
 #[cfg(all(feature = "ps5", feature = "split"))]
 static LOOKED: Mutex<Option<(i64, Instant, [u64; 2], Option<[u32; 4]>)>> = Mutex::new(None);
-/// Clock and cash of the world in play when it was first seen: its state is taken seconds later, and they go on.
+/// Clock, cash stacks and player of the world in play when it was first seen: its state is taken seconds later, and they go on.
 #[cfg(all(feature = "ps5", feature = "split"))]
-static FIRST: Mutex<Option<(i64, i64, [u64; 3])>> = Mutex::new(None);
+static FIRST: Mutex<Option<(i64, Vec<crate::shop::Item>, [u64; 3])>> = Mutex::new(None);
 #[cfg(all(feature = "ps5", feature = "split"))]
 static WORLDS: AtomicU64 = AtomicU64::new(0);
 
@@ -85,7 +85,7 @@ unsafe fn worlds(image: usize, inventory: u32, me: [u64; 2]) -> u64 {
     // Both in one go: no payment comes between them.
     let first = || {
         // SAFETY: by contract.
-        let seen = crate::shop::in_one_go(|| unsafe { (crate::shopclock::epoch(image), crate::shopmoney::total(&crate::shopmoney::stacks(image, inventory)), crate::shop::who(image)) });
+        let seen = crate::shop::in_one_go(|| unsafe { (crate::shopclock::epoch(image), crate::shopmoney::stacks(image, inventory), crate::shop::who(image)) });
         *FIRST.lock().unwrap_or_else(|e| e.into_inner()) = Some(seen);
     };
     // Not to be read for a moment: the one before stays.
@@ -107,8 +107,7 @@ unsafe fn worlds(image: usize, inventory: u32, me: [u64; 2]) -> u64 {
     if only_clock {
         tracing::info!("mod state: the game set its clock back from {was} to {clock}: the same world goes on");
         // SAFETY: by contract.
-        let (clock, cash) = unsafe { moment(image, inventory) };
-        set_back(clock, cash);
+        set_back(unsafe { moment(image, inventory) });
     }
     let other = things || !only_clock && journal::another_world(was, clock, gone, minute, them == me);
     if other || journal::another_world(was, clock, gone, minute, false) {
@@ -126,17 +125,26 @@ unsafe fn worlds(image: usize, inventory: u32, me: [u64; 2]) -> u64 {
 /// # Safety
 /// As `tick`.
 #[cfg(all(feature = "ps5", feature = "split"))]
-unsafe fn from_journal(image: usize, cash: i64) -> Result<Slot, String> {
+unsafe fn from_journal(image: usize, inventory: u32, all: &[crate::shop::Item]) -> Result<Slot, String> {
     let folder = crate::ps5::FOLDER_HERE.get().ok_or("no folder")?;
     // SAFETY: by contract.
-    let (clock, cash, who) = FIRST.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_else(|| unsafe { (crate::shopclock::epoch(image), cash, crate::shop::who(image)) });
+    let (clock, first, who) = FIRST.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_else(|| unsafe { (crate::shopclock::epoch(image), all.to_vec(), crate::shop::who(image)) });
+    let cash = crate::shopmoney::total(&first);
     let mut journal = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
-    let (lines, sure) = journal.get_or_insert_with(|| journal::Journal::new(Path::new(folder))).loaded(clock, cash, |l| crate::shoprooms::hangar::Hangar::parse(l).map(drop).map_err(Into::into)).map_err(|e| format!("journal.txt: {e}"))?;
+    let journal = journal.get_or_insert_with(|| journal::Journal::new(Path::new(folder)));
+    let good = |l: &[String]| crate::shoprooms::hangar::Hangar::parse(l).map(drop).map_err(Into::into);
+    // Whether it was cut is asked of the stacks that `cash` is the sum of. If BuckMe has moved since, `restore` refuses: then
+    // nothing is written, and the save can be loaded again.
+    // SAFETY: by contract; `apply` asks the same once more, which only looks when it is done.
+    let put_back = |b: crate::shopmoney::buckme::Snapshot| unsafe { b.restore(image, inventory, all) };
+    let (lines, sure) = journal.load(clock, cash, good, |b| b.fits(&first), put_back).map_err(|e| format!("journal.txt: {e}"))?;
     tracing::info!("mod state: the world's clock is {clock}, its cash {cash}: {} lines of the journal{}", lines.len(), if sure { "" } else { ", NOT SURE: no state was noted with this cash at that time" });
+    // What follows goes by the money there is now.
+    let (cash, buckme) = journal.cut.map_or((cash, None), |(before, saved)| (before, Some(saved)));
     let hangar = crate::shoprooms::hangar::Hangar::parse(&lines).map_err(|why| format!("journal.txt: {why}"))?;
     crate::shop::other_world();
     due::loaded(&lines, clock, cash, who);
-    Ok(Slot { lines, hangar, sampled: sure, ..Slot::default() })
+    Ok(Slot { lines, buckme, hangar, sampled: sure, ..Slot::default() })
 }
 
 const VERSION: u32 = 3;
@@ -241,21 +249,28 @@ fn owners_lines() -> Vec<String> {
     lines
 }
 
-/// The clock and the money of this moment.
+/// The clock, the money and the BuckMe line of this moment.
+#[cfg(all(feature = "ps5", feature = "split"))]
+type Moment = (i64, i64, Option<String>);
+
+/// Taken in one go: no payment comes between them.
 ///
 /// # Safety
 /// As `tick`.
 #[cfg(all(feature = "ps5", feature = "split"))]
-unsafe fn moment(image: usize, inventory: u32) -> (i64, i64) {
+unsafe fn moment(image: usize, inventory: u32) -> Moment {
     // SAFETY: by contract.
-    crate::shop::in_one_go(|| unsafe { (crate::shopclock::epoch(image), crate::shopmoney::total(&crate::shopmoney::stacks(image, inventory))) })
+    crate::shop::in_one_go(|| unsafe {
+        let all = crate::shopmoney::stacks(image, inventory);
+        (crate::shopclock::epoch(image), crate::shopmoney::total(&all), crate::shopmoney::buckme::sample(image, inventory, &all))
+    })
 }
 
 /// Writes the lines of the open purchases into the journal at once, beside the state as it was last noted: no owner is
 /// asked, so its lock may be held. False: it is not on the disk.
 #[cfg(all(feature = "ps5", feature = "split"))]
-fn note(clock: i64, cash: i64, lines: &[String]) -> bool {
-    let done = JOURNAL.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|j| j.only(clock, cash, "due ", lines));
+fn note((clock, cash, bank): Moment, lines: &[String]) -> bool {
+    let done = JOURNAL.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|j| j.only(clock, cash, bank, "due ", lines));
     if let Some(Err(e)) = &done {
         tracing::warn!("mod state: the journal was not written: {e}");
         WRITE_FAILED.store(true, Ordering::Release);
@@ -263,10 +278,10 @@ fn note(clock: i64, cash: i64, lines: &[String]) -> bool {
     matches!(done, Some(Ok(true)))
 }
 
-/// The journal learns that the clock was set back to `clock`, with `cash` in the world then.
+/// The journal learns that the clock was set back, and what the world has now.
 #[cfg(all(feature = "ps5", feature = "split"))]
-fn set_back(clock: i64, cash: i64) {
-    if let Some(Err(e)) = JOURNAL.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|j| j.set_back(clock, cash)) {
+fn set_back((clock, cash, bank): Moment) {
+    if let Some(Err(e)) = JOURNAL.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|j| j.set_back(clock, cash, bank)) {
         tracing::warn!("mod state: the journal was not written: {e}");
         WRITE_FAILED.store(true, Ordering::Release);
     }
@@ -618,7 +633,7 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
     let loaded = load_slot(seen.as_ref(), cash);
     // SAFETY: as this function.
     #[cfg(all(feature = "ps5", feature = "split"))]
-    let loaded = unsafe { from_journal(image, cash.unwrap_or(0)) };
+    let loaded = unsafe { from_journal(image, inventory, &all) };
     let mut valid = loaded.is_ok();
     let mut slot = loaded.unwrap_or_else(|why| {
         tracing::warn!("mod state: {why}; writes blocked until another slot is loaded");
@@ -904,6 +919,11 @@ fn the_stacks_are_counted_again_when_the_money_changes() {
 unsafe fn sample(image: usize, inventory: u32, all: &[crate::shop::Item]) {
     let cash = crate::shopmoney::total(all);
     let mut lines = owners_lines();
+    // SAFETY: by contract.
+    let bank = unsafe { crate::shopmoney::buckme::sample(image, inventory, all) };
+    // Before the owners' lines: those of a purchase under way stay last (`note`).
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    lines.splice(0..0, bank);
     #[cfg(all(feature = "ps5", feature = "split"))]
     if let Some(j) = JOURNAL.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         // SAFETY: by contract.
@@ -917,8 +937,8 @@ unsafe fn sample(image: usize, inventory: u32, all: &[crate::shop::Item]) {
             }
         }
     }
-    // SAFETY: by contract.
-    lines.extend(unsafe { crate::shopmoney::buckme::sample(image, inventory, all) });
+    #[cfg(not(all(feature = "ps5", feature = "split")))]
+    lines.extend(bank);
     let mut points = POINTS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(p) = points.last_mut().filter(|p| p.cash == cash && p.lines == lines) {
         p.at = Instant::now();
