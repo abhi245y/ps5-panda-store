@@ -743,6 +743,23 @@ fn bank_reload_equal_balances() {
     assert_eq!(bank_pair_matches(0b01101, 0b10000, &items), None);
 }
 
+#[test]
+fn a_few_dollars_do_not_hide_an_account_of_the_same_bank() {
+    // As on the PS5 after two nights: four accounts of hers under one holder, one of them with many stacks, and the other character's.
+    let kinds = [(1, 0x2645_7c8e, 9), (2, 0x3389_4998, 9), (3, buckme::ID, 9), (4, 0xdb44_180c, 9), (5, 0x2645_7c8e, 8), (6, buckme::ID, 8)];
+    let parents: Vec<_> = kinds.iter().map(|k| ([k.0; 4], k.1)).collect();
+    let cache: Vec<_> = kinds.iter().map(|k| ([k.0; 4], Some(Item { id: k.1, parent: [k.2; 4], guid: [k.0; 4], count: 1, slot: 0 }))).collect();
+    let cash = |counts: &[(u32, i64)]| -> Vec<Item> { counts.iter().map(|c| Item { id: CASH, parent: [c.0; 4], guid: [0; 4], count: c.1, slot: 0 }).collect() };
+    let hers = Some(vec![[1; 4], [2; 4], [3; 4], [4; 4]]);
+    let found = |figure: i64, counts: &[(u32, i64)]| bank_accounts([figure, 0], &cash(counts), &parents, &cache, false).map(|f| f.0);
+    let mut counts = vec![(1, 3), (2, 1), (3, 4_820_301), (4, 1), (4, 2), (4, 1_000_000), (5, 5_000), (6, 400_000)];
+    assert_eq!(found(4_820_306, &counts), hers);
+    // Two that do not contain each other stay undecided: nothing is guessed.
+    counts = vec![(1, 2), (2, 2), (3, 100), (4, 7)];
+    assert_eq!(found(109, &counts), None);
+    assert_eq!(found(111, &counts), hers);
+}
+
 /// The accounts that make up the title's bank figure, one bucket at a time:
 /// the only choice that matches both buckets exactly. An account counts
 /// with all its stacks, or (an account of many stacks in one place) with the
@@ -825,6 +842,10 @@ fn bank_accounts([a, b]: [i64; 2], all: &[Item], parents: &[([u32; 4], u32)], ca
                 picks.push(ma | mb);
             }
         }
+        // All of these lie under one character's bank holder. One that leaves out an account of that holder only adds up because
+        // of a few dollars elsewhere: $4,820,301 + $3 + $1 + $1 is $4,820,301 + $3 + $2 as well.
+        let all = picks.clone();
+        picks.retain(|m| !all.iter().any(|o| o != m && o & m == *m));
     }
     let figure = format!("the title's bank figure {} (buckets {} + {})", money(a + b), money(a), money(b));
     static SAID: Mutex<Option<(i64, i64)>> = Mutex::new(None);
