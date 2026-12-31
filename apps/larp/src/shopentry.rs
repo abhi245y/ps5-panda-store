@@ -947,7 +947,7 @@ unsafe fn called_off(image: usize, me: [u64; 2], s: &mut State, now: u64) -> boo
     true
 }
 
-/// [`put`] at the end of the loading. False: it was called off at the last moment.
+/// [`put`] at the end of the loading. False: not yet (PS5: the screen goes dark first), or it was called off at the last moment.
 ///
 /// # Safety
 /// As `call`.
@@ -955,14 +955,23 @@ unsafe fn put_loaded(image: usize, me: [u64; 2], to: [f32; 4], s: &mut State, no
     #[cfg(not(all(feature = "ps5", feature = "split")))]
     let _ = (s, now);
     // SAFETY: by contract.
-    crate::shop::in_one_go(|| unsafe {
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    if !unsafe { crate::shopfade::dark(image, [250, 300]) } {
+        return false;
+    }
+    // SAFETY: by contract.
+    let there = crate::shop::in_one_go(|| unsafe {
         #[cfg(all(feature = "ps5", feature = "split"))]
         if called_off(image, me, s, now) {
             return false;
         }
         put(image, me, to);
         true
-    })
+    });
+    // The first moments there are not for the eyes: furniture still comes, and daylight is far too bright.
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    crate::shopfade::light(if there { 1_000 } else { 0 });
+    there
 }
 
 /// # Safety

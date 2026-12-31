@@ -395,6 +395,40 @@ fn what_was_put_off_is_done_without_the_payload() {
     }
 }
 
+/// What is tied to a script is done in that one only.
+fn what_belongs_to_a_script_waits_for_it() {
+    let at = shared(13);
+    let c: *mut Channel = at.cast();
+    let done = || LET_GO[0].load(Relaxed);
+    let before = done();
+    // SAFETY: the channel is mapped.
+    let call_in = |script| unsafe {
+        helper::SCRIPT.store(script, Relaxed);
+        helper::tick(c);
+    };
+    helper::SCRIPT.store(1, Relaxed);
+    beside(c, 0.1, || {
+        let f = let_go as *const () as u64;
+        CONTROL.code_start.store(f, Relaxed);
+        CONTROL.code_end.store(f + 1, Relaxed);
+        start(at, || {
+            assert!(!outside::when(0), "nothing waits yet");
+            outside::in_one_go(|| assert!(outside::later_here(let_go as *const () as usize, &[1, 79, 0], 60_000)));
+            assert!(outside::when(50_000));
+            // SAFETY: that is the test.
+            unsafe { _exit(0) }
+        });
+        std::thread::sleep(Duration::from_secs(5));
+    });
+    // `beside` ends with the wish to stop: due at once, but not in another script.
+    assert_eq!(done(), before, "too early");
+    (0..3).for_each(|_| call_in(8));
+    assert_eq!(done(), before, "in another script");
+    (0..3).for_each(|_| call_in(1));
+    assert_eq!((done(), LET_GO[1].load(Relaxed)), (before + 1, 79));
+    println!("tied to its script: done there, once");
+}
+
 /// The mod is loaded again into the same running game, twice after it ended without putting anything back: the
 /// game never finds the price of an earlier run, and gets its own table back. Where the earlier table cannot be told
 /// from the game's (its mark is gone), nothing is paid.
@@ -696,6 +730,7 @@ pub fn main() {
     a_slow_tick_stays_with_its_script();
     a_tick_outlives_its_script();
     what_was_put_off_is_done_without_the_payload();
+    what_belongs_to_a_script_waits_for_it();
     prices_never_come_from_an_earlier_run();
     the_mod_runs_beside_the_game();
     println!("PASSED");

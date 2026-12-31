@@ -39,7 +39,8 @@ lets the game go on.
   the mod, because a stopped work thread may hold it for good, and it does not unmap the shared memory, where that thread's stack is.
 - **Later** (`outside::later`): one native that the helper calls by itself after so many milliseconds, or at once when the payload stops or
   gives up. For what must be undone whatever happens: `testmove` asks for "let the player go" before it holds them still. While that is open the
-  payload does not take the hook out.
+  payload does not take the hook out. With `later_here` it waits for the script that asked (a screen fade belongs to its script),
+  10 s past its time at most: `shopfade` arranges the light before it asks for the dark.
 - **The second hook** (part `menu` only): on the game's call that takes a screen movie. It draws the list in the shared memory (`paint.rs`)
   and leaves only after the helper has said that nothing shows any more.
 - **If the payload dies** while the hook is in: the helper gives back what was owed within 0.1 s and from then on only passes calls on.

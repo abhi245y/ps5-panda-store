@@ -22,7 +22,8 @@ pub const HOLD: u32 = 6; // args[0] into the cell at `at`; until BACK the helper
 pub const BACK: u32 = 7;
 pub const STAY: u32 = 9; // the hook call does not end before LEAVE: all in between is one moment of one script
 pub const LEAVE: u32 = 10;
-pub const LATER: u32 = 11; // the native handler at `at` with `args`, in `size` ms, or sooner when the payload stops
+pub const LATER: u32 = 11; // the native handler at `at` with `args`, in `size` ms, or sooner when the payload stops; with `also` 1 only in the script that asked
+pub const WHEN: u32 = 12; // the LATER that waits for its script comes in `size` ms from now
 pub const CHANGE: u32 = 8; // `size` / 24 times (at, was, becomes) in `data`: all or none
 
 pub const DATA: usize = 0x4000;

@@ -724,7 +724,10 @@ unsafe fn lie_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bool 
                         return true;
                     }
                     Some(t) if now >= t + 3500 => {
-                        FADE.store(1, Ordering::Relaxed);
+                        // (PS5: shopfade.rs.)
+                        if !cfg!(all(feature = "ps5", feature = "split")) {
+                            FADE.store(1, Ordering::Relaxed);
+                        }
                         l.stage = 1;
                         l.staged = now;
                     }
@@ -734,7 +737,11 @@ unsafe fn lie_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bool 
             }
             1 => {
                 let dark = call(image + IS_FADED_OUT, &[])[0] & 0xff != 0;
-                if dark || now >= l.staged + 2000 {
+                #[cfg(all(feature = "ps5", feature = "split"))]
+                let go = crate::shopfade::dark(image, [800, 800]);
+                #[cfg(not(all(feature = "ps5", feature = "split")))]
+                let go = dark || now >= l.staged + 2000;
+                if go {
                     // Up by the scenario's own exit.
                     call(image + NORMAL_EXIT, &[me[0], me[1]]);
                     call(image + CLEAR_TASKS, &[me[0], me[1], 0, 0]);
@@ -743,6 +750,9 @@ unsafe fn lie_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bool 
                     l.staged = now;
                     drop(g);
                     finish_sleep(image, me, owned, now);
+                    #[cfg(all(feature = "ps5", feature = "split"))]
+                    crate::shopfade::light(500);
+                    #[cfg(not(all(feature = "ps5", feature = "split")))]
                     FADE.store(3, Ordering::Relaxed);
                     tracing::info!("home: the sleep in bed done (faded out: {dark})");
                     return true;

@@ -169,8 +169,25 @@ pub fn stood() -> u32 {
 pub fn later(at: usize, args: &[u64], ms: u32) -> bool {
     let Some(c) = channel().filter(|_| in_game(at) && args.len() <= 4) else { return false };
     // SAFETY: our turn.
-    unsafe { (*c).size = ms };
+    unsafe { ((*c).size, (*c).also) = (ms, 0) };
     ask(c, LATER, at, args).0
+}
+
+/// [`later`], but only in the script of this hook call, however late: for what the game ties to the script that asked.
+/// [`when`] moves its time. Ask within [`in_one_go`].
+pub fn later_here(at: usize, args: &[u64], ms: u32) -> bool {
+    let Some(c) = channel().filter(|_| in_game(at) && args.len() <= 4) else { return false };
+    // SAFETY: our turn.
+    unsafe { ((*c).size, (*c).also) = (ms, 1) };
+    ask(c, LATER, at, args).0
+}
+
+/// What [`later_here`] put off comes in `ms` milliseconds from now. False when nothing waits.
+pub fn when(ms: u32) -> bool {
+    let Some(c) = channel() else { return false };
+    // SAFETY: our turn.
+    unsafe { (*c).size = ms };
+    ask(c, WHEN, 0, &[]).0
 }
 
 /// Whether the helper still has such a call to make.

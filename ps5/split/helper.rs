@@ -147,8 +147,10 @@ unsafe fn put_back(at: u64, v: *const u64) {
     }
 }
 
-/// LATER: the handler (0 for none), the first four arguments, and the time.
-static LATER_CALL: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+/// LATER: the handler (0 for none), the first four arguments, the time, and the one script it may run in (0 for any).
+static LATER_CALL: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
+/// What waits for its script this long after its time is dropped: with a script goes what it asked for.
+pub const SCRIPT_GONE_NS: u64 = 10_000_000_000;
 
 /// Does what LATER put off, when its time has come or the payload stops. It needs no payload any more: so what
 /// a part must undo (a player held still) is undone even if that program is killed.
@@ -156,10 +158,17 @@ static LATER_CALL: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 /// # Safety
 /// As [`tick`], with BUSY held.
 unsafe fn overdue(c: *mut Channel) {
-    let [at, a, b, d, e, due] = LATER_CALL.each_ref().map(|v| v.load(Relaxed));
+    let [at, a, b, d, e, due, script] = LATER_CALL.each_ref().map(|v| v.load(Relaxed));
     // SAFETY: by contract: atomics, then a native of the game on its script thread.
     unsafe {
         if at == 0 || ((*c).stop.load(Acquire) == 0 && (*c).dead.load(Acquire) == 0 && now() < due) {
+            return;
+        }
+        if script != 0 && script != running_script(thread_block()) {
+            if now() > due + SCRIPT_GONE_NS {
+                LATER_CALL[0].store(0, Relaxed);
+                (*c).later.store(0, Release);
+            }
             return;
         }
         LATER_CALL[0].store(0, Relaxed);
@@ -241,8 +250,15 @@ unsafe fn serve(c: *mut Channel) {
                 ok = LATER_CALL[0].load(Relaxed) == 0 && (*c).stop.load(Acquire) == 0;
                 if ok {
                     let due = now() + size as u64 * 1_000_000;
-                    LATER_CALL.iter().zip([at, a[0], a[1], a[2], a[3], due]).for_each(|(cell, v)| cell.store(v, Relaxed));
+                    let script = if (*c).also == 0 { 0 } else { running_script(thread_block()) };
+                    LATER_CALL.iter().zip([at, a[0], a[1], a[2], a[3], due, script]).for_each(|(cell, v)| cell.store(v, Relaxed));
                     (*c).later.store(1, Release);
+                }
+            }
+            WHEN => {
+                ok = LATER_CALL[0].load(Relaxed) != 0 && LATER_CALL[6].load(Relaxed) != 0;
+                if ok {
+                    LATER_CALL[5].store(now() + size as u64 * 1_000_000, Relaxed);
                 }
             }
             STAY => ok = owe([0; 3]),
