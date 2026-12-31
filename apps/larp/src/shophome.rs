@@ -762,6 +762,10 @@ unsafe fn lie_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bool 
                     let owned = l.owned;
                     l.stage = 2;
                     l.staged = now;
+                    // Never lay down: nothing to get up from, and he is not put back.
+                    if l.down.is_none() {
+                        *g = None;
+                    }
                     drop(g);
                     finish_sleep(image, me, owned, now);
                     #[cfg(all(feature = "ps5", feature = "split"))]
