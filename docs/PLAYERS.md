@@ -61,6 +61,7 @@ Press the right stick (R3) and the down button together to open and close the me
 
 - Use the D-pad to move.
 - Press Cross to choose and Circle to go back.
+- A purchase needs two presses: Cross on Buy, then Cross on "Confirm purchase". Circle cancels it.
 - Press L1 and R1 to switch between tabs. In a list they skip 8 rows.
 - My Vehicles lists the vehicles that are yours.
 

@@ -144,19 +144,19 @@ Before its first start the mod copies your saves. Keep a backup of your own too.
 3. Use the D-pad to move, Cross to choose and Circle to go back.
 4. Use L1 and R1 to switch tabs. In a list, L1 and R1 skip 8 rows.
 
-"My Vehicles" lists the vehicles that are yours.
+"My Vehicles" lists the vehicles that are yours. "My Homes" lists the homes and garages that are yours.
 
 ### Buy a car
 
 1. You need a garage with a free spot. Buy a garage first if you have none.
-2. Choose the car and press Cross on Buy. The money is taken from your character's story money.
+2. Choose the car and press Cross on Buy. Nothing is bought yet. Press Cross again on "Confirm purchase", or Circle to cancel. The money is taken from your character's story money after the second press.
 3. On the game's own phone, open Scooter Bros, then My Vehicles, then Request.
 
 The car is brought to you for a small fee or a daily Scooter Bros Premium credit. A bought car does not stand in the garage room.
 
 ### Homes
 
-1. Buy the home in the menu. Its icon is on the map.
+1. Buy the home in the menu, with the same two presses. Its icon is on the map.
 2. Go to the icon.
 3. Nine homes open by their own doors. At the others, hold Triangle when "Hold Triangle: Enter" appears.
 4. To leave, stand where you came in.
@@ -167,7 +167,7 @@ The mod does not warn you when police guard the area around a home in the story.
 
 A garage gives you spots for vehicles. A business earns money for every day of the game. To collect the money, go to the business and hold Triangle.
 
-PandaMart itself is also for sale, on the Businesses page. It has no place in the world: its money goes into BuckMe. The menu asks a second time before you buy it. The payment took 33 seconds in our test. Wait until the menu says that PandaMart is yours before you save or close the game.
+PandaMart itself is also for sale, on the Businesses page. It has no place in the world: its money goes into BuckMe. The payment took 33 seconds in our test. Wait until the menu says that PandaMart is yours before you save or close the game.
 
 When the game loads a save, it cuts a BuckMe balance above $400,000 to that amount. The mod puts the rest back when it starts, so send the mod before you spend, earn or save anything. Until your next payment, the number at the top right of the screen can still show the smaller amount. The BuckMe app on the phone shows the right one.
 
