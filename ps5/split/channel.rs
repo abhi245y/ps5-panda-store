@@ -12,7 +12,7 @@ pub const ANSWER: u32 = 3; // the payload's: it is done
 pub const STOPPED: u32 = 4; // nobody's, for good: the payload has ended its last tick
 
 /// [`Channel::op`]
-pub const NATIVE: u32 = 0; // the native handler at `at` with `args`
+pub const NATIVE: u32 = 0; // the native handler at `at` with `args`; with `also` 1 as if no script had called
 pub const FUNCTION: u32 = 1; // the function at `at` with the first eight `args`
 pub const LOCK: u32 = 2; // as FUNCTION, and `also` undoes it
 pub const UNLOCK: u32 = 3;
@@ -22,7 +22,8 @@ pub const HOLD: u32 = 6; // args[0] into the cell at `at`; until BACK the helper
 pub const BACK: u32 = 7;
 pub const STAY: u32 = 9; // the hook call does not end before LEAVE: all in between is one moment of one script
 pub const LEAVE: u32 = 10;
-pub const LATER: u32 = 11; // the native handler at `at` with `args`, in `size` ms, or sooner when the payload stops
+pub const LATER: u32 = 11; // the native handler at `at` with `args`, in `size` ms, or sooner when the payload stops; `also` as above
+pub const WHEN: u32 = 12; // the LATER with `also` 1 comes in `size` ms from now
 pub const CHANGE: u32 = 8; // `size` / 24 times (at, was, becomes) in `data`: all or none
 
 pub const DATA: usize = 0x4000;

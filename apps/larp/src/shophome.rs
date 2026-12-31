@@ -549,6 +549,13 @@ unsafe fn choose_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bo
             tracing::info!("home: sleep until {} chosen", clock_text(wake, 0));
             let bed_at = PROMPT_AT.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or(pos);
             if !start_lie(image, me, bed_at, owned, now) {
+                // PS5: dark all the same (lie_step's next stage).
+                #[cfg(all(feature = "ps5", feature = "split"))]
+                if kind == Kind::Bed {
+                    let stand = [pos[0], pos[1], pos[2], f32::from_bits(call(image + GET_ENTITY_HEADING, &[me[0], me[1]])[0] as u32)];
+                    *LIE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Lie { at: pos, stand, owned, since: now, down: None, stage: 1, staged: now });
+                    return true;
+                }
                 let line = act(image, me, kind);
                 if owned {
                     let mut n = NUDGE.lock().unwrap_or_else(|e| e.into_inner());
@@ -695,11 +702,18 @@ unsafe fn lie_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bool 
                     // Never down: the sleep at once, as before.
                     None if now >= l.since + 6000 => {
                         call(image + CLEAR_TASKS, &[me[0], me[1], 1, 0]);
-                        let owned = l.owned;
-                        *g = None;
-                        drop(g);
                         tracing::warn!("home: he did not lie down; the sleep at once");
-                        finish_sleep(image, me, owned, now);
+                        #[cfg(all(feature = "ps5", feature = "split"))]
+                        {
+                            (l.stage, l.staged) = (1, now);
+                        }
+                        #[cfg(not(all(feature = "ps5", feature = "split")))]
+                        {
+                            let owned = l.owned;
+                            *g = None;
+                            drop(g);
+                            finish_sleep(image, me, owned, now);
+                        }
                         return true;
                     }
                     None => {}
@@ -724,7 +738,10 @@ unsafe fn lie_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bool 
                         return true;
                     }
                     Some(t) if now >= t + 3500 => {
-                        FADE.store(1, Ordering::Relaxed);
+                        // (PS5: shopfade.rs.)
+                        if !cfg!(all(feature = "ps5", feature = "split")) {
+                            FADE.store(1, Ordering::Relaxed);
+                        }
                         l.stage = 1;
                         l.staged = now;
                     }
@@ -734,15 +751,26 @@ unsafe fn lie_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bool 
             }
             1 => {
                 let dark = call(image + IS_FADED_OUT, &[])[0] & 0xff != 0;
-                if dark || now >= l.staged + 2000 {
+                #[cfg(all(feature = "ps5", feature = "split"))]
+                let go = crate::shopfade::dark(image, l.staged, [800, 800]);
+                #[cfg(not(all(feature = "ps5", feature = "split")))]
+                let go = dark || now >= l.staged + 2000;
+                if go {
                     // Up by the scenario's own exit.
                     call(image + NORMAL_EXIT, &[me[0], me[1]]);
                     call(image + CLEAR_TASKS, &[me[0], me[1], 0, 0]);
                     let owned = l.owned;
                     l.stage = 2;
                     l.staged = now;
+                    // Never lay down: nothing to get up from, and he is not put back.
+                    if l.down.is_none() {
+                        *g = None;
+                    }
                     drop(g);
                     finish_sleep(image, me, owned, now);
+                    #[cfg(all(feature = "ps5", feature = "split"))]
+                    crate::shopfade::light(500);
+                    #[cfg(not(all(feature = "ps5", feature = "split")))]
                     FADE.store(3, Ordering::Relaxed);
                     tracing::info!("home: the sleep in bed done (faded out: {dark})");
                     return true;

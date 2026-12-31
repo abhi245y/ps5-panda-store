@@ -16,9 +16,9 @@ This is an early test version, so errors can happen. Please keep your own backup
 
 ## What has been tried
 
-On a PS5 these have worked: buying cars, garages, 23 homes, three businesses and three business upgrades at the exact price; cars, garages and homes still there after a restart; calling the bought car with the phone; the businesses' money after each night, and collecting the rest at the place; buying PandaMart itself, its daily money, and still owning it with the full balance after a restart (tried once, on a finished save); going into 16 homes and one garage; the menu.
+On a PS5 these have worked: buying cars, garages, 24 homes, three businesses and three business upgrades at the exact price; cars, garages and homes still there after a restart; calling the bought car with the phone; the businesses' money after each night, and collecting the rest at the place; buying PandaMart itself, its daily money, and still owning it with the full balance after a restart (tried once, on a finished save); going into 23 homes and one garage; the menu.
 
-Nobody has gone into these 8 homes yet: Watson Bay House, Star Point House, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. Pegassi Penthouse does not count as tried either: our finished save already owned it before the mod was used. Also not tried: most garages, and 11 of the 14 businesses. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
+Nobody has gone into Watson Bay House with the mod yet. Pegassi Penthouse does not count as tried either: our finished save already owned it before the mod was used. Also not tried: most garages, and 11 of the 14 businesses. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
 
 ## Known problems
 

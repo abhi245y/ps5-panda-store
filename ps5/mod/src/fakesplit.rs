@@ -395,6 +395,41 @@ fn what_was_put_off_is_done_without_the_payload() {
     }
 }
 
+/// Which script a native saw, and its second argument.
+static SAW: Mutex<Vec<[u64; 2]>> = Mutex::new(Vec::new());
+extern "C" fn who_calls(context: *const *const u64) {
+    // SAFETY: what the helper passes.
+    SAW.lock().unwrap().push([helper::SCRIPT.load(Relaxed), unsafe { *(*context).add(1) }]);
+}
+
+/// A native called as nobody sees no script, at once and later, and the script is back after it. Its time can be moved.
+fn a_call_as_nobody_sees_no_script() {
+    let at = shared(13);
+    let c: *mut Channel = at.cast();
+    helper::SCRIPT.store(5, Relaxed);
+    beside(c, 0.2, || {
+        let f = who_calls as *const () as u64;
+        CONTROL.code_start.store(f, Relaxed);
+        CONTROL.code_end.store(f + 1, Relaxed);
+        start(at, || {
+            let f = who_calls as *const () as usize;
+            assert!(!outside::when(0), "nothing waits yet");
+            outside::native_as_nobody(f, &[0, 1]);
+            outside::native(f, &[0, 2]);
+            assert!(outside::later_as_nobody(f, &[0, 3], 60_000) && outside::when(20));
+            // Only seen if nothing above failed: the call put off comes in any case.
+            outside::native(f, &[0, 4]);
+            // SAFETY: that is the test.
+            unsafe { _exit(0) }
+        });
+        std::thread::sleep(Duration::from_secs(5));
+    });
+    let mut saw = SAW.lock().unwrap().clone();
+    saw.sort();
+    assert_eq!((saw, helper::SCRIPT.swap(1, Relaxed)), (vec![[0, 1], [0, 3], [5, 2], [5, 4]], 5));
+    println!("as nobody: no script seen, and the script is back");
+}
+
 /// The mod is loaded again into the same running game, twice after it ended without putting anything back: the
 /// game never finds the price of an earlier run, and gets its own table back. Where the earlier table cannot be told
 /// from the game's (its mark is gone), nothing is paid.
@@ -696,6 +731,7 @@ pub fn main() {
     a_slow_tick_stays_with_its_script();
     a_tick_outlives_its_script();
     what_was_put_off_is_done_without_the_payload();
+    a_call_as_nobody_sees_no_script();
     prices_never_come_from_an_earlier_run();
     the_mod_runs_beside_the_game();
     println!("PASSED");

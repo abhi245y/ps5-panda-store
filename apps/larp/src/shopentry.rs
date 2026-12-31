@@ -640,6 +640,8 @@ struct State {
     access: doors::Access,
     #[cfg(feature = "ps5")]
     keys: doors::own::Keys,
+    #[cfg(feature = "ps5")]
+    welcome: doors::own::Welcome,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -861,6 +863,8 @@ pub(crate) fn tick(image: usize, handler: usize) {
             session: (0, [0; 2]), access: doors::Access::default(),
             #[cfg(feature = "ps5")]
             keys: doors::own::Keys::default(),
+            #[cfg(feature = "ps5")]
+            welcome: doors::own::Welcome::default(),
         });
     }
     if let Some(s) = guard.as_mut() {
@@ -942,27 +946,39 @@ unsafe fn called_off(image: usize, me: [u64; 2], s: &mut State, now: u64) -> boo
             _ => Where::Outside,
         };
     }
+    crate::shopfade::light(0);
     crate::shopprompt::offer(Source::Door, None);
     tracing::info!("shop entry: called off while the place loaded: the player is needed, or it is another one");
     true
 }
 
-/// [`put`] at the end of the loading. False: it was called off at the last moment.
+/// [`put`] at the end of the loading. False: not yet (PS5: the screen goes dark first), or it was called off at the last moment.
 ///
 /// # Safety
 /// As `call`.
-unsafe fn put_loaded(image: usize, me: [u64; 2], to: [f32; 4], s: &mut State, now: u64) -> bool {
+unsafe fn put_loaded(image: usize, me: [u64; 2], to: [f32; 4], s: &mut State, since: u64, now: u64) -> bool {
     #[cfg(not(all(feature = "ps5", feature = "split")))]
-    let _ = (s, now);
+    let _ = (s, since, now);
     // SAFETY: by contract.
-    crate::shop::in_one_go(|| unsafe {
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    if !unsafe { crate::shopfade::dark(image, since, [250, 300]) } {
+        return false;
+    }
+    // SAFETY: by contract.
+    let there = crate::shop::in_one_go(|| unsafe {
         #[cfg(all(feature = "ps5", feature = "split"))]
         if called_off(image, me, s, now) {
             return false;
         }
         put(image, me, to);
         true
-    })
+    });
+    // The first moments there are not for the eyes: furniture still comes, and daylight is far too bright.
+    #[cfg(all(feature = "ps5", feature = "split"))]
+    if there {
+        crate::shopfade::light(1_000);
+    }
+    there
 }
 
 /// # Safety
@@ -1127,6 +1143,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
             s.keys.tick(image, now, generation, pos, free, |key| {
                 ready && if is_deed(key) { owned(key) } else { WAYS.iter().position(|w| w.key == key).is_some_and(|i| has[i]) }
             });
+            s.welcome.tick(image, now, me, pos, |key| ready && !crate::shophud::title_objective_shows(image) && owned(key));
         }
         let owner_of_doors = owner.filter(|&i| !cfg!(feature = "ps5") || !matches!(WAYS[i].key, BELVILLE));
         if ready {
@@ -1292,7 +1309,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                     larp_hle::settings::shop::status("Property still loading. Try the door again.");
                     tracing::warn!("shop entry: {} not ready, stayed outside", WAYS[i].name);
                 } else if ready && furnished || now >= since + READY_WAIT_MS {
-                    if !put_loaded(image, me, WAYS[i].inside(), s, now) {
+                    if !put_loaded(image, me, WAYS[i].inside(), s, since, now) {
                         return;
                     }
                     tracing::info!("shop entry: {} entered after {} ms (interior ready {ready})", WAYS[i].name, now - since);
@@ -1352,7 +1369,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
             Where::Leaving { i, since, from, scene, .. } => {
                 let loaded = scene && call(image + IS_LOAD_SCENE_LOADED, &[])[0] & 0xff != 0;
                 if loaded || !scene || now >= since + LEAVE_WAIT_MS {
-                    if !put_loaded(image, me, from, s, now) {
+                    if !put_loaded(image, me, from, s, since, now) {
                         return;
                     }
                     if scene {

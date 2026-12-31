@@ -5,6 +5,7 @@
 //! `GIVE_BACK`). So a door is only opened while its owner stands near it on foot, and given back as soon as he does not,
 //! or another save is loaded that has not got the home.
 use super::{DOOR_TABLE, OBJECT_POOL, Pool, REQUEST_DOOR_FLAGS, call, panel, pool_from, read, read_u64, u32_at, u64_at};
+use crate::modaddr::Addr;
 use crate::shopconfig::K;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -314,9 +315,65 @@ impl Survey {
     }
 }
 
+/// Leaf Links has guards of the game's: they warn whoever walks in, about five seconds before they report him, and he gets a
+/// star (measured 2027-01-01). For the owner on his own ground the warning is declined as the airport's is (shopairport.rs), only
+/// while he is clean: a crime there stays a crime.
+#[derive(Default)]
+pub(crate) struct Welcome {
+    next: u64,
+    warned: bool,
+}
+
+/// The guards' warning, the airport's too.
+const WARNING: u32 = 0x51b1_978e;
+
+impl Welcome {
+    /// # Safety
+    /// As [`Keys::tick`].
+    pub(crate) unsafe fn tick(&mut self, image: usize, now: u64, me: [u64; 2], pos: [f32; 3], owned: impl Fn(u32) -> bool) {
+        use crate::modaddr::vise::{LAW, PLAYER};
+        if now < self.next {
+            return;
+        }
+        self.next = now + 100;
+        let natives = [LAW::_GET_CRIME_DISPATCH_TYPE_FOR_PLAYER, PLAYER::GET_PLAYER_WANTED_LEVEL, LAW::GET_WANTED_SCORE, LAW::_GET_WANTED_INCIDENT_FOR_PED, PLAYER::CLEAR_PLAYER_WANTED_LEVEL];
+        let home = HOMES.iter().find(|h| ground(h.key, pos)).filter(|h| owned(h.key));
+        let Some(home) = home.filter(|_| natives.iter().all(|&n| image + n != 0)) else {
+            self.warned = false;
+            return;
+        };
+        // SAFETY: by contract; the arguments as in shopbribes.rs and shopairport.rs.
+        let ask = |native: Addr, with: &[u64]| unsafe { call(image + native, with)[0] };
+        let warned = || ask(natives[0], &[me[0], me[1], 0, 0]) as u32 == WARNING;
+        let clean = || ask(natives[1], &me) as i32 == 0 && ask(natives[2], &me) as i32 == 0 && ask(natives[3], &[me[0], me[1], 0, 0]) as i32 == -1;
+        let now_warned = warned();
+        // Asked again and declined with the game standing still: a crime of this very moment is not wiped away.
+        if now_warned && crate::shop::in_one_go(|| warned() && clean() && { ask(natives[4], &me); true }) && !self.warned {
+            tracing::info!("welcome: the guards of {} do not report their owner, at {pos:.1?}", home.name);
+        }
+        self.warned = now_warned;
+    }
+}
+
+/// Within the outline of a home's doors, and 4 m around it.
+fn ground(home: u32, pos: [f32; 3]) -> bool {
+    let at = || doors().iter().filter(|d| d.home == home).filter_map(|d| d.at);
+    at().next().is_some() && (0..3).all(|i| {
+        let (low, high) = at().fold((f32::MAX, f32::MIN), |r, a| (r.0.min(a[i]), r.1.max(a[i])));
+        (low - 4.0..=high + 4.0).contains(&pos[i])
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ground_of_leaf_links_is_its_courtyard_and_not_the_street() {
+        assert!(ground(0x504d_480c, [537.0, 2260.0, 3.5]));
+        assert!(!ground(0x504d_480c, [537.0, 2310.0, 3.5]) && !ground(0x504d_480c, [480.0, 2260.0, 3.5]));
+        assert!(!ground(1, [537.0, 2260.0, 3.5]), "a home without doors has no ground");
+    }
 
     #[cfg(feature = "testing")]
     #[test]
