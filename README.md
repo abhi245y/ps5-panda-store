@@ -44,7 +44,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | --- |
 | Going into these 8 homes: Watson Bay House, Star Point House, Capri Mansion, Leaf Links Mansion, Lake Bonner House, Salton House, Hamlet Cottage and Kelly County House. |
 | Pegassi Penthouse. Our finished save already owned it before the mod was used, so being inside it is the game's own doing. Buying it and the mod's way in were not tried. |
-| Most garages, and 10 of the 14 businesses. |
+| Most garages, and 11 of the 14 businesses. |
 | Motorbikes and service vehicles. |
 | A real controller. The tests pressed the buttons with a program. |
 | Other system software. |
