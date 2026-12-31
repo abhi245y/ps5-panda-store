@@ -5,6 +5,7 @@
 //! `L <clock> <cash> [<until>]` a load, a new stretch begins (`until`: no load, the clock was set back to there); `C <clock> <cash>` only the time or the cash went on;
 //! `S <clock> <cash> <n>` a state, its n lines follow, each after a tab. A row counts once its end, `.`, is there: a write
 //! cut off by a crash is as if it had not been made.
+use crate::shopmoney::buckme::Snapshot;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -83,6 +84,24 @@ fn pick(all: &[Stretch], clock: i64, cash: i64) -> Option<(Vec<String>, bool)> {
     begun().find_map(|s| state(s, before(s)?)).or_else(newest).map(|l| (l, false))
 }
 
+/// The game cuts a BuckMe balance above its own limit when it loads a save, so the world has less cash than was noted. The
+/// state whose BuckMe line explains exactly the missing money, the cash noted with it and that line: in each stretch only the
+/// one in force at that time, and of those the latest.
+// ponytail: known, not solved: the cash that is left does not tell two balances apart. If the player went on after the save,
+// moved only BuckMe money, did not save again and the loaded clock is later than that, the later state is taken. Its balance
+// and what the mod keeps fit each other. A sign that the game has saved would solve it.
+fn pick_cut(all: &[Stretch], clock: i64, cash: i64) -> Option<(Vec<String>, i64, Snapshot)> {
+    all.iter().filter_map(|s| {
+        let last = s.rows.iter().rposition(|r| r.clock <= clock)?;
+        let at = s.rows[last].clock;
+        (0..=last).rev().take_while(|&i| s.rows[i].clock == at).find_map(|i| {
+            let lines = s.rows[..=i].iter().rev().find_map(|r| r.lines.clone())?;
+            let saved = Snapshot::matched(&lines, s.rows[i].cash, cash)?;
+            Some((at, (lines, s.rows[i].cash, saved)))
+        })
+    }).max_by_key(|f| f.0).map(|f| f.1)
+}
+
 fn state_text(clock: i64, cash: i64, lines: &[String]) -> String {
     let own: String = lines.iter().map(|l| format!("\t{}\n", l.replace(['\t', '\n'], " "))).collect();
     format!("S {clock} {cash} {} .\n{own}.\n", lines.len())
@@ -94,25 +113,35 @@ pub(crate) struct Journal {
     last: Option<Row>,
     /// A write failed: the next one begins with a whole state again.
     broken: bool,
+    /// Of the last load: the cash the save had before the game cut BuckMe, and the balance to put back.
+    pub(crate) cut: Option<(i64, Snapshot)>,
 }
 
 impl Journal {
     pub(crate) fn new(folder: &Path) -> Journal {
         // The payload names the profile that plays (main.c, saves_kept). The stand has none.
         let name = std::env::var("PANDA_PROFILE").map_or_else(|_| "journal.txt".to_owned(), |p| format!("journal-{p}.txt"));
-        Journal { path: folder.join(name), last: None, broken: false }
+        Journal { path: folder.join(name), last: None, broken: false, cut: None }
     }
 
     /// The world with this clock and cash was loaded: its state (empty: none yet) and whether that is sure. An error: the
     /// file is there and cannot be read, or `good` finds its lines broken; then nothing may be written to it.
     pub(crate) fn loaded(&mut self, clock: i64, cash: i64, good: impl Fn(&[String]) -> Result<(), String>) -> std::io::Result<(Vec<String>, bool)> {
         self.last = None;
+        self.cut = None;
         let text = match std::fs::read(&self.path) {
             Ok(b) => String::from_utf8_lossy(&b).into_owned(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(e),
         };
-        let (lines, sure) = pick(&read(&text), clock, cash).unwrap_or((Vec::new(), true));
+        let all = read(&text);
+        let (mut lines, mut sure) = pick(&all, clock, cash).unwrap_or((Vec::new(), true));
+        let mut cash = cash;
+        // A state with just this cash goes first: then nothing was cut, or it was noted without what is missing.
+        if !sure && let Some((own, before, saved)) = pick_cut(&all, clock, cash) {
+            (lines, sure, cash) = (own, true, before);
+            self.cut = Some((before, saved));
+        }
         good(&lines).map_err(std::io::Error::other)?;
         // A line cut off is closed first.
         let end = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
@@ -254,6 +283,51 @@ mod tests {
         // A newer stretch has that cash a little later, by a purchase.
         let all = [stretch(&[(800, 400, Some("")), (1_000, 400, None)]), stretch(&[(900, 500, Some("")), (1_100, 400, Some("h 1"))])];
         assert_eq!(pick(&all, 1_000, 400), Some((own(""), true)));
+    }
+
+    #[test]
+    fn money_above_the_games_limit_comes_back_after_a_load() {
+        let bank = |balance: i64| format!("buckme {balance} 80000000000000000000000500000001 80000000000000000000000500000002");
+        let state = |balance: i64, rest: &str| own(&format!("{}{rest}", bank(balance)));
+        let f = folder("cut-bank");
+        let mut j = Journal::new(&f);
+        j.loaded(1_000, 401_000, |_| Ok(())).unwrap();
+        j.now(2_000, 3_001_000, &state(3_000_000, "|b 1")).unwrap();
+        j.now(2_500, 3_000_900, &state(3_000_000, "|b 1")).unwrap(); // only the wallet
+        j.now(3_000, 5_500_900, &state(5_500_000, "|b 2")).unwrap(); // the next day's money
+        // Loaded with 400,000 in BuckMe, twice, and played on in between without saving.
+        for _ in 0..2 {
+            let mut j = Journal::new(&f);
+            assert_eq!(j.loaded(2_600, 400_900, |_| Ok(())).unwrap(), (state(3_000_000, "|b 1"), true));
+            let (before, saved) = j.cut.unwrap();
+            assert_eq!((before, Some(saved)), (3_000_900, Snapshot::matched(&[bank(3_000_000)], 3_000_900, 400_900)));
+            j.now(2_610, 3_000_900, &state(3_000_000, "|b 1")).unwrap();
+        }
+        // Later than the next day's money: that balance.
+        let mut j = Journal::new(&f);
+        assert_eq!(j.loaded(3_100, 400_900, |_| Ok(())).unwrap(), (state(5_500_000, "|b 2"), true));
+        // The game did not cut it, or other money is missing: nothing is put back.
+        for cash in [5_500_900, 400_800] {
+            let mut j = Journal::new(&f);
+            j.loaded(3_100, cash, |_| Ok(())).unwrap();
+            assert!(j.cut.is_none(), "{cash}");
+        }
+    }
+
+    #[test]
+    fn of_two_balances_that_fit_the_later_one_before_the_load_is_taken() {
+        let bank = |balance: i64, rest: &str| own(&format!("buckme {balance} 80000000000000000000000500000001 80000000000000000000000500000002{rest}"));
+        let f = folder("cut-two");
+        let mut j = Journal::new(&f);
+        j.loaded(1_000, 3_001_000, |_| Ok(())).unwrap();
+        j.now(1_010, 3_001_000, &bank(3_000_000, "")).unwrap();
+        // The next session goes on from there, buys a home and saves.
+        assert_eq!(j.loaded(1_010, 401_000, |_| Ok(())).unwrap(), (bank(3_000_000, ""), true));
+        j.now(5_000, 2_001_000, &bank(2_000_000, "|h 1")).unwrap();
+        // The older save is looked at once more, then the newer one again.
+        for (clock, is) in [(5_100, bank(2_000_000, "|h 1")), (1_010, bank(3_000_000, "")), (5_100, bank(2_000_000, "|h 1"))] {
+            assert_eq!(j.loaded(clock, 401_000, |_| Ok(())).unwrap(), (is, true), "{clock}");
+        }
     }
 
     #[test]

@@ -711,6 +711,7 @@ mod tests {
     #[test]
     fn an_upgrade_is_installed_only_for_its_whole_price() {
         use crate::shopmoney::{Ask, Outcome};
+        let _one = crate::shop::owed_alone();
         let key = key_of(Row::Biz(super::super::BUSINESSES.iter().position(|b| b.key == super::super::SALON).unwrap(), Some(0)));
         let (price, who) = (4_000, [1, 2, 3]);
         let end = |after, state, code| Outcome { ask: Ask::Charge(price), state, code, before: 10_000, after };

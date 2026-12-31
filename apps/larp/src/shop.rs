@@ -1028,6 +1028,13 @@ fn part(name: &'static &'static str) -> bool {
     on
 }
 
+/// The tests that look at what is owed run one after the other.
+#[cfg(all(test, feature = "ps5"))]
+pub(crate) fn owed_alone() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// What is owed, taken out.
 #[cfg(all(test, feature = "ps5"))]
 pub(crate) fn owed_now() -> Option<(u32, u32, [u64; 3])> {

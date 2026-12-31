@@ -4,6 +4,8 @@
 
 - PandaMart itself can be bought. Asked for by paperrolla666 in pull request 10.
 - If only a part of its price was taken and could not be put back at once, that money is still given back. Before, the player was only told to look at the balance.
+- BuckMe money above $400,000 is still there after a save is loaded. The game cuts BuckMe to that amount when it loads; the mod now writes the balance down and puts it back. Not yet tried in the game.
+- The second press on "Confirm purchase" counts at once, not only after a second.
 - The bribes' "Loading" row looked for a part under a wrong name.
 
 ## 0.1.0-alpha.2 (29 December 2026)

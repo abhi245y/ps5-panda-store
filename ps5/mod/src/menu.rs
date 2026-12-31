@@ -745,19 +745,19 @@ fn left_out(image: usize, st: &mut State, act: u32, now: u64) -> bool {
             tracing::info!("menu: a press on \"{}\" is left out: the page was another player's", shop::phone_app().2);
             return true;
         }
-        st.asked = now;
     }
     false
 }
 
 /// Gives the pages these keys. What they ask for with it is the wish of the player whose page it is.
-fn input(st: &State, keys: u32) {
+fn input(st: &mut State, keys: u32, now: u64) {
     if !FIRST_READ.load(Relaxed) && keys & key::BACK == 0 {
         return;
     }
     let before = shop::asked();
     app::input(keys);
     if !before && shop::asked() {
+        st.asked = now;
         crate::shop::pressed(st.drawn_for);
     }
 }
@@ -814,7 +814,7 @@ fn by_hand(image: usize, st: &mut State, p: &super::pad::Pad, now: u64) {
         st.hands.forget(hands::CROSS);
     }
     for buttons in st.hands.down(pressed, held) {
-        input(st, hands::keys(buttons));
+        input(st, hands::keys(buttons), now);
     }
     // The circle on the first page closes it.
     p.want.store(u32::from(app::is_open()), Release);
@@ -879,7 +879,7 @@ pub(crate) fn tick(image: usize) {
             if left_out(image, &mut st, act, now) {
                 act = 0;
             }
-            input(&st, act);
+            input(&mut st, act, now);
             // Let go again at once: a key held would repeat.
             app::input(0);
         }
