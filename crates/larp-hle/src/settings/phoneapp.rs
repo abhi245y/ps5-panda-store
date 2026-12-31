@@ -197,7 +197,7 @@ struct App {
     item: u32,
     /// The exact offer being reviewed, its entry and its price. Only a second press at this price may submit it.
     acquisition: Option<(u32, u64)>,
-    /// Per group's name the entry the cursor was on when its list was last left.
+    /// Per group's name the entry the cursor was last on in its list.
     places: Vec<(String, u32)>,
     /// The pages a button opened from (a home's Customize page: its home).
     came_from: Vec<(u32, usize)>,
@@ -367,11 +367,11 @@ fn acquisition_price() -> Option<u64> {
     }
 }
 
-/// The purchase that the button `at` of `item`'s page would make, and its price. PandaMart itself is asked for twice
-/// everywhere; where a part of the shop is offered (the PS5's), everything that costs money is.
-fn offer_at(item: u32, at: usize) -> Option<(u32, u64)> {
+/// The purchase that the button `at` of `item`'s page would make, and its price (none: not known yet). None: it costs nothing.
+/// PandaMart itself is asked for twice everywhere; where a part of the shop is offered (the PS5's), everything that costs money is.
+fn offer_at(item: u32, at: usize) -> Option<Option<(u32, u64)>> {
     if item == shop::PANDAMART {
-        return acquisition_price().map(|p| (item, p));
+        return Some(acquisition_price().map(|p| (item, p)));
     }
     if !part() {
         return None;
@@ -379,7 +379,12 @@ fn offer_at(item: u32, at: usize) -> Option<(u32, u64)> {
     let live: Vec<Action> = actions(item).into_iter().filter(|x| x.enabled).collect();
     let x = live.get(at.min(live.len().checked_sub(1)?))?;
     (x.target == Target::Item && (x.key == item || !opens(x.key))).then_some(())?;
-    Some((x.key, dollars(x.value.as_deref()?)?))
+    cost(&price_text(x.key)).map(|p| p.map(|p| (x.key, p)))
+}
+
+/// What a price text asks for: an amount, or one that is not known yet. None: nothing ("Free", "2 of 3 installed").
+fn cost(price: &str) -> Option<Option<u64>> {
+    if price == "Price at checkout" { Some(None) } else { dollars(price).map(Some) }
 }
 
 /// The amount a price chip shows. None: it is no price ("2 of 3 installed").
@@ -1067,6 +1072,10 @@ impl App {
     fn mark(&mut self, groups: &[Group]) {
         if self.level == Level::List {
             self.list_key = self.list_at.checked_sub(1).and_then(|i| groups.get(self.group)?.items.get(i)).map(|i| i.0);
+            if let (Some(key), Some(g)) = (self.list_key, groups.get(self.group)) {
+                self.places.retain(|p| p.0 != g.name);
+                self.places.push((g.name.clone(), key));
+            }
         }
     }
 
@@ -1145,6 +1154,7 @@ mod navigation_tests {
         a.follow(&list([1, 3, 2]));
         a.mark(&list([1, 3, 2]));
         assert_eq!((a.list_key, a.list_at), (Some(2), 3));
+        assert_eq!(a.places, [(String::new(), 2)], "once per list, the last one");
         // The sort row is no entry, and one that is gone leaves the cursor where it was.
         (a.level, a.list_at) = (Level::List, 0);
         a.mark(&list([1, 2, 3]));
@@ -1291,6 +1301,7 @@ mod navigation_tests {
 
     #[test]
     fn a_price_is_told_from_a_count() {
+        assert_eq!(["$25,000", "Price at checkout", "Free", "No charge", "2 of 3 installed", "Owned"].map(cost), [Some(Some(25_000)), Some(None), None, None, None, None]);
         assert_eq!(["$25,000", "$4.750", "$0", "2 of 3 installed", "Free", "$"].map(dollars), [Some(25_000), Some(4_750), Some(0), None, None, None]);
     }
 
@@ -1421,7 +1432,8 @@ fn act_on(act: u32) {
                     close_now = true;
                 } else if act & CONFIRM != 0 && a.home_at < shown.len() {
                     a.group = shown[a.home_at];
-                    a.list_at = 1;
+                    // (An empty list has only its sort row to stand on.)
+                    a.list_at = usize::from(!groups[a.group].items.is_empty());
                     a.level = Level::List;
                     // Back in a list seen before: on the entry it was left on.
                     let name = &groups[a.group].name;
@@ -1452,15 +1464,17 @@ fn act_on(act: u32) {
                         a.level = Level::Item;
                     }
                 } else if act & BACK != 0 {
-                    a.places.retain(|p| p.0 != g.name);
-                    a.places.extend(a.list_key.map(|k| (g.name.clone(), k)));
                     a.level = Level::Home;
                 }
                 at_text = if a.list_at == 0 { "sort".to_owned() } else { g.items.get(a.list_at - 1).map_or(String::new(), |i| i.1.clone()) };
             }
             Level::Item => {
                 let offer = offer_at(a.item, a.item_at);
-                let act = if a.item == shop::PANDAMART || offer.is_some() {
+                let act = if let Some(offer) = offer {
+                    if offer.is_none() && a.item != shop::PANDAMART && act & CONFIRM != 0 {
+                        a.notice_refused = true;
+                        a.notice = Some((tr("The price is not known yet. Try again in a moment."), Instant::now()));
+                    }
                     let next = a.review_acquisition(act, offer);
                     if next == 0 { return; }
                     next
@@ -1736,7 +1750,7 @@ fn redraw() {
                 let price = price_text(a.item);
                 let mut all = actions(a.item);
                 if let Some((key, quote)) = a.acquisition {
-                    if offer_at(a.item, a.item_at) == Some((key, quote))
+                    if offer_at(a.item, a.item_at) == Some(Some((key, quote)))
                         && let Some(button) = all.iter_mut().find(|x| x.key == key && x.enabled)
                     {
                         if key == shop::PANDAMART {
