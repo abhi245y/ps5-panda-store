@@ -197,6 +197,8 @@ struct App {
     item: u32,
     /// The exact offer being reviewed, its entry and its price. Only a second press at this price may submit it.
     acquisition: Option<(u32, u64)>,
+    /// What the second press has just asked for: its button does not say "Buy" again while the game takes the money.
+    paying: Option<(u32, Instant)>,
     /// Per group's name the entry the cursor was last on in its list.
     places: Vec<(String, u32)>,
     /// The pages a button opened from (a home's Customize page: its home).
@@ -1096,6 +1098,7 @@ impl App {
             return act & !CONFIRM;
         }
         if reviewed == price {
+            self.paying = price.map(|p| (p.0, Instant::now()));
             return act;
         }
         self.acquisition = price;
@@ -1311,7 +1314,9 @@ mod navigation_tests {
         assert_eq!(offer(&mut app, CONFIRM, Some((8, 100))), 0);
         assert_eq!(app.acquisition, Some((8, 100)));
         offer(&mut app, 0, Some((8, 100)));
+        assert!(app.paying.is_none());
         assert_eq!(offer(&mut app, CONFIRM, Some((8, 100))), CONFIRM);
+        assert_eq!(app.paying.map(|p| p.0), Some(8));
         // The same again ("Buy another") needs two presses again.
         offer(&mut app, 0, Some((8, 100)));
         assert_eq!(offer(&mut app, CONFIRM, Some((8, 100))), 0);
@@ -1767,6 +1772,10 @@ fn redraw() {
                     } else {
                         a.acquisition = None;
                     }
+                } else if a.paying.is_some_and(|(key, at)| key == a.item && at.elapsed() < Duration::from_millis(1500))
+                    && let Some(button) = all.iter_mut().find(|x| x.key == a.item && x.enabled)
+                {
+                    button.label = "Confirm purchase".into();
                 }
                 // (A price a button's label says, "Pay $11,000", is not shown
                 // again at the top: the price once.)
