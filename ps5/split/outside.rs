@@ -98,6 +98,8 @@ pub fn native(at: usize, args: &[u64]) -> [u64; 4] {
     let Some(c) = channel().filter(|_| in_game(at)) else { return [0; 4] };
     #[cfg(feature = "fakegame")]
     super::fakesplit::only_shared(at, args);
+    // SAFETY: our turn.
+    unsafe { (*c).also = 0 };
     ask(c, NATIVE, at, args).1
 }
 
@@ -173,16 +175,23 @@ pub fn later(at: usize, args: &[u64], ms: u32) -> bool {
     ask(c, LATER, at, args).0
 }
 
-/// [`later`], but only in the script of this hook call, however late: for what the game ties to the script that asked.
-/// [`when`] moves its time. Ask within [`in_one_go`].
-pub fn later_here(at: usize, args: &[u64], ms: u32) -> bool {
+/// [`later`], but as if no script had called ([`native_as_nobody`]). [`when`] moves its time.
+pub fn later_as_nobody(at: usize, args: &[u64], ms: u32) -> bool {
     let Some(c) = channel().filter(|_| in_game(at) && args.len() <= 4) else { return false };
     // SAFETY: our turn.
     unsafe { ((*c).size, (*c).also) = (ms, 1) };
     ask(c, LATER, at, args).0
 }
 
-/// What [`later_here`] put off comes in `ms` milliseconds from now. False when nothing waits.
+/// [`native`], but as if no script had called: what the game ties to the script that asks belongs to none.
+pub fn native_as_nobody(at: usize, args: &[u64]) {
+    let Some(c) = channel().filter(|_| in_game(at)) else { return };
+    // SAFETY: our turn.
+    unsafe { (*c).also = 1 };
+    ask(c, NATIVE, at, args);
+}
+
+/// What [`later_as_nobody`] put off comes in `ms` milliseconds from now. False when nothing waits.
 pub fn when(ms: u32) -> bool {
     let Some(c) = channel() else { return false };
     // SAFETY: our turn.

@@ -1123,8 +1123,6 @@ fn work(original: usize) {
         #[cfg(feature = "ps5")]
         {
             #[cfg(feature = "split")]
-            crate::shopfade::tick(image);
-            #[cfg(feature = "split")]
             if part(&"menu") {
                 crate::ps5::menu::tick(image);
             }

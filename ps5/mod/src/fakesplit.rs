@@ -395,38 +395,35 @@ fn what_was_put_off_is_done_without_the_payload() {
     }
 }
 
-/// What is tied to a script is done in that one only.
-fn what_belongs_to_a_script_waits_for_it() {
+/// Which script a native saw, and its second argument.
+static SAW: Mutex<Vec<[u64; 2]>> = Mutex::new(Vec::new());
+extern "C" fn who_calls(context: *const *const u64) {
+    // SAFETY: what the helper passes.
+    SAW.lock().unwrap().push([helper::SCRIPT.load(Relaxed), unsafe { *(*context).add(1) }]);
+}
+
+/// A native called as nobody sees no script, at once and later, and the script is back after it. Its time can be moved.
+fn a_call_as_nobody_sees_no_script() {
     let at = shared(13);
     let c: *mut Channel = at.cast();
-    let done = || LET_GO[0].load(Relaxed);
-    let before = done();
-    // SAFETY: the channel is mapped.
-    let call_in = |script| unsafe {
-        helper::SCRIPT.store(script, Relaxed);
-        helper::tick(c);
-    };
-    helper::SCRIPT.store(1, Relaxed);
-    beside(c, 0.1, || {
-        let f = let_go as *const () as u64;
-        CONTROL.code_start.store(f, Relaxed);
-        CONTROL.code_end.store(f + 1, Relaxed);
-        start(at, || {
+    helper::SCRIPT.store(5, Relaxed);
+    beside(c, 0.2, || {
+        let f = who_calls as *const () as usize;
+        CONTROL.code_start.store(f as u64, Relaxed);
+        CONTROL.code_end.store(f as u64 + 1, Relaxed);
+        start(at, move || {
             assert!(!outside::when(0), "nothing waits yet");
-            outside::in_one_go(|| assert!(outside::later_here(let_go as *const () as usize, &[1, 79, 0], 60_000)));
-            assert!(outside::when(50_000));
+            outside::native_as_nobody(f, &[0, 1]);
+            outside::native(f, &[0, 2]);
+            assert!(outside::later_as_nobody(f, &[0, 3], 60_000) && outside::when(20));
             // SAFETY: that is the test.
             unsafe { _exit(0) }
         });
         std::thread::sleep(Duration::from_secs(5));
     });
-    // `beside` ends with the wish to stop: due at once, but not in another script.
-    assert_eq!(done(), before, "too early");
-    (0..3).for_each(|_| call_in(8));
-    assert_eq!(done(), before, "in another script");
-    (0..3).for_each(|_| call_in(1));
-    assert_eq!((done(), LET_GO[1].load(Relaxed)), (before + 1, 79));
-    println!("tied to its script: done there, once");
+    let saw = SAW.lock().unwrap().clone();
+    assert_eq!((saw, helper::SCRIPT.swap(1, Relaxed)), (vec![[0, 1], [5, 2], [0, 3]], 5));
+    println!("as nobody: no script seen, and the script is back");
 }
 
 /// The mod is loaded again into the same running game, twice after it ended without putting anything back: the
@@ -730,7 +727,7 @@ pub fn main() {
     a_slow_tick_stays_with_its_script();
     a_tick_outlives_its_script();
     what_was_put_off_is_done_without_the_payload();
-    what_belongs_to_a_script_waits_for_it();
+    a_call_as_nobody_sees_no_script();
     prices_never_come_from_an_earlier_run();
     the_mod_runs_beside_the_game();
     println!("PASSED");

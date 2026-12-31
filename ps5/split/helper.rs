@@ -147,10 +147,34 @@ unsafe fn put_back(at: u64, v: *const u64) {
     }
 }
 
-/// LATER: the handler (0 for none), the first four arguments, the time, and the one script it may run in (0 for any).
+/// LATER: the handler (0 for none), the first four arguments, the time, and 1 for [`as_nobody`].
 static LATER_CALL: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
-/// What waits for its script this long after its time makes room for another one, or for the end: with a script goes what it asked for.
-pub const SCRIPT_GONE_NS: u64 = 10_000_000_000;
+
+/// Runs `f` as if no script were running here, if `nobody`. What the game ties to the script that asks (a screen fade) is
+/// tied to none then: it can be undone from any script, also when the one of that moment sleeps or has ended.
+///
+/// # Safety
+/// On a script thread of the game inside a native call; `f` is a native that does not need its script.
+unsafe fn as_nobody(nobody: bool, f: impl FnOnce()) {
+    if !nobody {
+        return f();
+    }
+    #[cfg(not(target_os = "linux"))]
+    // SAFETY: as in `running_script`: this thread's own cell, and nothing else runs on this thread meanwhile.
+    unsafe {
+        let cell = (thread_block() - 0x180) as *mut u64;
+        let script = cell.read_volatile();
+        cell.write_volatile(0);
+        f();
+        cell.write_volatile(script);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let script = SCRIPT.swap(0, Relaxed);
+        f();
+        SCRIPT.store(script, Relaxed);
+    }
+}
 
 /// Does what LATER put off, when its time has come or the payload stops. It needs no payload any more: so what
 /// a part must undo (a player held still) is undone even if that program is killed.
@@ -158,24 +182,17 @@ pub const SCRIPT_GONE_NS: u64 = 10_000_000_000;
 /// # Safety
 /// As [`tick`], with BUSY held.
 unsafe fn overdue(c: *mut Channel) {
-    let [at, a, b, d, e, due, script] = LATER_CALL.each_ref().map(|v| v.load(Relaxed));
+    let [at, a, b, d, e, due, nobody] = LATER_CALL.each_ref().map(|v| v.load(Relaxed));
     // SAFETY: by contract: atomics, then a native of the game on its script thread.
     unsafe {
         if at == 0 || ((*c).stop.load(Acquire) == 0 && (*c).dead.load(Acquire) == 0 && now() < due) {
-            return;
-        }
-        if script != 0 && script != running_script(thread_block()) {
-            if ((*c).stop.load(Acquire) != 0 || (*c).dead.load(Acquire) != 0) && now() > due + SCRIPT_GONE_NS {
-                LATER_CALL[0].store(0, Relaxed);
-                (*c).later.store(0, Release);
-            }
             return;
         }
         LATER_CALL[0].store(0, Relaxed);
         let (mut args, mut results) = ([a, b, d, e], [0u64; 4]);
         let mut context = Context { args: args.as_mut_ptr(), results: results.as_mut_ptr(), argc: 4, reserved: 0 };
         let handler: extern "C" fn(*mut Context) = core::mem::transmute(at as usize);
-        handler(&mut context);
+        as_nobody(nobody != 0, || handler(&mut context));
         (*c).later.store(0, Release);
     }
 }
@@ -227,7 +244,7 @@ unsafe fn serve(c: *mut Channel) {
             NATIVE => {
                 let mut context = Context { args: (&raw mut (*c).args).cast(), results: (&raw mut (*c).results).cast(), argc: (*c).argc as i32, reserved: 0 };
                 let handler: extern "C" fn(*mut Context) = core::mem::transmute(at as usize);
-                handler(&mut context);
+                as_nobody((*c).also == 1, || handler(&mut context));
             }
             FUNCTION => (*c).results[0] = function(at)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]),
             LOCK => {
@@ -247,12 +264,10 @@ unsafe fn serve(c: *mut Channel) {
             BACK => ok = settle(at),
             LATER => {
                 // Not once it is to stop: there may be no more call in which to do it.
-                let gone = LATER_CALL[6].load(Relaxed) != 0 && now() > LATER_CALL[5].load(Relaxed) + SCRIPT_GONE_NS;
-                ok = (gone || LATER_CALL[0].load(Relaxed) == 0) && (*c).stop.load(Acquire) == 0;
+                ok = LATER_CALL[0].load(Relaxed) == 0 && (*c).stop.load(Acquire) == 0;
                 if ok {
                     let due = now() + size as u64 * 1_000_000;
-                    let script = if (*c).also == 0 { 0 } else { running_script(thread_block()) };
-                    LATER_CALL.iter().zip([at, a[0], a[1], a[2], a[3], due, script]).for_each(|(cell, v)| cell.store(v, Relaxed));
+                    LATER_CALL.iter().zip([at, a[0], a[1], a[2], a[3], due, u64::from((*c).also == 1)]).for_each(|(cell, v)| cell.store(v, Relaxed));
                     (*c).later.store(1, Release);
                 }
             }
