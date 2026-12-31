@@ -2149,6 +2149,8 @@ unsafe fn charge_next(image: usize, job: &mut Job, this: i64, state: Option<i32>
         tracing::info!("money: #{id}: the title will not touch stack {:08x}:{:08x} (code {code:#x}{}){}", payer.guid[2], payer.guid[3], if code == PLACE_TAKEN { ": another item holds its place" } else { "" }, if crowded { "; its money is left to the old rule" } else { "; skipped for this charge" });
         if crowded {
             FROZEN.lock().unwrap_or_else(|e| e.into_inner()).push(payer.guid);
+            // What was moved into it can be moved on.
+            TAKES.lock().unwrap_or_else(|e| e.into_inner()).retain(|g| *g != payer.guid);
         } else {
             plan.skipped.push(payer.guid);
         }
