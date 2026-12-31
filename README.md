@@ -29,7 +29,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | The shop refuses a car if you have no free garage spot. It takes no money then. |
 | My Vehicles lists the vehicles that are yours. A car that stands outside still shows "Yours". |
 | In one test on a normal story save, we bought a garage, a car and a motel on the same day. The player then died, we saved by hand and we restarted the game. All three were still owned. |
-| You can buy homes at the exact price. 23 of 26 were tried. |
+| You can buy homes at the exact price. 24 of 26 were tried. |
 | You can go into these 15 homes and out again (hold Triangle): Leonida Keys Trailer, Port Gellhorn Motel Room, Gellhorn Motor Lodge, East Grace House, RASPUTIN's vacation home, Bayside Apartment, Little Cuba Upstairs, Vice Seven Condo, Vice Seven Sky Loft, Key Lento House, Key Lento Beach House, Port Gellhorn Motel Suite, Starfish Island Mansion, Lake Tallaloko Bungalow and Star Point House. |
 | You can go into these 8 homes through their real doors: 10th Ave Apartment, 9th Ave House, Hamlet Cottage, Salton House, Lake Bonner House, Kelly County House, Capri Mansion and Leaf Links Mansion. |
 | You can sleep and save at the bed. This was tried in one home. |

@@ -12,7 +12,7 @@
 - At the bed, the line says how many hours you will sleep.
 - The screen goes dark for a moment when you go in or out of a home by holding Triangle, and while you sleep. Before, you saw a white flash, or furniture still arriving.
 - The guards of Leaf Links Mansion no longer report you for trespassing when the house is yours. Before, you got a wanted star in your own courtyard. They still tell you to leave.
-- Tried on a PS5 for the first time: business upgrades, buying nine more homes, and going into 16 homes that nobody had entered before.
+- Tried on a PS5 for the first time: business upgrades, buying ten more homes, and going into 16 homes that nobody had entered before.
 - The mod starts while another app runs behind the game, such as a music player. Before, it said that more than one game was running.
 - PandaMart itself can be bought. Asked for by paperrolla666 in pull request 10. Tried on a PS5 (system software 13.00): the exact price, the daily money, and still owned with the full balance after a restart.
 - If only a part of its price was taken and could not be put back at once, that money is still given back. Before, the player was only told to look at the balance.
