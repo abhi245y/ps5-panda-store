@@ -673,15 +673,21 @@ unsafe fn with_program_here<R>(image: usize, prog: usize, f: impl FnOnce() -> R)
 
 /// Where a pinned task is now. The PS5's collector moves what is young when it tidies up, and the pin's
 /// entry in a table of the script context follows it: whoever goes on reading the first place reads what the
-/// game has put there since, another script's task among it. TASK_PIN (0x3403770) adds to the table at
-/// +0x15a0: its entries at +8, their size at +0x14. A pin is 8 << 28, the context's number << 28 and the
-/// entry << 4 (0x11AFE90 takes it apart). The top byte of an entry says how often it is held: 0xff is free,
+/// game has put there since, another script's task among it. A pin is 8 << 28, the context's number << 28,
+/// the entry << 4 and the kind of handle, 2 for a strong one (0x11AFE90 takes it apart). Each kind has a
+/// table of 0x40 bytes from +0x15a0: its entries at +8, their size at +0x14. The top byte of an entry says how often it is held: 0xff is free,
 /// and a task that the game holds already gets a 2. Only good in the context the pin was made in.
 #[cfg(feature = "ps5")]
 fn held_task(context: usize, pin: u32) -> Option<usize> {
-    let table = read(context + 0x15a0, 0x18)?;
+    let table = read(held_table(context, pin), 0x18)?;
     let entry = held_entry(pin, u64_at(&table, 8) as usize, u32_at(&table, 0x14))?;
     held_at(read_u64(entry)?)
+}
+
+/// The table that a pin's entry is in.
+#[cfg(feature = "ps5")]
+fn held_table(context: usize, pin: u32) -> usize {
+    context + 0x15a0 + (pin & 15) as usize * 0x40
 }
 
 /// The script context of this call. Each of the game's workers has its own, and a script's next call can
@@ -694,7 +700,7 @@ fn script_context(image: usize) -> usize {
 /// The place of the pin's entry in a table of entries of `size` bytes at `entries`.
 #[cfg(feature = "ps5")]
 fn held_entry(pin: u32, entries: usize, size: u32) -> Option<usize> {
-    (pin >> 31 == 1 && pin & 15 == 0 && entries != 0 && (8..=64).contains(&size)).then(|| entries + (pin >> 4 & 0xffff) as usize * size as usize)
+    (pin >> 31 == 1 && pin & 15 < 4 && entries != 0 && (8..=64).contains(&size)).then(|| entries + (pin >> 4 & 0xffff) as usize * size as usize)
 }
 
 /// The address in an entry that is in use.
@@ -706,8 +712,11 @@ fn held_at(entry: u64) -> Option<usize> {
 #[cfg(all(test, feature = "ps5"))]
 #[test]
 fn a_pins_entry_says_where_its_task_is_now() {
-    // As TASK_PIN made it in the game on 2027-01-01: context 3, entry 0x85.
+    // As the game made them on 2027-01-01: context 3, entry 0x85, a weak handle and a strong one.
     assert_eq!(held_entry(0xb000_0850, 0x1000, 8), Some(0x1000 + 0x85 * 8));
+    assert_eq!(held_entry(0xb000_0852, 0x1000, 8), Some(0x1000 + 0x85 * 8));
+    assert_eq!((held_table(0x1000, 0xb000_0850), held_table(0x1000, 0xb000_0852)), (0x25a0, 0x2620));
+    assert_eq!(held_entry(0xb000_0854, 0x1000, 8), None);
     assert_eq!(held_entry(0, 0x1000, 8), None);
     assert_eq!(held_entry(0xb000_0850, 0, 8), None);
     assert_eq!(held_entry(0xb000_0850, 0x1000, 0), None);

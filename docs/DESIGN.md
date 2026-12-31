@@ -41,9 +41,10 @@ lets the game go on.
   gives up. For what must be undone whatever happens: `testmove` asks for "let the player go" before it holds them still. While that is open the
   payload does not take the hook out.
 - **A task moves** (`shoprooms::held_task`): the game's scripts make an object by a task, and the task lies in memory that is tidied up
-  while it runs. The pin keeps the task but not its place. A pin belongs to the script context of the worker thread it was made on, and a
-  script's next call can come from another worker. **Rule for new code:** ask the pin's entry for the place before each look, never
-  keep the address, ask it and give it back only in its own context, and look at the model of the object a task names before it is moved or deleted.
+  while it runs. The pin is a strong handle: it keeps the task, but not its place. (The game also has weak handles, which keep nothing.)
+  A pin belongs to the script context of the worker thread it was made on, and a script's next call can come from another worker.
+  **Rule for new code:** ask the pin's entry for the place before each look, never keep the address, ask it and give it back only in its
+  own context, and look at the model of the object a task names before it is moved or deleted.
 - **Who makes the pieces of a room**: the script met most often. Others come by twice a second or end soon, and the game takes a script's
   objects away with it.
 - **As nobody** (`native_as_nobody`, `later_as_nobody`): the game ties a screen fade to the script that asks for it, and that script may sleep
