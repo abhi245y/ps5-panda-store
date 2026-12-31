@@ -149,7 +149,7 @@ unsafe fn put_back(at: u64, v: *const u64) {
 
 /// LATER: the handler (0 for none), the first four arguments, the time, and the one script it may run in (0 for any).
 static LATER_CALL: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
-/// What waits for its script this long after its time is dropped: with a script goes what it asked for.
+/// What waits for its script this long after its time makes room for another one, or for the end: with a script goes what it asked for.
 pub const SCRIPT_GONE_NS: u64 = 10_000_000_000;
 
 /// Does what LATER put off, when its time has come or the payload stops. It needs no payload any more: so what
@@ -165,7 +165,7 @@ unsafe fn overdue(c: *mut Channel) {
             return;
         }
         if script != 0 && script != running_script(thread_block()) {
-            if now() > due + SCRIPT_GONE_NS {
+            if ((*c).stop.load(Acquire) != 0 || (*c).dead.load(Acquire) != 0) && now() > due + SCRIPT_GONE_NS {
                 LATER_CALL[0].store(0, Relaxed);
                 (*c).later.store(0, Release);
             }
@@ -247,7 +247,8 @@ unsafe fn serve(c: *mut Channel) {
             BACK => ok = settle(at),
             LATER => {
                 // Not once it is to stop: there may be no more call in which to do it.
-                ok = LATER_CALL[0].load(Relaxed) == 0 && (*c).stop.load(Acquire) == 0;
+                let gone = LATER_CALL[6].load(Relaxed) != 0 && now() > LATER_CALL[5].load(Relaxed) + SCRIPT_GONE_NS;
+                ok = (gone || LATER_CALL[0].load(Relaxed) == 0) && (*c).stop.load(Acquire) == 0;
                 if ok {
                     let due = now() + size as u64 * 1_000_000;
                     let script = if (*c).also == 0 { 0 } else { running_script(thread_block()) };

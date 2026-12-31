@@ -38,7 +38,7 @@ impl Fade {
             t => dark || now >= t + u64::from(self.ms[0]) + 400,
         }
     }
-    /// Left behind by something called off.
+    /// Not wanted, or left behind by something called off: too late to begin.
     fn stale(&self, now: u64) -> bool {
         self.wanted == 0 || now >= self.wanted + 5_000
     }
@@ -52,7 +52,7 @@ impl Fade {
 pub(crate) unsafe fn dark(image: usize, ms: [u32; 2]) -> bool {
     let now = now_ms();
     let mut f = NOW.lock().unwrap_or_else(|e| e.into_inner());
-    if f.stale(now) {
+    if f.wanted == 0 {
         *f = Fade { wanted: now.max(1), asked: 0, ms };
     }
     // SAFETY: by contract; no argument.
