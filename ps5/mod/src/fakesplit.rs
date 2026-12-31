@@ -408,10 +408,11 @@ fn a_call_as_nobody_sees_no_script() {
     let c: *mut Channel = at.cast();
     helper::SCRIPT.store(5, Relaxed);
     beside(c, 0.2, || {
-        let f = who_calls as *const () as usize;
-        CONTROL.code_start.store(f as u64, Relaxed);
-        CONTROL.code_end.store(f as u64 + 1, Relaxed);
-        start(at, move || {
+        let f = who_calls as *const () as u64;
+        CONTROL.code_start.store(f, Relaxed);
+        CONTROL.code_end.store(f + 1, Relaxed);
+        start(at, || {
+            let f = who_calls as *const () as usize;
             assert!(!outside::when(0), "nothing waits yet");
             outside::native_as_nobody(f, &[0, 1]);
             outside::native(f, &[0, 2]);

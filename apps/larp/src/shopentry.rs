@@ -951,12 +951,12 @@ unsafe fn called_off(image: usize, me: [u64; 2], s: &mut State, now: u64) -> boo
 ///
 /// # Safety
 /// As `call`.
-unsafe fn put_loaded(image: usize, me: [u64; 2], to: [f32; 4], s: &mut State, now: u64) -> bool {
+unsafe fn put_loaded(image: usize, me: [u64; 2], to: [f32; 4], s: &mut State, since: u64, now: u64) -> bool {
     #[cfg(not(all(feature = "ps5", feature = "split")))]
-    let _ = (s, now);
+    let _ = (s, since, now);
     // SAFETY: by contract.
     #[cfg(all(feature = "ps5", feature = "split"))]
-    if !unsafe { crate::shopfade::dark(image, [250, 300]) } {
+    if !unsafe { crate::shopfade::dark(image, since, [250, 300]) } {
         return false;
     }
     // SAFETY: by contract.
@@ -1301,7 +1301,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                     larp_hle::settings::shop::status("Property still loading. Try the door again.");
                     tracing::warn!("shop entry: {} not ready, stayed outside", WAYS[i].name);
                 } else if ready && furnished || now >= since + READY_WAIT_MS {
-                    if !put_loaded(image, me, WAYS[i].inside(), s, now) {
+                    if !put_loaded(image, me, WAYS[i].inside(), s, since, now) {
                         return;
                     }
                     tracing::info!("shop entry: {} entered after {} ms (interior ready {ready})", WAYS[i].name, now - since);
@@ -1361,7 +1361,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
             Where::Leaving { i, since, from, scene, .. } => {
                 let loaded = scene && call(image + IS_LOAD_SCENE_LOADED, &[])[0] & 0xff != 0;
                 if loaded || !scene || now >= since + LEAVE_WAIT_MS {
-                    if !put_loaded(image, me, from, s, now) {
+                    if !put_loaded(image, me, from, s, since, now) {
                         return;
                     }
                     if scene {

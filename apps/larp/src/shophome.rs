@@ -738,7 +738,7 @@ unsafe fn lie_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bool 
             1 => {
                 let dark = call(image + IS_FADED_OUT, &[])[0] & 0xff != 0;
                 #[cfg(all(feature = "ps5", feature = "split"))]
-                let go = crate::shopfade::dark(image, [800, 800]);
+                let go = crate::shopfade::dark(image, l.staged, [800, 800]);
                 #[cfg(not(all(feature = "ps5", feature = "split")))]
                 let go = dark || now >= l.staged + 2000;
                 if go {

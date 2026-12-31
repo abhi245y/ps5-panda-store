@@ -18,8 +18,8 @@ const KEY: u32 = crate::shop::joaat(b"panda_fade");
 /// Whoever wanted it dark and did not go on by then has the screen back.
 const AT_MOST_MS: u32 = 2_500;
 
-/// Asked for at that time (0: not), and whether the game was really asked.
-static SINCE: Mutex<(u64, bool)> = Mutex::new((0, false));
+/// For which jump or sleep it is dark (when that began), since when, and whether the game was really asked.
+static NOW: Mutex<Option<(u64, u64, bool)>> = Mutex::new(None);
 
 /// Whether to go on: it is dark, or it will not become so.
 fn go_on(since: u64, asked: bool, dark: bool, out_ms: u32, now: u64) -> bool {
@@ -27,14 +27,14 @@ fn go_on(since: u64, asked: bool, dark: bool, out_ms: u32, now: u64) -> bool {
 }
 
 /// Makes the screen dark within `ms[0]`; asked again and again until it says true: go on then, and call [`light`].
-/// It comes back within `ms[1]`.
+/// It comes back within `ms[1]`. `began` is when this jump or sleep began: one called off before leaves nothing behind.
 ///
 /// # Safety
 /// As `call`.
-pub(crate) unsafe fn dark(image: usize, ms: [u32; 2]) -> bool {
+pub(crate) unsafe fn dark(image: usize, began: u64, ms: [u32; 2]) -> bool {
     let now = now_ms();
-    let mut s = SINCE.lock().unwrap_or_else(|e| e.into_inner());
-    if s.0 == 0 {
+    let mut s = NOW.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((_, since, asked)) = s.filter(|s| s.0 == began) else {
         // Giving it back is arranged first. Something else is put off already (a test jump): then without a fade.
         let asked = in_one_go(|| {
             let on = later_as_nobody(image + FADE_BACK, &[KEY.into(), ms[1].into(), 0], ms[0] + AT_MOST_MS);
@@ -43,22 +43,22 @@ pub(crate) unsafe fn dark(image: usize, ms: [u32; 2]) -> bool {
             }
             on
         });
-        *s = (now.max(1), asked);
+        *s = Some((began, now, asked));
         return !asked;
-    }
+    };
     // SAFETY: by contract; no argument.
     let dark = unsafe { call(image + IS_DARK, &[]) }[0] & 0xff != 0;
-    let go = go_on(s.0, s.1, dark, ms[0], now);
+    let go = go_on(since, asked, dark, ms[0], now);
     if go {
-        tracing::info!("fade: on after {} ms, dark {dark}", now - s.0);
+        tracing::info!("fade: on after {} ms, dark {dark}", now - since);
     }
     go
 }
 
 /// The screen comes back in `ms`: until then what is new may load.
 pub(crate) fn light(ms: u32) {
-    let (_, asked) = std::mem::take(&mut *SINCE.lock().unwrap_or_else(|e| e.into_inner()));
-    if asked && !when(ms) {
+    let was = NOW.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if was.is_some_and(|w| w.2) && !when(ms) {
         tracing::warn!("fade: the screen was given back before");
     }
 }
