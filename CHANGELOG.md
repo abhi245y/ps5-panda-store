@@ -6,6 +6,7 @@
 - "My Homes" lists the homes and garages that are yours. The homes stand before the garages.
 - A list opens again at the entry you left it on.
 - After sleeping a few times, the menu could show far too little money, and businesses stopped paying. A few dollars in other accounts made the mod unsure which accounts are yours. It now tells them apart.
+- A purchase could be refused though the bank was full, after a restart with a save whose bank is made of many full stacks. The mod now finds the one stack the game takes money from, even when it is spent.
 - At Bump & Grind Coffee you collect the money right at the glass door. Before, the place was in the middle of the car park.
 - The line that offers a business's money is calm: no new text and sound for every dollar, and no offer for less than an hour's money.
 - At the bed, the line says how many hours you will sleep.

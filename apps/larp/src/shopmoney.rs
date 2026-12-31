@@ -489,7 +489,8 @@ impl Purse {
 
     // Multiple cash GUIDs can occupy one bank slot. Only the one the
     // game resolves at this place can pay a native request. Its position
-    // in the inventory may change after a load or respawn.
+    // in the inventory may change after a load or respawn. It may be spent
+    // down to its last dollar: still the only one, to be filled up first.
     fn slot_payer(&self, frozen: &[[u32; 4]], skip: &[[u32; 4]],
         mut occupant: impl FnMut(Place) -> Option<[u32; 4]>) -> Option<Item> {
         if !self.confirmed { return None; }
@@ -503,7 +504,7 @@ impl Purse {
             }
             let mut matching = self.mine.iter().filter(|c| c.guid == guid);
             let c = *matching.next()?;
-            (matching.next().is_none() && c.id == CASH && (c.parent, c.slot) == place && c.count >= 3)
+            (matching.next().is_none() && c.id == CASH && (c.parent, c.slot) == place && c.count >= 1)
                 .then_some(c)
         }).max_by_key(|c| c.count)
     }
@@ -1858,7 +1859,18 @@ unsafe fn next_part(image: usize, inventory: u32, remaining: i64, tries: &mut u3
         let into = p.give_into(full).ok_or(UNAVAILABLE)?;
         let place = (into.parent, into.slot);
         let frozen = FROZEN.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let takes = TAKES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut takes = TAKES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        // 1. Ask the inventory which stack owns a shared slot before
+        // guessing from enumeration order. A remembered payer may since
+        // have been spent down to its reserve. No extra retries or writes.
+        let owner = (*tries > 0 && !p.mine.iter().any(|c| c.count >= 3 && takes.contains(&c.guid)
+            && !frozen.contains(&c.guid) && !skip.contains(&c.guid)))
+            .then(|| p.slot_payer(&frozen, skip, |(parent, slot)| find(image, inventory, parent, CASH, slot))).flatten();
+        if let Some(c) = owner.filter(|c| c.count < 3 && !takes.contains(&c.guid)) {
+            tracing::info!("money: the shared cash slot belongs to {:08x}:{:08x}, which is spent", c.guid[2], c.guid[3]);
+            TAKES.lock().unwrap_or_else(|e| e.into_inner()).push(c.guid);
+            takes.push(c.guid);
+        }
         let edited = |c: &Item| p.crowded(c);
         let id_of = |c: &Item| p.ids.iter().find(|x| x.0 == c.parent).map_or(0, |x| x.1);
         // How much more a stack may hold: an edited stack the title takes up
@@ -1886,12 +1898,7 @@ unsafe fn next_part(image: usize, inventory: u32, remaining: i64, tries: &mut u3
             let r = charge_request(image, inventory, amount as u32, Some(into), c.guid)?;
             Ok((r, c, amount, place))
         };
-        // 1. Ask the inventory which stack owns a shared slot before
-        // guessing from enumeration order. A remembered payer may since
-        // have been spent down to its reserve. No extra retries or writes.
-        if *tries > 0 && !p.mine.iter().any(|c| c.count >= 3 && takes.contains(&c.guid)
-            && !frozen.contains(&c.guid) && !skip.contains(&c.guid))
-            && let Some(c) = p.slot_payer(&frozen, skip, |(parent, slot)| find(image, inventory, parent, CASH, slot)) {
+        if let Some(c) = owner.filter(|c| c.count >= 3) {
             tracing::info!("money: resolved shared cash slot to {:08x}:{:08x}", c.guid[2], c.guid[3]);
             return send(c, tries);
         }
@@ -1912,7 +1919,7 @@ unsafe fn next_part(image: usize, inventory: u32, remaining: i64, tries: &mut u3
         //    part is taken from there by request.
         let mut sources: Vec<Item> = p.mine.iter().copied().filter(|c| edited(c) && !takes.contains(&c.guid) && c.count >= 3).collect();
         sources.sort_by_key(|c| std::cmp::Reverse(c.count));
-        let target = p.mine.iter().copied().filter(|c| Some(c.guid) != p.wallet && !skip.contains(&c.guid) && room(c) > 0).max_by_key(|c| room(c));
+        let target = p.mine.iter().copied().filter(|c| Some(c.guid) != p.wallet && !skip.contains(&c.guid) && !frozen.contains(&c.guid) && room(c) > 0).max_by_key(|c| room(c));
         let (Some(to), false) = (target, sources.is_empty()) else {
             // 4. The wallet, by the title's own choice of payer (a request
             //    naming no payer takes the wallet, run 114; naming it is
@@ -2757,8 +2764,9 @@ mod payment_tests {
         assert!(p.slot_payer(&[], &[], |_| Some(p.mine[1].guid)).is_none());
         assert!(p.slot_payer(&[c.guid], &[], |_| Some(c.guid)).is_none());
         assert!(p.slot_payer(&[], &[c.guid], |_| Some(c.guid)).is_none());
-        p.mine[0].count = 2;
-        assert!(p.slot_payer(&[], &[], |_| Some(c.guid)).is_none());
+        // Spent down to its last dollar it is still the one the game takes.
+        p.mine[0].count = 1;
+        assert_eq!(p.slot_payer(&[], &[], |_| Some(c.guid)).map(|c| c.count), Some(1));
         p.confirmed = false;
         assert!(p.slot_payer(&[], &[], |_| panic!("unconfirmed bank")).is_none());
     }
