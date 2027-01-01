@@ -396,7 +396,7 @@ fn sales_over(asked: u32, sold_out: bool, selling: bool, off: bool) -> bool {
 }
 
 /// The mod's end, asked for every 20 ms until true. First nothing new is charged, and what is paid for comes or its money
-/// goes back: 90 s at most (30 s each for the payment, the vehicle and the way back). Then what the mod has set in the game goes back (unlock.rs), which takes a tick: 2 s at most,
+/// goes back: 90 s at most (30 s each for the payment, the vehicle and the way back). Then what the mod has set in the game goes back (unlock.rs), which takes a tick, or as long as the game needs for a bodyguard it is making: 6 s at most,
 /// in case the game's scripts sleep. Then no tick begins any more; the one under way may still end.
 #[cfg(feature = "split")]
 pub fn stop() -> bool {
@@ -414,8 +414,8 @@ pub fn stop() -> bool {
     }
     if !unlock::end() {
         match ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
-            0..100 => return false,
-            100 => tracing::error!("the mod ended before all was put back: an item may still count as unlocked, or our price table be in use, until the game is closed"),
+            0..300 => return false,
+            300 => tracing::error!("the mod ended before all was put back: an item may still count as unlocked, our price table be in use, or a bodyguard be left, until the game is closed"),
             _ => {}
         }
     }
