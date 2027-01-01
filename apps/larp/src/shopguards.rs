@@ -1716,6 +1716,11 @@ unsafe fn configure(image: usize, me: [u64; 2], s: &mut State, i: usize, now: u6
 pub(super) unsafe fn maker_tick(image: usize, me: [u64; 2], rooms: &mut Rooms, now: u64, world: u64) {
     let Some(maker) = rooms.maker else { return };
     let Ok(mut g) = STATE.try_lock() else { return };
+    // Nobody is made once the end of the mod may have counted ([`none_left`]).
+    #[cfg(feature = "ps5")]
+    if crate::ps5::unlock::ending() {
+        return;
+    }
     let s = g.get_or_insert_with(State::new);
     // SAFETY: by contract, throughout.
     unsafe {
