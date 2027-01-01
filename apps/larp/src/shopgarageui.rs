@@ -20,9 +20,10 @@ const DELAY: u64 = 1500;
 const TIMEOUT: u64 = 15_000;
 
 // Each vehicle already has a separate phone action. Route aircraft to
-// the hangar here, before the road valet or the purchase dispatcher.
+// the hangar here, and boats on the PS5, before the road valet or the
+// purchase dispatcher.
 pub(super) fn request_spec(key: u32) -> Option<u32> {
-    crate::shopvalet::vehicle_key(key).filter(|&spec| crate::shopphone::aircraft_spec(spec))
+    crate::shopvalet::vehicle_key(key).filter(|&spec| crate::shopphone::aircraft_spec(spec) || hangar::moored(spec))
 }
 
 pub(crate) fn is_ours(key: u32) -> bool {
@@ -183,8 +184,8 @@ pub(super) unsafe fn act(image: usize, original: usize, key: u32, now: u64) {
     if let Some(spec) = request_spec(key) {
         if !crate::modsave::ready() {
             menu::status("Wait for your save to load.");
-        } else if !hangar::owned() || !hangar::contains(spec) || !hangar::supported(spec) {
-            menu::status("This aircraft is not in your hangar.");
+        } else if !hangar::contains(spec) {
+            menu::status(if hangar::moored(spec) { "This boat is not yours." } else { "This aircraft is not in your hangar." });
         } else {
             tracing::info!("hangar: phone request for {spec:#010x}");
             hangar::request(spec);

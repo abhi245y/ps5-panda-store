@@ -72,14 +72,16 @@ fn unavailable_hull() -> menu::Live {
     }
 }
 
+/// An aircraft's page, and a boat's on the PS5, which needs no airfield.
 fn aircraft_live(spec: u32, airfield: bool, stored: bool) -> (menu::Live, Option<menu::Live>) {
     let locked = |price: &str| menu::Live {
         disabled: true, price: Some(price.into()), ..Default::default()
     };
-    if !hangar::supported(spec) {
+    let boat = hangar::moored(spec);
+    if !boat && !hangar::supported(spec) {
         return (locked("Unavailable"), None);
     }
-    if !airfield {
+    if !boat && !airfield {
         let listing = menu::Live {
             disabled: true, tag: Some(if cfg!(feature = "ps5") { "No hangar" } else { "Hangar required" }.into()), button: Some("Hangar required".into()),
             links: vec![(hangar::AIRFIELD, "View hangar".into())], ..Default::default()
@@ -90,9 +92,9 @@ fn aircraft_live(spec: u32, airfield: bool, stored: bool) -> (menu::Live, Option
         return (menu::Live::default(), None);
     }
     let mut listing = locked("Owned");
-    listing.lines.push("Stand on foot at the Northern Airfield map icon to request this aircraft.".into());
+    listing.lines.push(if boat { "Stand on foot at the Peacock Bay Marina map icon to request this boat." } else { "Stand on foot at the Northern Airfield map icon to request this aircraft." }.into());
     let request = menu::Live {
-        button: Some("Request aircraft".into()), price: Some("No charge".into()), ..Default::default()
+        button: Some(if boat { "Request boat" } else { "Request aircraft" }.into()), price: Some("No charge".into()), ..Default::default()
     };
     (listing, Some(request))
 }
@@ -154,6 +156,16 @@ fn aircraft_go_from_hangar_link_to_buy_then_request_only() {
     assert!(!request.disabled);
     assert_eq!(request.button.as_deref(), Some("Request aircraft"));
     assert_eq!(request.price.as_deref(), Some("No charge"));
+}
+
+#[cfg(feature = "ps5")]
+#[test]
+fn a_boat_is_bought_without_the_airfield_then_requested() {
+    let (sale, request) = aircraft_live(0x4100_255f, false, false);
+    assert!(!sale.disabled && sale.links.is_empty() && request.is_none());
+    let (owned, request) = aircraft_live(0x4100_255f, false, true);
+    assert!(owned.disabled && owned.lines[0].contains("Marina"));
+    assert_eq!(request.unwrap().button.as_deref(), Some("Request boat"));
 }
 
 #[test]
@@ -348,6 +360,8 @@ pub(crate) fn install() {
             let (group, action) = if aircraft_spec(car) {
                 let group = menu::catalog().iter().find(|entry| entry.key == car).map_or(5, |entry| class_of(&entry.name));
                 (group, "Request aircraft")
+            } else if hangar::moored(car) {
+                (3, "Request boat")
             } else {
                 (0, "Call valet")
             };
@@ -514,6 +528,9 @@ pub(crate) fn install() {
                 } else {
                     "This aircraft is too large for the hangar.".to_owned()
                 }
+            } else if hangar::moored(e.key) {
+                initial.push((e.key, menu::Live { disabled: true, price: Some("Loading".into()), ..Default::default() }));
+                "You can own one of each model. To get it, go to the Peacock Bay Marina, which is on your map once you own a boat, and choose Request boat.".to_owned()
             } else {
                 let what = ["A car", "A motorcycle or bicycle", "A truck, van or service vehicle", "A boat"][class];
                 if cfg!(feature = "ps5") {
@@ -1154,8 +1171,8 @@ fn live_tick(image: usize, handler: usize, now: u64) {
             live.push((e.key, airfield_live(airfield, &fleet, menu::catalog())));
             continue;
         }
-        if aircraft_spec(e.key) {
-            let (listing, request) = aircraft_live(e.key, airfield, fleet.contains(&e.key));
+        if aircraft_spec(e.key) || hangar::moored(e.key) {
+            let (listing, request) = aircraft_live(e.key, airfield, hangar::contains(e.key));
             if let Some(k) = crate::shopvalet::action_key(e.key) {
                 if let Some(button) = request { live.push((k, button)); }
                 else { valet_hidden.push(k); }

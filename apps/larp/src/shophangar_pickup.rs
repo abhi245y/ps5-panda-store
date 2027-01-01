@@ -1,7 +1,7 @@
 //! The phone queues a request. Only the maker can stream a model and
 //! create a vehicle. A pickup never transfers or clears an existing vehicle.
 
-use super::{HEADING, PAD, contains};
+use super::{BERTH_FAR, BERTH_NORTH, HEADING, PAD, QUAY, contains, moored};
 use crate::modaddr::{Addr, vise};
 use crate::shop::registration::Tracker;
 use crate::{modsave, shoprooms as rooms, shopvalet};
@@ -31,6 +31,19 @@ const BLOCKED: &str = "The aircraft pad is blocked. Try again when it is clear."
 const BUSY: &str = "Another aircraft request is in progress.";
 const OUT: &str = "That aircraft is already out, where you left it.";
 const VISIT: &str = "Stand on foot at the Northern Airfield map icon.";
+
+/// What the player reads of `why`: for a boat in the words of the marina.
+fn words(spec: u32, why: &'static str) -> &'static str {
+    match why {
+        _ if !moored(spec) => why,
+        UNAVAILABLE => "Boat pickup is unavailable. Try again later.",
+        BLOCKED => "There is no free water at the jetty. Try again when it is clear.",
+        BUSY => "Another request is in progress.",
+        OUT => "That boat is already out, where you left it.",
+        VISIT => "Stand on foot at the Peacock Bay Marina map icon.",
+        _ => "Check the water at the jetty. The boat's place could not be confirmed.",
+    }
+}
 
 pub(crate) fn available(image: usize) -> bool {
     image != 0
@@ -72,7 +85,7 @@ pub(crate) fn available(image: usize) -> bool {
 enum Phase {
     Queued,
     Loading { since: u64, player: Entity },
-    Creating { since: u64, owner: u32, task: usize, pin: [u64; 4], ground: f32 },
+    Creating { since: u64, owner: u32, task: usize, pin: [u64; 4], at: [f32; 4] },
 }
 
 struct Job {
@@ -140,13 +153,16 @@ pub(crate) fn request(spec: u32) {
     match dispatch.queue(spec, model) {
         Ok(()) => {
             tracing::info!("hangar: requested {spec:08x}");
-            menu::status("Checking the aircraft pad.");
+            menu::status(if moored(spec) { "Looking for free water at the jetty." } else { "Checking the aircraft pad." });
         }
-        Err(why) => menu::status(why),
+        Err(why) => menu::status(words(spec, why)),
     }
 }
 
-fn nearby([x, y, z]: Pos) -> bool {
+fn nearby(spec: u32, [x, y, z]: Pos) -> bool {
+    if moored(spec) {
+        return (x - QUAY[0]).hypot(y - QUAY[1]) < 8. && (z - QUAY[2]).abs() < 3.;
+    }
     let distance = (x - PAD[0]).hypot(y - PAD[1]);
     (25.0..=80.0).contains(&distance) && (z - PAD[2]).abs() < 5.
 }
@@ -218,11 +234,23 @@ unsafe fn clear_pad(image: usize, model: u64) -> Result<[f32; 4], &'static str> 
     }
 }
 
+/// A boat's place: along the jetty, as near to it as the water is free.
+unsafe fn clear_berth(image: usize, spec: u32) -> Result<[f32; 4], &'static str> {
+    let y = QUAY[1] + BERTH_NORTH;
+    let near = rooms::yacht::water::half_width(spec) + 1.5;
+    (0..).map(|i| near + 0.75 * i as f32).take_while(|d| *d < BERTH_FAR).chain([BERTH_FAR]).find_map(|d| {
+        // SAFETY: by contract, as `clear_pad`.
+        let top = unsafe { rooms::yacht::water::free_berth(image, spec, QUAY[0] + d, y, 0.) }?;
+        tracing::info!("hangar: berth {d:.2} m from the jetty's middle, water at {top:.2}");
+        Some([QUAY[0] + d, y, top, 0.])
+    }).ok_or(BLOCKED)
+}
+
 unsafe fn matches_model(image: usize, e: Entity, model: u64) -> bool {
     unsafe { e != [0; 2] && call(image + rooms::DOES_ENTITY_EXIST, &e)[0] & 255 != 0 && call(image + rooms::GET_ENTITY_MODEL, &e)[0] == model }
 }
 
-unsafe fn ready_at_field(image: usize, me: Entity) -> bool {
+unsafe fn ready_at_field(image: usize, me: Entity, spec: u32) -> bool {
     unsafe {
         !crate::shopclock::standing()
             && call(image + CUTSCENE, &[])[0] & 255 == 0
@@ -230,7 +258,7 @@ unsafe fn ready_at_field(image: usize, me: Entity) -> bool {
             && call(image + DEAD, &[me[0], me[1], 1])[0] & 255 == 0
             && call(image + ON_FOOT, &me)[0] & 255 != 0
             && call(image + rooms::GET_INTERIOR_FROM_ENTITY, &me)[0] as u32 == 0
-            && nearby(unplace(&call(image + rooms::GET_ENTITY_COORDS, &[me[0], me[1], 1])))
+            && nearby(spec, unplace(&call(image + rooms::GET_ENTITY_COORDS, &[me[0], me[1], 1])))
     }
 }
 
@@ -278,12 +306,12 @@ unsafe fn maintain(image: usize, generation: u64, out: &mut [Delivery], now: u64
 }
 
 // A request only ever changes the fresh result of its own creation task.
-unsafe fn deliver(image: usize, spec: u32, e: Entity, ground: f32) -> Result<(), &'static str> {
-    let [a, b] = e;
+unsafe fn deliver(image: usize, spec: u32, e: Entity, [x, y, z, heading]: [f32; 4]) -> Result<(), &'static str> {
+    let ([a, b], ground) = (e, z + 0.5);
     unsafe {
         let pos = || unplace(&call(image + rooms::GET_ENTITY_COORDS, &[a, b, 1]));
         let start = pos();
-        if (start[0] - PAD[0]).hypot(start[1] - PAD[1]) > 3.
+        if (start[0] - x).hypot(start[1] - y) > 3.
             || (start[2] - ground).abs() > 7.
             || !start.iter().all(|v| v.is_finite())
             || !empty(image, e)
@@ -291,11 +319,11 @@ unsafe fn deliver(image: usize, spec: u32, e: Entity, ground: f32) -> Result<(),
             return Err("Check the aircraft pad. Pickup could not be confirmed.");
         }
         call(image + rooms::SET_ENTITY_AS_MISSION_ENTITY, &[a, b, 1, 1]);
-        let rotation = place([0., 0., HEADING.to_radians()]);
+        let rotation = place([0., 0., heading.to_radians()]);
         call(image + rooms::SET_ENTITY_ROTATION, &[a, b, rotation[0], rotation[1], 2, 1]);
-        let grounded = call(image + ON_GROUND, &[a, b, 0, 0, 0])[0] & 255 != 0;
+        let grounded = !moored(spec) && call(image + ON_GROUND, &[a, b, 0, 0, 0])[0] & 255 != 0;
         let at = pos();
-        if !at.iter().all(|v| v.is_finite()) || (at[0]-PAD[0]).hypot(at[1]-PAD[1]) > 4.
+        if !at.iter().all(|v| v.is_finite()) || (at[0]-x).hypot(at[1]-y) > 4.
             || (at[2]-ground).abs() > 7. {
             return Err("Check the pad. Aircraft position could not be confirmed.");
         }
@@ -326,8 +354,9 @@ pub(in crate::shoprooms) unsafe fn tick(image: usize, native: usize, me: Entity,
     }
     drop(d);
     match result {
-        Ok(_) => menu::status("Your aircraft is on the pad."),
+        Ok(_) => menu::status(if moored(spec) { "Your boat is beside the jetty." } else { "Your aircraft is on the pad." }),
         Err(why) => {
+            let why = words(spec, why);
             tracing::info!("hangar: refused {spec:08x} {why}");
             menu::status(why);
         }
@@ -385,7 +414,7 @@ unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut J
                 if !available(image) || !contains(spec) || call(image + rooms::IS_MODEL_IN_CDIMAGE, &[model])[0] & 255 == 0 {
                     return Err(UNAVAILABLE);
                 }
-                if !ready_at_field(image, me) {
+                if !ready_at_field(image, me, spec) {
                     return Err(VISIT);
                 }
                 out.retain(|d| d.spec != spec || matches_model(image, d.entity, model));
@@ -402,19 +431,19 @@ unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut J
                 if call(image + MODEL_LOADED, &[model])[0] & 255 == 0 {
                     return Ok(false);
                 }
-                if !ready_at_field(image, me) {
+                if !ready_at_field(image, me, spec) {
                     return Err(VISIT);
                 }
                 // (On the PS5 an unread table is no permission: a full one stops the game.)
                 if !rooms::spawn_allowed(image) || cfg!(feature = "ps5") && rooms::script_pool(image).is_none() {
                     return Err(UNAVAILABLE);
                 }
-                let at = clear_pad(image, model)?;
+                let at = if moored(spec) { clear_berth(image, spec)? } else { clear_pad(image, model)? };
                 let owner = call(image + rooms::THREAD_ID, &[])[0] as u32;
                 let (task, pin) = lottest::start_vehicle(image, native, model, at).ok_or(UNAVAILABLE)?;
-                job.phase = Phase::Creating { since: now, owner, task, pin, ground: at[2] + 0.5 };
+                job.phase = Phase::Creating { since: now, owner, task, pin, at };
             }
-            Phase::Creating { since, owner, task, pin, ground } => {
+            Phase::Creating { since, owner, task, pin, at } => {
                 if *owner != call(image + rooms::THREAD_ID, &[])[0] as u32 {
                     // Given up, but on the PS5 neither the pin nor what was made meanwhile is left behind.
                     #[cfg(feature = "ps5")]
@@ -429,14 +458,15 @@ unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut J
                 if status != 5 || !matches_model(image, e, model) {
                     return Err(UNAVAILABLE);
                 }
-                let delivered = deliver(image, spec, e, *ground);
+                let delivered = deliver(image, spec, e, *at);
                 out.push(Delivery {
                     spec, model, entity: e, release_at: Some(now + 60_000),
                     // Not on the PS5: the game's removal does not look whether the aircraft has such parts at all.
                     tracker: (delivered.is_ok() && !cfg!(feature = "ps5")).then(|| (now, Tracker::default())),
                 });
                 delivered?;
-                shopvalet::collect(modsave::generation(), crate::shopmap::Collection::Aircraft, e, model);
+                let kind = if moored(spec) { crate::shopmap::Collection::Boat } else { crate::shopmap::Collection::Aircraft };
+                shopvalet::collect(modsave::generation(), kind, e, model);
                 return Ok(true);
             }
         }
@@ -477,11 +507,19 @@ mod tests {
     fn player_must_be_on_the_airfield_and_outside_the_largest_footprint() {
         let [x, y, z] = PAD;
         for p in [PAD, [x, y + 24., z], [x + 81., y, z], [x, y + 30., z + 8.], [x, y, f32::NAN]] {
-            assert!(!nearby(p));
+            assert!(!nearby(0, p));
         }
-        assert!(nearby(super::super::PICKUP));
+        assert!(nearby(0, super::super::PICKUP));
         for d in [25., 30., 80.] {
-            assert!(nearby([x, y - d, z + 1.]));
+            assert!(nearby(0, [x, y - d, z + 1.]));
+        }
+        // A boat is asked for on the jetty, and never in the water.
+        #[cfg(feature = "ps5")]
+        {
+            let [x, y, z] = QUAY;
+            assert!(nearby(0x4100_255f, QUAY) && nearby(0x4100_255f, [x, y + 7., z]));
+            assert!(!nearby(0x4100_255f, [x, y, -1.]) && !nearby(0x4100_255f, [x + 9., y, z]) && !nearby(0x4100_255f, super::super::PICKUP));
+            assert!(words(0x4100_255f, VISIT).contains("Marina") && words(0xcb7d_618d, VISIT) == VISIT);
         }
         assert_eq!(footprint([-3., -8., -1.], [4., 4., 1.]), Some((10., 1.08)));
         assert_eq!(footprint([-30., -36., -4.], [30., 36., 8.]), None);

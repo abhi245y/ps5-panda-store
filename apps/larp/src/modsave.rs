@@ -691,7 +691,7 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
     // Compare sets of owner records. The account sample is kept separately.
     // ("s amount 0", written by builds before 4756bef, is what no stash line
     // restores: left out on both sides.)
-    let tags = ["due ", "b ", "e ", "s ", "h ", "f ", "layout ", "furniture ", "pm_architect ", "pm_house ", "pets ", "g ", "pandamed ", "u ", "y ", "c ", "circle ", "t ", "l ", "a "];
+    let tags = ["due ", "b ", "e ", "s ", "h ", "f ", "layout ", "furniture ", "pm_architect ", "pm_house ", "pets ", "g ", "pandamed ", "u ", "y ", "c ", "circle ", "t ", "l ", "a ", "moor "];
     let read: Vec<String> = lines.iter()
         .filter(|l| tags.iter().any(|t| l.starts_with(t)))
         .map(|l| strip(l)).filter(|l| l != "s amount 0").collect();
