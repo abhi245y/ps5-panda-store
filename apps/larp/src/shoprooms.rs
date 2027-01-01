@@ -504,15 +504,16 @@ unsafe fn misfiled(image: usize, thread: u32, s: &mut Rooms, now: u64) {
             continue;
         }
         p.look_at = now + 100;
-        // SAFETY: by contract, throughout; the two functions as the game calls them.
-        unsafe {
+        // SAFETY: by contract, throughout; the two functions as the game calls them. In one moment: the game
+        // may take the object away between two calls, and its place part with it.
+        crate::shop::in_one_go(|| unsafe {
             let of_handle: extern "C" fn(*const u64) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::VEHICLE_OF_HANDLE));
             // (On the stack: the game cannot read our other memory.)
             let e = p.entity;
             let entity = of_handle(e.as_ptr());
             let Some(b) = (entity != 0).then(|| read(entity, 0xa8)).flatten() else {
                 p.inward = DONE;
-                continue;
+                return;
             };
             let filed = u32_at(&b, 0xa0);
             let indoors = call(image + GET_INTERIOR_FROM_ENTITY, &p.entity)[0] as u32 != 0;
@@ -552,7 +553,7 @@ unsafe fn misfiled(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                     p.inward = DONE;
                 }
             }
-        }
+        });
     }
 }
 
@@ -6034,20 +6035,34 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                 let here = script_context(image);
                 let task = (here == p.context).then(|| {
                     p.task = held_task(here, p.holder[0] as u32)?;
-                    read(p.task, 0x40)
+                    let b = read(p.task, 0x40)?;
+                    // Read for the last time (see below): given back in the same moment, while this is its context.
+                    if (5..=7).contains(&b[0x12]) || p.state == PropState::Late && now > p.since + 120_000 {
+                        let mut h = p.holder;
+                        crate::shop::unpin(image + TASK_UNPIN, &mut h);
+                    }
+                    Some(b)
                 });
                 (here, task.flatten())
             });
-            // The pin can be asked, and given back, only where it was made.
+            // The pin can be asked, and given back, only where it was made. The visit does not wait for that.
             #[cfg(feature = "ps5")]
-            if here != p.context {
+            if here != p.context || task.is_none() && now <= p.since + 6000 {
                 p.elsewhere += 1;
+                if p.state == PropState::Making && now > p.since + 6000 {
+                    p.state = PropState::Late;
+                    s.failed += 1;
+                }
+                if p.state == PropState::Late && now > p.since + 240_000 {
+                    p.state = PropState::Failed;
+                    tracing::warn!("rooms: prop {:#x}: no look at its task in 4 minutes; given up", p.model);
+                }
                 continue;
             }
             #[cfg(feature = "ps5")]
             if task.is_none() {
+                s.failed += u32::from(p.state == PropState::Making);
                 p.state = PropState::Failed;
-                s.failed += 1;
                 tracing::warn!("rooms: prop {:#x}: its task is not held any more; given up (pin {:#x}, {} looks from another worker)", p.model, p.holder[0], p.elsewhere);
                 continue;
             }
@@ -6082,7 +6097,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                     continue;
                 }
                 let entity = if found { p.entity } else { [u64_at(&b, 0x28), u64_at(&b, 0x30)] };
-                if !found {
+                if !found && !cfg!(feature = "ps5") {
                     let mut h = p.holder;
                     crate::shop::unpin(image + TASK_UNPIN, &mut h);
                 }
@@ -6119,7 +6134,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
             if done {
                 let error = u64_at(&b, 0x20);
                 let entity = if found { p.entity } else { [u64_at(&b, 0x28), u64_at(&b, 0x30)] };
-                if !found {
+                if !found && !cfg!(feature = "ps5") {
                     let mut h = p.holder;
                     crate::shop::unpin(image + TASK_UNPIN, &mut h);
                 }
@@ -6272,11 +6287,13 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
             let mut holder = [0u64; 4];
             #[cfg(feature = "ps5")]
             let (mut held_now, mut context) = (None, 0);
+            let mut header = 0;
             OURS.store(true, Ordering::Relaxed);
             let made = with_program(image, maker.native, || {
                 let r = call(image + CREATE_OBJECT, &cells);
                 let task = r[0] as usize;
                 if task != 0 {
+                    header = read_u64(task).unwrap_or(0) as usize;
                     let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
                     pin(holder.as_mut_ptr(), task as u64);
                     #[cfg(feature = "ps5")]
@@ -6302,7 +6319,6 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
             // The task's runtime type must be the Native module's (the
             // game's own: its header points into that module); else stop
             // making props this run (run 141's crash).
-            let header = read_u64(task).unwrap_or(0) as usize;
             if task != 0 && !(maker.native..maker.native + 0x400_0000).contains(&header) {
                 tracing::warn!("rooms: prop {:#x}: task {task:#x} has the runtime type {header:#x}, not the Native module's ({:#x}): no more props are made this run", p.model, maker.native);
                 s.stopped = true;
