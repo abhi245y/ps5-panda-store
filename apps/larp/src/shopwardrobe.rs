@@ -368,8 +368,9 @@ pub(super) unsafe fn step(
                 return false;
             }
             let distance = (pos[0] - front[0]).hypot(pos[1] - front[1]);
-            // In a small bedroom both are in reach: the nearer one has the line.
-            if bed.is_some_and(|bed| bed < distance) {
+            // In a small bedroom both are in reach: the nearer one has the line. A bed's place is the middle
+            // of its head end, half its width from who stands beside it.
+            if bed.is_some_and(|bed| bed - 0.8 < distance) {
                 return false;
             }
             *PROMPT_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(front);
