@@ -37,12 +37,13 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | You can buy business upgrades: a business then earns more. Three were tried. |
 | A purchase needs two presses, and Circle cancels it. |
 | You can buy PandaMart itself for $500,000,000 of story money. The game took exactly that price. After one full day of the game, PandaMart paid $2,500,000 into BuckMe. We saved by hand and restarted: we still owned PandaMart and had the full balance. This was tried once, on a finished save. |
+| Homes are tidied up and furnished. In the menu, under "Customize", you can buy more: a fridge, a wardrobe, a TV, and shelves and tools for two garages. Five pieces were bought at the exact price and were still there after a restart. Furniture was looked at in 11 homes and one garage. |
 | A save that does not own a home keeps its door locked. This was tried with two homes. |
 | The menu shows prices, details and photographs. It answers a button as fast as the game's own menu. The markers show on the map. |
 
 | Not tried yet |
 | --- |
-| Going into Watson Bay House with the mod. |
+| Buying Watson Bay House. Our finished save already owned it before the mod was used. Going in by the mod's line works. |
 | Pegassi Penthouse. Our finished save already owned it before the mod was used, so being inside it is the game's own doing. Buying it and the mod's way in were not tried. |
 | Most garages, and 11 of the 14 businesses. |
 | Motorbikes and service vehicles. |
@@ -55,7 +56,8 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | --- |
 | The app on the game's own phone. |
 | A bought car does not stand in its garage. Call it by phone. |
-| Furniture, staff, pets, guards and services. |
+| Staff, pets, guards and services. |
+| Exercises at gym equipment, and the snack machine. They are not on sale. |
 | Boats and aircraft. |
 | Building a house. |
 | A waypoint button. |

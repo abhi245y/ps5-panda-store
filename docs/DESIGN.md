@@ -45,6 +45,10 @@ lets the game go on.
   A pin belongs to the script context of the worker thread it was made on, and a script's next call can come from another worker.
   **Rule for new code:** ask the pin's entry for the place before each look, never keep the address, ask it and give it back only in its
   own context, and look at the model of the object a task names before it is moved or deleted.
+- **A piece is filed under its room** (`shoprooms::misfiled`): the game files an object by its point after each move. A point at a wall or in
+  the floor can count as outdoors, and then the object is drawn from a few sides only. So a home's piece is made a little nearer the
+  middle, put in its place, looked at once, and filed with the game's own function under the room if it is not. A piece that stays
+  outdoors 0.8 m nearer the middle too belongs there (a porch).
 - **Who makes the pieces of a room**: the script met most often. Others come by twice a second or end soon, and the game takes a script's
   objects away with it.
 - **As nobody** (`native_as_nobody`, `later_as_nobody`): the game ties a screen fade to the script that asks for it, and that script may sleep
