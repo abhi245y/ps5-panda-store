@@ -14,53 +14,59 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
 
 const _: () = assert!(size_of::<Screen>() < SCREEN_BYTES);
 
-// ---- The look: PandaMart's own colours (larp-gpu's phonescreen/page.rs), for a television ----
-const PANEL: [f32; 4] = [96.0, 60.0, 900.0, 960.0];
-/// The chosen thing's own window beside it; as tall as what is known needs.
-const SIDE: [f32; 4] = [1016.0, 60.0, 808.0, 960.0];
-const EDGE: f32 = 40.0;
-const TOP: f32 = 88.0;
-const BACK: u32 = 0xf40b_0c0f;
+// ---- The look: that of the game's own shops, where a car is changed: the town stays in sight, dark at the left and at
+// the foot; slanted tabs, a row a line, and below the rows what the chosen one is and costs. ----
+/// What of the screen is used: televisions may cut the edges.
+const SCREEN: [f32; 4] = [60.0, 40.0, 1800.0, 1000.0];
+const RIGHT_END: f32 = SCREEN[0] + SCREEN[2];
+/// The list's rows.
+const ROWS: [f32; 4] = [SCREEN[0], 168.0, 648.0, 558.0];
+const ROW: f32 = 62.0;
+/// What the chosen one is, below the rows; the line of state under it.
+const ABOUT_W: f32 = 1060.0;
+/// Its lines at most; the rows keep room for four.
+const MOST: usize = 8;
+const STATE_Y: f32 = 990.0;
+/// The photograph and the values, at the right; they stand on the same line.
+const SIDE: [f32; 4] = [1180.0, 128.0, 680.0, 846.0];
+const DARK: u32 = 0x1b_1a27;
 const INK: u32 = 0xff_ffff;
-const NAME: u32 = 0xd2_d6dc;
-const PITCH: u32 = 0xd7_dae0;
-const SOFT: u32 = 0xb9_bec8;
-const DIM: u32 = 0x9e_a4ae;
+const SOFT: u32 = 0xd0_d2da;
+const DIM: u32 = 0x9a_9ca8;
+const ON_WHITE: u32 = 0x1b_1a27;
 const GREEN: u32 = 0x3f_ae6a;
-const ON_GREEN: u32 = 0x03_160a;
-const WARN: u32 = 0xd9_a441;
+const WARN: u32 = 0xe6_b04c;
 /// On the light disc of a button.
 const ON_LIGHT: u32 = 0xff15_171c;
-const HAIR: u32 = 0x24ff_ffff;
-const CHOSEN: u32 = 0x38ff_ffff;
+const HAIR: u32 = 0x48ff_ffff;
 const SOLID: u32 = 0xff00_0000;
 
-/// How wide `text` is at `size`, a little more than it will be: the game's own font is not here
-/// to measure with. Texts are cut and broken by this.
-fn width(text: &str, size: u32, bold: bool) -> f32 {
-    let em: f32 = text
-        .chars()
-        .map(|c| match c {
-            'i' | 'j' | 'l' | '.' | ',' | ':' | ';' | '\'' | '|' | '!' => 0.27,
-            ' ' | 'f' | 't' | 'r' | 'I' | '(' | ')' | '-' | '/' => 0.36,
-            'm' | 'w' | 'M' | 'W' | '%' | '&' => 0.86,
-            'A'..='Z' => 0.65,
-            '0'..='9' | '$' => 0.56,
-            c if c.is_ascii() => 0.53,
-            _ => 0.62,
-        })
-        .sum();
-    // The plain font measured in pictures of the PS5 (2026-12-26): 0.70 to 0.73 of these widths. The bold one is not measured.
-    em * size as f32 * if bold { 1.08 } else { 0.8 }
+/// How wide `text` is at `size`, a little more than it will be: the game's own fonts are not here to measure with.
+/// Texts are cut and broken by this.
+fn width(text: &str, size: u32, font: u32) -> f32 {
+    let of = |c: char| match (font, c) {
+        // Measured in pictures of the game's own shop menu, capitals only.
+        (HEAD, 'I' | ' ' | '.' | ',' | ':' | '\'' | '!' | '|' | '1') => 0.22,
+        (HEAD, 'M' | 'W' | '&' | '%') => 0.56,
+        (HEAD, _) => 0.44,
+        (_, 'i' | 'j' | 'l' | '.' | ',' | ':' | ';' | '\'' | '|' | '!') => 0.27,
+        (_, ' ' | 'f' | 't' | 'r' | 'I' | '(' | ')' | '-' | '/') => 0.36,
+        (_, 'm' | 'w' | 'M' | 'W' | '%' | '&') => 0.86,
+        (_, 'A'..='Z') => 0.65,
+        (_, '0'..='9' | '$') => 0.56,
+        (_, c) if c.is_ascii() => 0.53,
+        _ => 0.62,
+    };
+    text.chars().map(of).sum::<f32>() * size as f32 * if font == PLAIN { 1.06 } else { 1.04 }
 }
 
 /// `text`, cut with "..." to `room`.
-fn cut(text: &str, size: u32, bold: bool, room: f32) -> String {
-    if width(text, size, bold) <= room {
+fn cut(text: &str, size: u32, font: u32, room: f32) -> String {
+    if width(text, size, font) <= room {
         return text.to_owned();
     }
     let mut s = text.to_owned();
-    while s.pop().is_some() && width(&s, size, bold) + width("...", size, bold) > room {}
+    while s.pop().is_some() && width(&s, size, font) + width("...", size, font) > room {}
     format!("{}...", s.trim_end())
 }
 
@@ -70,7 +76,7 @@ fn wrap(text: &str, size: u32, room: f32) -> Vec<String> {
     for word in text.split_whitespace() {
         let line = lines.last_mut().expect("never empty");
         let longer = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
-        if line.is_empty() || width(&longer, size, false) <= room {
+        if line.is_empty() || width(&longer, size, PLAIN) <= room {
             *line = longer;
         } else {
             lines.push(word.to_owned());
@@ -79,10 +85,21 @@ fn wrap(text: &str, size: u32, room: f32) -> Vec<String> {
     lines
 }
 
+/// The same in `most` lines; what is over is cut.
+fn wrapped(text: &str, size: u32, room: f32, most: usize) -> Vec<String> {
+    let mut lines = wrap(&words(text), size, room);
+    if lines.len() > most {
+        let rest = lines.split_off(most - 1).join(" ");
+        lines.push(cut(&rest, size, PLAIN, room));
+    }
+    lines.retain(|l| !l.is_empty());
+    lines
+}
+
 /// The page's words name an Xbox controller's buttons and signs the game's font may lack.
 fn words(text: &str) -> String {
     let mut s = text.to_owned();
-    for (from, to) in [("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press X "), (" on your phone", ""), ("phonemod.log", "/data/pandamart/ps5-panda-store.log"), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "..."),
+    for (from, to) in [("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press Cross "), (" on your phone", ""), ("phonemod.log", "/data/pandamart/ps5-panda-store.log"), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "..."),
         // What the PS5 does not offer yet.
         ("Find the airfield under Garages. ", ""), ("Own a business to open the Drugs tab. ", "")] {
         s = s.replace(from, to);
@@ -120,15 +137,28 @@ impl Sheet {
         self.shape(Shape { x: cx - rx, y: cy - ry, w: rx * 2.0, h: ry * 2.0, rx, ry, fill, ..Shape::default() });
     }
 
-    fn text(&mut self, [x, y, w, h]: [f32; 4], size: u32, colour: u32, align: u32, bold: bool, text: &str) {
-        let text = cut(&words(text), size, bold, w);
+    fn text(&mut self, [x, y, w, h]: [f32; 4], size: u32, colour: u32, align: u32, font: u32, text: &str) {
+        let text = words(text);
+        // The game's shops write this font in capitals only.
+        let text = cut(&if font == HEAD { text.to_uppercase() } else { text }, size, font, w);
         let used = self.0.texts.checked_sub(1).map_or(0, |i| (self.0.text[i as usize].from + self.0.text[i as usize].len) as usize);
         if text.is_empty() || self.0.texts as usize == TEXTS || used + text.len() > BYTES {
             return;
         }
         self.0.bytes[used..used + text.len()].copy_from_slice(text.as_bytes());
-        self.0.text[self.0.texts as usize] = Text { x, y, w, h, size, colour, align, bold: bold.into(), from: used as u32, len: text.len() as u32 };
+        self.0.text[self.0.texts as usize] = Text { x, y, w, h, size, colour, align, font, from: used as u32, len: text.len() as u32 };
         self.0.texts += 1;
+    }
+
+    /// From one colour to the other, to the right or (`kind` FADE_DOWN) down.
+    fn fade(&mut self, [x, y, w, h]: [f32; 4], kind: f32, from: u32, to: u32) {
+        self.shape(Shape { x, y, w, h, rx: kind, fill: from, line: to, ..Shape::default() });
+    }
+
+    /// The tick of what is the player's: dark on a white disc, as in the game's own shops.
+    fn tick(&mut self, cx: f32, cy: f32) {
+        self.oval(cx, cy, 15.0, 15.0, SOLID | INK);
+        self.shape(Shape { x: cx - 6.0, y: cy - 4.5, w: 13.0, h: 9.0, rx: CHECK, line: ON_LIGHT, thick: 3.0, ..Shape::default() });
     }
 
     /// The mod's mark, a panda's face, in a circle around (cx, cy).
@@ -147,12 +177,16 @@ impl Sheet {
         self.oval(cx, cy + 0.25 * r, 0.105 * r, 0.075 * r, BLACK);
     }
 
-    /// A button of the controller with what it does, from `x` on; the place after it.
-    fn hint(&mut self, x: f32, y: f32, button: &str, does: &str) -> f32 {
-        self.button(x + 14.0, y + 14.0, 14.0, button);
-        let w = width(does, 24, false) + 8.0;
-        self.text([x + 38.0, y - 2.0, w, 32.0], 24, SOFT, LEFT, false, does);
-        x + 38.0 + w + 24.0
+    /// What buttons of the controller do, with the buttons behind it, up to `end`; where it begins.
+    fn hint(&mut self, end: f32, cy: f32, buttons: &[&str], does: &str) -> f32 {
+        let mut at = end;
+        for b in buttons.iter().rev() {
+            self.button(at - 18.0, cy, 17.0, b);
+            at -= 42.0;
+        }
+        let w = width(&does.to_uppercase(), 29, HEAD) * 1.2 + 8.0;
+        self.text([at - w, cy - 20.0, w, 40.0], 29, INK, RIGHT, HEAD, does);
+        at - w - 34.0
     }
 
     /// A button of the controller: the game's own picture of it, or one like it.
@@ -174,7 +208,7 @@ impl Sheet {
         if number == L1_BUTTON || number == R1_BUTTON {
             let r = r.min(14.0);
             self.ring([cx - 20.0, cy - r, 40.0, 2.0 * r], 8.0, SOLID | DIM, 2.0);
-            return self.text([cx - 26.0, cy - r, 52.0, 2.0 * r], 17, SOFT, CENTRE, false, button);
+            return self.text([cx - 26.0, cy - r, 52.0, 2.0 * r], 17, SOFT, CENTRE, PLAIN, button);
         }
         self.oval(cx, cy, r, r, SOLID | INK);
         if button == "X" {
@@ -184,108 +218,90 @@ impl Sheet {
             self.ring([cx - 0.45 * r, cy - 0.45 * r, 0.9 * r, 0.9 * r], 0.45 * r, ON_LIGHT, 0.2 * r);
         }
     }
-
-    /// A line of text in which "Press X" has the button drawn.
-    fn line(&mut self, [x, y, w, h]: [f32; 4], size: u32, colour: u32, text: &str) {
-        let text = words(text);
-        let Some(rest) = text.strip_prefix("Press X ") else { return self.text([x, y, w, h], size, colour, LEFT, false, &text) };
-        let press = 0.9 * width("Press ", size, false);
-        let r = 0.5 * size as f32;
-        self.text([x, y, press + 8.0, h], size, colour, LEFT, false, "Press");
-        self.button(x + press + r, y + 0.5 * h, r, "X");
-        let after = press + 2.0 * r + 6.0;
-        self.text([x + after, y, w - after, h], size, colour, LEFT, false, rest);
-    }
 }
 
-const NOTE: u32 = 23;
-const NOTE_LINE: f32 = 32.0;
+const NOTE: u32 = 25;
+const NOTE_LINE: f32 = 34.0;
 /// Between a row's edge and its words.
 const PAD: f32 = 18.0;
-/// A note's lines: the same with and without the bar at the side, which takes 22 of the width.
-const NOTE_W: f32 = PANEL[2] - 2.0 * EDGE - 22.0 - 2.0 * PAD;
 
-const DETAIL_LINE: f32 = 30.0;
-
-/// How much of a row its value takes, in `room`.
-fn value_width(row: &Row, room: f32) -> f32 {
-    let value = row.value.as_deref().or(row.tag.as_deref()).map(words);
-    value.map_or(if row.more { 24.0 } else { 0.0 }, |v| (width(&v, 25, false) + 8.0).min(room * 0.6))
+/// Whether these words mark something that is the player's, and how many: "Yours" gives "", "Yours x2" gives "x2".
+/// Other marks, such as a price for friends, do not.
+fn mine(mark: &str) -> Option<&str> {
+    let yours = larp_i18n::tr("Yours");
+    mark.strip_prefix(yours.as_str()).or_else(|| mark.strip_prefix("Owned")).map(str::trim).filter(|n| n.is_empty() || n.starts_with('x') && n.len() < 6)
 }
 
-/// The lines under a row's name: one, or up to three when it is too long. More is cut.
-fn details(row: &Row) -> Vec<String> {
-    let room = NOTE_W - value_width(row, NOTE_W) - 16.0;
-    let mut lines = wrap(&words(row.detail.as_deref().unwrap_or_default()), NOTE, room);
-    if lines.len() > 3 {
-        let rest = lines.split_off(2).join(" ");
-        lines.push(cut(&rest, NOTE, false, room));
-    }
-    lines
+fn owned(row: &Row) -> Option<&str> {
+    [&row.tag, &row.detail].into_iter().flatten().find_map(|m| mine(m))
 }
 
-fn height(row: &Row) -> f32 {
+/// In a list that is `w` wide.
+fn height(row: &Row, w: f32) -> f32 {
     match row.kind {
-        RowKind::Note => 16.0 + NOTE_LINE * wrap(&words(row.detail.as_deref().unwrap_or(&row.label)), NOTE, NOTE_W).len() as f32,
-        RowKind::Item | RowKind::Button if row.detail.is_some() => 82.0 + DETAIL_LINE * (details(row).len() as f32 - 1.0),
-        RowKind::Item => 62.0,
-        RowKind::Button => 66.0,
-        RowKind::Header => 44.0,
-        RowKind::State => 48.0,
-        RowKind::Bar => 66.0,
+        RowKind::Note => 14.0 + NOTE_LINE * wrap(&words(row.detail.as_deref().unwrap_or(&row.label)), NOTE, w - 2.0 * PAD).len() as f32,
+        RowKind::Item | RowKind::Button => ROW,
+        RowKind::Header => 52.0,
+        RowKind::State => 46.0,
+        RowKind::Bar => 64.0,
     }
+}
+
+/// A bar as the game's shops have it: white on grey.
+fn bar(s: &mut Sheet, [x, y, w, h]: [f32; 4], full: f32) {
+    s.fill([x, y, w, h], 0.0, 0x60ff_ffff);
+    s.fill([x, y, (w * full.clamp(0.0, 1.0)).max(4.0), h], 0.0, SOLID | INK);
 }
 
 fn row(s: &mut Sheet, row: &Row, chosen: bool, [x, y, w, h]: [f32; 4]) {
     let (left, room) = (x + PAD, w - 2.0 * PAD);
-    let value = row.value.as_deref().or(row.tag.as_deref()).map(words);
-    let value_w = value_width(row, room);
-    let name_w = room - value_w - 16.0;
     match row.kind {
         RowKind::Note => {
-            for (i, line) in wrap(&words(row.detail.as_deref().unwrap_or(&row.label)), NOTE, NOTE_W).iter().enumerate() {
-                s.text([left, y + 4.0 + i as f32 * NOTE_LINE, room, NOTE_LINE], NOTE, PITCH, LEFT, false, line);
+            for (i, line) in wrap(&words(row.detail.as_deref().unwrap_or(&row.label)), NOTE, room).iter().enumerate() {
+                s.text([left, y + 4.0 + i as f32 * NOTE_LINE, room, NOTE_LINE], NOTE, SOFT, LEFT, PLAIN, line);
             }
         }
-        RowKind::Header => s.text([left, y, room, h], 23, GREEN, LEFT, true, &row.label.to_uppercase()),
+        RowKind::Header => s.text([left, y + 8.0, room, h - 8.0], 26, DIM, LEFT, HEAD, &row.label),
         RowKind::State | RowKind::Bar => {
-            let line = if row.kind == RowKind::Bar { 40.0 } else { h };
-            s.text([left, y, name_w, line], 24, SOFT, LEFT, false, &row.label);
-            if let Some(v) = &value {
-                s.text([left + room - value_w, y, value_w, line], 25, INK, RIGHT, false, v);
-            }
+            let line = if row.kind == RowKind::Bar { 42.0 } else { h };
+            let value = row.value.as_deref().or(row.tag.as_deref()).unwrap_or_default();
+            let value_w = (width(&words(value), 25, PLAIN) + 8.0).min(room * 0.6);
+            s.text([left, y, room - value_w - 16.0, line], 25, DIM, LEFT, PLAIN, &row.label);
+            s.text([left + room - value_w, y, value_w, line], 25, INK, RIGHT, PLAIN, value);
             if row.kind == RowKind::Bar {
-                s.fill([left, y + 44.0, room, 8.0], 4.0, 0xff2a_2d34);
-                s.fill([left, y + 44.0, (room * row.fill.clamp(0.0, 1.0)).max(8.0), 8.0], 4.0, 0xff9a_a0aa);
-            } else {
-                s.fill([left, y + h - 1.0, room, 1.0], 0.0, HAIR);
+                bar(s, [left, y + 46.0, room, 8.0], row.fill);
             }
         }
         RowKind::Item | RowKind::Button => {
-            let button = row.kind == RowKind::Button;
-            let area = [x, y + 3.0, w, h - 6.0];
-            let green = button && chosen && !row.disabled;
-            if green {
-                s.fill(area, 10.0, SOLID | GREEN);
-            } else if chosen {
-                s.fill(area, 10.0, CHOSEN);
-                s.ring(area, 10.0, 0xf0ff_ffff, 3.0);
-            } else if button {
-                s.ring(area, 10.0, 0x50ff_ffff, 1.5);
+            let (name, other) = match (chosen, row.disabled) {
+                (true, false) => (ON_WHITE, ON_WHITE),
+                (true, true) => (0x55_5765, 0x55_5765),
+                (_, true) => (DIM, DIM),
+                _ => (INK, SOFT),
+            };
+            if chosen {
+                let soft = 0.5 * ROWS[2];
+                s.fill([x, y, w - soft, h], 0.0, SOLID | 0xfa_fafb);
+                s.fade([x + w - soft, y, soft, h], FADE, 0xfffa_fafb, 0xa8d8_dae2);
+            } else {
+                s.fill([x, y + h - 2.0, w, 2.0], 0.0, HAIR);
             }
-            let (name, second, right) = if green { (ON_GREEN, ON_GREEN, ON_GREEN) } else { (if row.disabled { DIM } else if chosen { INK } else { NAME }, DIM, if row.tag.is_some() { DIM } else { INK }) };
-            let (top, tall) = if row.detail.is_some() { (y + 8.0, 38.0) } else { (y, h) };
-            s.text([left, top, name_w, tall], 27, name, LEFT, false, &row.label);
-            if row.detail.is_some() {
-                for (i, line) in details(row).iter().enumerate() {
-                    s.line([left, y + 44.0 + i as f32 * DETAIL_LINE, name_w, DETAIL_LINE], NOTE, second, line);
+            let mut end = left + room;
+            if let Some(n) = owned(row) {
+                s.tick(end - 15.0, y + 0.5 * h);
+                end -= 40.0;
+                if !n.is_empty() {
+                    s.text([end - 56.0, y, 50.0, h], 24, other, RIGHT, PLAIN, n);
+                    end -= 62.0;
                 }
             }
-            match &value {
-                Some(v) => s.text([left + room - value_w, y, value_w, h], 25, right, RIGHT, false, v),
-                None if row.more => s.text([left + room - 24.0, y, 24.0, h], 28, DIM, RIGHT, false, ">"),
-                None => {}
+            let value = row.value.as_deref().map(words);
+            if let Some(v) = &value {
+                let value_w = (width(v, 26, PLAIN) + 8.0).min(room * 0.5);
+                s.text([end - value_w, y, value_w, h], 26, other, RIGHT, PLAIN, v);
+                end -= value_w + 16.0;
             }
+            s.text([left, y, end - left, h], 28, name, LEFT, PLAIN, &row.label);
         }
     }
 }
@@ -343,172 +359,213 @@ fn side(c: app::Chosen, specs: super::specs::Specs, picture: Option<(i64, i32)>,
 
 fn beside(s: &mut Sheet, d: &Side) {
     let [px, py, pw, most] = SIDE;
-    let (x, w) = (px + EDGE, pw - 2.0 * EDGE);
-    let photo = [px + 24.0, py + 28.0, pw - 48.0, (pw - 48.0) * 9.0 / 16.0];
-    let head = if d.picture.is_some() || d.waits { photo[1] + photo[3] + 18.0 } else { TOP };
-    let facts: f32 = d.facts.iter().map(|f| if f.2.is_some() { 66.0 } else { 48.0 }).sum();
-    let begin = head + 98.0 + if d.price.is_empty() && d.owned.is_none() { 0.0 } else { 48.0 };
-    let mut lines = wrap(&words(&d.text), NOTE, w / 1.04);
-    if d.text.is_empty() {
-        lines.clear();
+    let (x, w) = (px + 18.0, pw - 36.0);
+    let photo = d.picture.is_some() || d.waits;
+    // The name and the price stand below the rows already.
+    if !photo && d.facts.is_empty() && d.owned.is_none() {
+        return;
     }
-    let room = ((py + most - 28.0 - begin - facts - 18.0) / NOTE_LINE).max(0.0) as usize;
-    if lines.len() > room {
-        lines.truncate(room);
-        if let Some(l) = lines.last_mut() {
-            l.push_str("...");
-        }
+    let photo_h = if photo { pw * 9.0 / 16.0 } else { 0.0 };
+    let head = 84.0;
+    let high = |f: &(String, String, Option<f32>)| if f.2.is_some() { 66.0 } else { 46.0 };
+    // As many values as there is room for; the window stands on its foot.
+    let (mut facts, mut tall) = (0, photo_h + head + 20.0);
+    while let Some(f) = d.facts.get(facts).filter(|f| tall + high(f) <= most) {
+        tall += high(f);
+        facts += 1;
     }
-    let text = if lines.is_empty() { 0.0 } else { 18.0 + NOTE_LINE * lines.len() as f32 };
-    let tall = (begin + facts + text + 28.0 - py).min(most);
-    s.fill([px, py, pw, tall], 18.0, BACK);
-    s.fill([px + 18.0, py, pw - 36.0, 4.0], 0.0, SOLID | GREEN);
-    if d.picture.is_some() || d.waits {
-        s.fill(photo, 0.0, 0xff15_171c);
+    if facts == 0 {
+        tall -= 20.0;
     }
+    let mut y = py + most - tall;
     if d.waits {
-        let say = "No photograph yet";
-        let wide = width(say, 24, false);
-        s.text([photo[0] + (photo[2] - wide) / 2.0, photo[1] + photo[3] / 2.0 - 17.0, wide + 8.0, 34.0], 24, DIM, LEFT, false, say);
+        s.fill([px, y, pw, photo_h], 0.0, 0xd815_171c);
+        s.text([px, y + photo_h / 2.0 - 20.0, pw, 40.0], 26, DIM, CENTRE, PLAIN, "No photograph yet");
     }
     if let Some((dictionary, texture)) = d.picture {
-        s.0.picture = Picture { dictionary, texture, wide: super::photos::WIDE, high: super::photos::HIGH, x: photo[0], y: photo[1], w: photo[2], h: photo[3] };
+        s.fill([px, y, pw, photo_h], 0.0, 0xff15_171c);
+        s.0.picture = Picture { dictionary, texture, wide: super::photos::WIDE, high: super::photos::HIGH, x: px, y, w: pw, h: photo_h };
     }
-    s.text([x, head, w, 30.0], 23, GREEN, LEFT, false, &d.kicker);
-    s.text([x, head + 30.0, w, 52.0], 38, INK, LEFT, true, &d.title);
-    let mut y = head + 94.0;
-    if !d.price.is_empty() || d.owned.is_some() {
-        s.text([x, y, w * 0.6, 40.0], 30, INK, LEFT, false, &d.price);
-        if let Some(o) = &d.owned {
-            s.text([x + w * 0.6, y, w * 0.4, 40.0], 24, GREEN, RIGHT, false, o);
+    y += photo_h;
+    s.fill([px, y, pw, head], 0.0, 0xe800_0000 | DARK);
+    let mark = if d.owned.is_some() { 160.0 } else { 0.0 };
+    s.text([x, y + 8.0, w - mark, 40.0], 32, INK, LEFT, HEAD, &d.title);
+    s.text([x, y + 46.0, w - mark, 30.0], 24, DIM, LEFT, HEAD, &d.kicker);
+    if let Some(o) = &d.owned {
+        let tick = if mine(o).is_some() { 40.0 } else { 0.0 };
+        if tick > 0.0 {
+            s.tick(x + w - 15.0, y + 0.5 * head);
         }
-        y += 48.0;
+        s.text([x + w - mark, y + 22.0, mark - tick, 40.0], 26, INK, RIGHT, HEAD, o);
     }
-    s.fill([x, y, w, 1.0], 0.0, HAIR);
-    y += 4.0;
-    for (name, value, full) in &d.facts {
-        let r = Row { value: Some(value.clone()), fill: full.unwrap_or(0.0), ..Row::of(if full.is_some() { RowKind::Bar } else { RowKind::State }, None, name.clone()) };
-        let h = height(&r);
-        if y + h > py + tall {
-            break;
+    y += head;
+    if facts == 0 {
+        return;
+    }
+    s.fill([px, y, pw, py + most - y], 0.0, 0xa82c_2c3a);
+    y += 10.0;
+    for (name, value, full) in &d.facts[..facts] {
+        let value_w = (width(&words(value), 26, HEAD) * 1.2 + 8.0).min(0.6 * w);
+        s.text([x, y, w - value_w - 16.0, 44.0], 26, INK, LEFT, HEAD, name);
+        s.text([x + w - value_w, y, value_w, 44.0], 26, INK, RIGHT, HEAD, value);
+        y += 46.0;
+        if let Some(full) = full {
+            bar(s, [x, y, w, 10.0], *full);
+            y += 20.0;
         }
-        row(s, &r, false, [x - PAD, y, w + 2.0 * PAD, h]);
-        y += h;
     }
+}
+
+/// The one text that a page begins with. It stands below the rows, when one of them is chosen, and not among them.
+fn says(page: &Page) -> Option<&str> {
+    let first = page.rows.first().filter(|r| r.kind == RowKind::Note && page.chosen.is_some_and(|i| i > 0))?;
+    page.rows[1..].iter().all(|r| r.kind != RowKind::Note).then_some(first.detail.as_deref().unwrap_or(&first.label))
+}
+
+/// Below the rows: what the chosen one costs, its name and what it is, and above that the shop's answer. It stands on
+/// the line of state and takes what it needs; the rows end above it. The place where it begins.
+fn about(s: &mut Sheet, page: &Page, aside: Option<&Side>) -> f32 {
+    let x = SCREEN[0];
+    let chosen = page.chosen.and_then(|i| page.rows.get(i)).filter(|r| matches!(r.kind, RowKind::Item | RowKind::Button));
+    // In a list the thing itself; on its own page, where `side` has no text, the button's words.
+    let listed = aside.filter(|d| !d.text.is_empty());
+    let price = listed.map(|d| d.price.as_str()).or_else(|| chosen.and_then(|r| r.value.as_deref())).filter(|p| p.starts_with('$'));
+    let name = listed.map(|d| d.title.as_str()).or_else(|| chosen.map(|r| r.label.as_str()));
+    let lines = match (listed, chosen) {
+        (Some(d), _) => wrapped(&d.text, NOTE, ABOUT_W, MOST),
+        (_, Some(r)) => {
+            // What the press does comes first, then what the page says of the thing.
+            let mut lines = wrapped(r.detail.as_deref().filter(|_| owned(r).is_none()).unwrap_or_default(), NOTE, ABOUT_W, 4);
+            lines.extend(wrapped(says(page).unwrap_or_default(), NOTE, ABOUT_W, MOST - lines.len()));
+            lines
+        }
+        _ => Vec::new(),
+    };
+    let mut y = STATE_Y - 20.0 - NOTE_LINE * lines.len() as f32;
     for (i, line) in lines.iter().enumerate() {
-        s.text([x, y + 14.0 + NOTE_LINE * i as f32, w, NOTE_LINE], NOTE, PITCH, LEFT, false, line);
+        s.text([x, y + NOTE_LINE * i as f32, ABOUT_W, NOTE_LINE], NOTE, SOFT, LEFT, PLAIN, line);
     }
+    if let Some(name) = name {
+        y -= 42.0;
+        s.text([x, y, ABOUT_W, 40.0], 32, INK, LEFT, HEAD, name);
+    }
+    if let Some(p) = price {
+        y -= 50.0;
+        s.text([x, y, 500.0, 50.0], 42, INK, LEFT, PRICE, p);
+    }
+    if let Some(n) = &page.notice {
+        // Large, and green for a purchase (run "homes": small and grey it was not seen). Green only for that: whatever else is said
+        // may be a failure in words that `notice_refused` does not know.
+        let lines = wrapped(n, 29, ABOUT_W - 24.0, 4);
+        let tall = 40.0 * lines.len() as f32;
+        y -= tall + 14.0;
+        s.fill([x, y, 6.0, tall], 0.0, SOLID | edge(n, page.notice_refused));
+        for (i, line) in lines.iter().enumerate() {
+            s.text([x + 24.0, y + 40.0 * i as f32, ABOUT_W - 24.0, 40.0], 29, INK, LEFT, PLAIN, line);
+        }
+    }
+    y
 }
 
 /// The page as a list for the screen, with the chosen thing's window beside it.
 fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
     let mut s = Sheet::new();
-    let [px, py, pw, ph] = PANEL;
-    let (x, w) = (px + EDGE, pw - 2.0 * EDGE);
-    s.fill(PANEL, 18.0, BACK);
-    s.fill([px + 18.0, py, pw - 36.0, 4.0], 0.0, SOLID | GREEN);
+    let [x, top, wide, _] = SCREEN;
+    // A page to read has longer lines, and it is dark behind all of them.
+    let reading = page.rows.iter().filter(|r| r.kind == RowKind::Note).count() > 1;
+    let dark = if reading { 816.0 } else { 408.0 };
+    s.fill([0.0, 0.0, dark, 1080.0], 0.0, 0xec00_0000 | DARK);
+    s.fade([dark, 0.0, 744.0, 1080.0], FADE, 0xec00_0000 | DARK, DARK);
+    s.fade([0.0, 720.0, 1920.0, 360.0], FADE_DOWN, DARK, 0xd000_0000 | DARK);
     // Where we are, and the money when the mod knows it.
-    let money_w = page.money.as_deref().map_or(0.0, |m| width(m, 26, false) + 8.0);
+    let money_w = page.money.as_deref().map_or(0.0, |m| width(m, 36, HEAD) * 1.2 + 8.0);
     if let Some(m) = &page.money {
-        s.text([x + w - money_w, TOP, money_w, 34.0], 26, INK, RIGHT, false, m);
-    }
-    if let Some(k) = &page.kicker {
-        s.text([x, TOP, w - money_w - 20.0, 30.0], 23, GREEN, LEFT, false, k);
+        s.text([RIGHT_END - money_w, top, money_w, 46.0], 36, INK, RIGHT, HEAD, m);
     }
     // On every page while a test's prices are read (shopconfig.rs), so that no picture of them passes for the real ones.
-    let test_w = if crate::shopconfig::test_prices() { width("TEST PRICES", 26, true) + 8.0 } else { 0.0 };
-    if test_w > 0.0 {
-        s.text([x + w - test_w, TOP + 44.0, test_w, 34.0], 26, WARN, RIGHT, true, "TEST PRICES");
+    if crate::shopconfig::test_prices() {
+        s.text([RIGHT_END - 300.0, top + 46.0, 300.0, 36.0], 28, WARN, RIGHT, HEAD, "TEST PRICES");
     }
-    let mark = if page.title_mark { 62.0 } else { 0.0 };
+    let mut at = x;
     if page.title_mark {
-        s.panda(x + 24.0, TOP + 60.0, 24.0);
+        s.panda(x + 20.0, top + 22.0, 20.0);
+        at += 52.0;
+    } else {
+        let shop = "PandaMart  /";
+        let w = width(&shop.to_uppercase(), 36, HEAD) + 30.0;
+        s.text([at, top, w, 46.0], 36, DIM, LEFT, HEAD, shop);
+        at += w;
     }
-    s.text([x + mark, TOP + 32.0, w - mark - if test_w > 0.0 { test_w + 20.0 } else { 0.0 }, 56.0], 42, INK, LEFT, true, &page.title);
-    let mut y = TOP + 100.0;
-    if !page.tabs.is_empty() {
-        let gap = 20.0;
-        let wide: Vec<f32> = page.tabs.iter().map(|t| width(t, 23, false)).collect();
+    s.text([at, top, x + wide - money_w - 20.0 - at, 46.0], 36, INK, LEFT, HEAD, &page.title);
+    let y = top + 56.0;
+    if page.tabs.is_empty() {
+        if let Some(k) = &page.kicker {
+            s.text([x, y, ABOUT_W, 36.0], NOTE, DIM, LEFT, PLAIN, k);
+        }
+    } else {
         // L1 and R1 at the ends, the tabs between them; so many that the chosen one shows.
-        let room = w - 2.0 * 58.0;
+        let (lean, gap) = (8.0, 2.0);
+        let wide: Vec<f32> = page.tabs.iter().map(|t| width(&words(t).to_uppercase(), 29, HEAD) + 34.0).collect();
+        let room = SIDE[0] - x - 2.0 * 52.0;
         let mut from = 0;
         while from < page.tab && wide[from..=page.tab.min(wide.len() - 1)].iter().map(|t| t + gap).sum::<f32>() > room {
             from += 1;
         }
-        for (at, name) in [(x, "L1"), (x + w - 40.0, "R1")] {
-            s.button(at + 20.0, y + 18.0, 18.0, name);
-        }
-        let mut at = x + 58.0;
+        s.button(x + 20.0, y + 19.0, 18.0, "L1");
+        let mut at = x + 52.0;
         for (i, name) in page.tabs.iter().enumerate().skip(from) {
-            if at + wide[i] > x + 58.0 + room {
+            if at + wide[i] > x + 52.0 + room {
                 break;
             }
-            s.text([at, y, wide[i] + 6.0, 36.0], 23, if i == page.tab { INK } else { DIM }, LEFT, false, name);
-            if i == page.tab {
-                s.fill([at, y + 38.0, wide[i], 3.0], 0.0, SOLID | GREEN);
-            }
+            let on = i == page.tab;
+            let (fill, line) = if on { (SOLID | 0xfa_fafb, SOLID | 0xfa_fafb) } else { (0x3c50_505e, 0x60ff_ffff) };
+            s.shape(Shape { x: at, y, w: wide[i], h: 38.0, rx: SLANT, ry: lean, fill, line, thick: 1.5 });
+            s.text([at, y, wide[i] - 0.5 * lean, 38.0], 29, if on { ON_WHITE } else { INK }, CENTRE, HEAD, name);
             at += wide[i] + gap;
         }
-        y += 50.0;
+        s.button(at + 28.0, y + 19.0, 18.0, "R1");
     }
-    s.fill([x, y, w, 1.0], 0.0, HAIR);
-    y += 12.0;
-    // The foot, and the shop's answer above it.
-    let foot = py + ph - 62.0;
-    let mut end = foot - 14.0;
-    s.fill([x, foot - 8.0, w, 1.0], 0.0, HAIR);
-    let mut at = x;
+    // The line of state, and the buttons at its end.
+    s.fill([x, STATE_Y - 8.0, ABOUT_W, 2.0], 0.0, HAIR);
+    let state = if page.tabs.is_empty() { page.footer.as_deref() } else { page.kicker.as_deref() };
+    s.text([x, STATE_Y, ABOUT_W, 42.0], NOTE, SOFT, LEFT, PLAIN, state.unwrap_or_default());
+    let mut at = RIGHT_END;
+    at = s.hint(at, STATE_Y + 20.0, &["O"], if page.title_mark { "Close" } else { "Back" });
     if page.chosen.and_then(|i| page.rows.get(i)).is_some_and(|r| !r.disabled && matches!(r.kind, RowKind::Item | RowKind::Button)) {
-        at = s.hint(at, foot + 10.0, "X", "Select");
+        at = s.hint(at, STATE_Y + 20.0, &["X"], "Select");
     }
-    at = s.hint(at, foot + 10.0, "O", if page.title_mark { "Close" } else { "Back" });
     if page.jumps {
-        s.button(at + 14.0, foot + 24.0, 14.0, "L1");
-        at = s.hint(at + 38.0, foot + 10.0, "R1", "Skip");
+        s.hint(at, STATE_Y + 20.0, &["L1", "R1"], "Skip");
     }
-    if let Some(f) = page.footer.as_deref().filter(|_| at < x + w - 120.0) {
-        s.text([at, foot + 8.0, x + w - at, 32.0], 22, DIM, RIGHT, false, f);
-    }
-    if let Some(n) = &page.notice {
-        // Large, and green for a purchase (run "homes": small and grey it was not seen). Green only for that: whatever else is said
-        // may be a failure in words that `notice_refused` does not know.
-        let lines = wrap(&words(n), 26, w - 48.0);
-        let lines = &lines[..lines.len().min(4)];
-        let h = 28.0 + 36.0 * lines.len() as f32;
-        let (back, edge) = edges(n, page.notice_refused);
-        end -= h + 8.0;
-        s.fill([x, end + 8.0, w, h], 10.0, back);
-        s.ring([x, end + 8.0, w, h], 10.0, SOLID | edge, 3.0);
-        for (i, line) in lines.iter().enumerate() {
-            s.text([x + 24.0, end + 22.0 + 36.0 * i as f32, w - 48.0, 36.0], 26, INK, LEFT, false, line);
-        }
-    }
+    let below_rows = about(&mut s, page, aside);
     // The rows from the first one that lets the chosen one be seen, with one more after it.
-    let gap = 4.0;
-    let tall: Vec<f32> = page.rows.iter().map(|r| height(r) + gap).collect();
+    let [x, begin, w, most] = ROWS;
+    let most = most.min(below_rows - 16.0 - begin);
+    let end = begin + most;
+    let w = if reading { ABOUT_W } else { w };
+    let below = usize::from(says(page).is_some());
+    let tall: Vec<f32> = page.rows.iter().enumerate().map(|(i, r)| if i < below { 0.0 } else { height(r, w) }).collect();
     let all: f32 = tall.iter().sum();
     let chosen = page.chosen.unwrap_or(0).min(page.rows.len().saturating_sub(1));
-    let below = (chosen + 1).min(page.rows.len().saturating_sub(1));
-    let mut first = 0;
-    while first < chosen && tall[first..=below].iter().sum::<f32>() > end - y {
+    let next = (chosen + 1).min(page.rows.len().saturating_sub(1));
+    let mut first = below;
+    while first < chosen && tall[first..=next].iter().sum::<f32>() > most {
         first += 1;
     }
-    let bar = all > end - y;
-    let rows_w = if bar { w - 22.0 } else { w };
-    let (begin, mut seen) = (y, 0.0);
+    let (mut y, mut seen) = (begin, 0.0);
     for (i, r) in page.rows.iter().enumerate().skip(first) {
-        if y + tall[i] - gap > end {
+        if y + tall[i] > end {
             break;
         }
-        row(&mut s, r, page.chosen == Some(i), [x, y, rows_w, tall[i] - gap]);
+        row(&mut s, r, page.chosen == Some(i), [x, y, w, tall[i]]);
         y += tall[i];
         seen += tall[i];
     }
-    if bar && all > 0.0 {
-        let track = end - begin;
+    if all > most {
         let above: f32 = tall[..first].iter().sum();
-        s.fill([x + w - 6.0, begin, 6.0, track], 3.0, HAIR);
-        s.fill([x + w - 6.0, begin + track * above / all, 6.0, (track * seen / all).max(24.0)], 3.0, SOLID | DIM);
+        s.fill([x + w + 12.0, begin, 4.0, most], 0.0, HAIR);
+        let long = (most * seen / all).max(24.0);
+        s.fill([x + w + 12.0, (begin + most * above / all).min(end - long), 4.0, long], 0.0, SOLID | INK);
     }
     if let Some(d) = aside {
         beside(&mut s, d);
@@ -996,7 +1053,7 @@ pub fn written(l: &List) -> String {
     }
     for t in &l.text[..l.texts as usize] {
         let text = std::str::from_utf8(&l.bytes[t.from as usize..(t.from + t.len) as usize]).unwrap_or("?");
-        let _ = writeln!(o, "T {} {} {} {} {} {:06x} {} {} {text}", t.x, t.y, t.w, t.h, t.size, t.colour, t.align, t.bold);
+        let _ = writeln!(o, "T {} {} {} {} {} {:06x} {} {} {text}", t.x, t.y, t.w, t.h, t.size, t.colour, t.align, t.font);
     }
     o
 }
@@ -1010,12 +1067,12 @@ fn dump(l: &List, picture: Option<std::path::PathBuf>) {
     }
 }
 
-/// The notice's ground and edge.
-fn edges(notice: &str, refused: bool) -> (u32, u32) {
+/// The colour beside the notice.
+fn edge(notice: &str, refused: bool) -> u32 {
     match (refused, notice.contains(" is now yours") || notice.contains("PandaMart is yours")) {
-        (true, _) => (0xff15_171c, WARN),
-        (_, true) => (0xff12_2a1c, GREEN),
-        _ => (0xff15_171c, 0x6a_6f78),
+        (true, _) => WARN,
+        (_, true) => GREEN,
+        _ => DIM,
     }
 }
 
@@ -1044,40 +1101,120 @@ mod tests {
 
     fn whole(l: &List) {
         assert!((l.shapes as usize) < SHAPES && (l.texts as usize) < TEXTS, "{} shapes, {} texts", l.shapes, l.texts);
-        let within = |x: f32, y: f32, w: f32, h: f32| [PANEL, SIDE].iter().any(|[px, py, pw, ph]| x >= *px && y >= *py && x + w <= px + pw + 0.1 && y + h <= py + ph + 0.1);
+        let fades: usize = l.shape[..l.shapes as usize].iter().map(|s| if s.rx == FADE { strips(s.w).0 } else if s.rx == FADE_DOWN { strips(s.h).0 } else { 0 }).sum();
+        assert!(fades <= STRIPS, "{fades} strips");
+        let within = |x: f32, y: f32, w: f32, h: f32| x >= 0.0 && y >= 0.0 && x + w <= 1920.1 && y + h <= 1080.1;
         for i in &l.icon[..l.icons as usize] {
             assert!(within(i.x - i.size / 2.0, i.y - i.size / 2.0, i.size, i.size), "{i:?}");
         }
         for s in &l.shape[..l.shapes as usize] {
             assert!(s.w > 0.0 && s.h > 0.0 && within(s.x, s.y, s.w, s.h), "{s:?}");
         }
-        for t in &l.text[..l.texts as usize] {
+        let texts = &l.text[..l.texts as usize];
+        for t in texts {
             let text = std::str::from_utf8(&l.bytes[t.from as usize..(t.from + t.len) as usize]).unwrap();
             assert!(within(t.x, t.y, t.w, t.h), "{t:?} {text}");
-            assert!(width(text, t.size, t.bold != 0) <= t.w + 0.1, "{text}");
+            assert!(width(text, t.size, t.font) <= t.w + 0.1, "{text}");
+        }
+        // No two texts on one place: by what they take and not by their boxes, a letter as tall as its size.
+        let place = |t: &Text| {
+            let text = std::str::from_utf8(&l.bytes[t.from as usize..(t.from + t.len) as usize]).unwrap();
+            let w = width(text, t.size, t.font).min(t.w);
+            let (x, h) = (match t.align { LEFT => t.x, CENTRE => t.x + 0.5 * (t.w - w), _ => t.x + t.w - w }, t.size as f32);
+            [x, t.y + 0.5 * (t.h - h), x + w, t.y + 0.5 * (t.h + h)]
+        };
+        for (i, a) in texts.iter().enumerate() {
+            for b in &texts[i + 1..] {
+                let (p, q) = (place(a), place(b));
+                assert!(p[0] >= q[2] || q[0] >= p[2] || p[1] >= q[3] || q[1] >= p[3], "one over the other: {a:?} {b:?}\n{}", written(l));
+            }
         }
     }
 
     #[test]
-    fn a_long_help_line_goes_on_in_a_second_one() {
-        let row = |about: &str| Row { detail: Some(about.into()), value: Some("$1,200".into()), ..Row::item(None, "Buy tool cabinet") };
-        let long = "A red tool cabinet with a socket set, a tool board with hand tools, and a trolley jack.";
-        assert_eq!((details(&row(long)).join(" "), height(&row(long))), (long.to_owned(), 112.0));
-        assert_eq!(height(&row("A vice and a bench grinder on the workbench.")), 82.0);
-        // Measured with the PS5's words, which are longer.
-        let fridge = "A fridge with food in it. Hold Y at it to eat: 15 minutes pass and your health fills up.";
-        assert_eq!(details(&row(fridge)).join(" "), fridge.replace("Hold Y", "Hold Triangle"));
-        assert!(details(&row(&long.repeat(4))).len() == 3 && details(&row(&long.repeat(4)))[2].ends_with("..."));
+    fn the_chosen_rows_help_stands_below_the_list() {
+        let row = |about: &str| Row { detail: Some(about.into()), value: Some("$1,200".into()), ..Row::of(RowKind::Button, None, "Buy tool cabinet") };
+        let shown = |about: &str, chosen| { let l = sheet(&Page { rows: vec![row(about), row("Another one.")], chosen: Some(chosen), ..Page::default() }, None); whole(&l); written(&l) };
+        let long = "A fridge with food in it. Hold Y at it to eat: 15 minutes pass and your health fills up.";
+        let l = shown(long, 0);
+        assert!(l.contains("Hold Triangle at it") && l.contains("your health") && l.contains("BUY TOOL CABINET") && !l.contains("Another"), "{l}");
+        assert!(!shown(long, 1).contains("fridge"));
+        assert!(shown(&long.repeat(19), 0).contains("..."));
+        // The longest of the real ones, with the shop's own sentence before it.
+        let butler = "He came with references. They are excellent, and recent. Hold Y beside him in the gym for a meal and a clean-up. In 15 minutes, your health and stamina fill up and he reports takings awaiting collection.";
+        assert!(shown(butler, 0).contains("collection."));
+    }
+
+    #[test]
+    fn a_pages_text_is_all_there() {
+        let text = "A hatchback for the city. ".repeat(18) + "The last word.";
+        let note = |t: &str| Row { detail: Some(t.into()), ..Row::of(RowKind::Note, None, "") };
+        let buy = Row { detail: Some("Press again to buy.".into()), value: Some("$100".into()), ..Row::of(RowKind::Button, None, "Confirm purchase") };
+        let state = Row { value: Some("2".into()), ..Row::of(RowKind::State, None, "Doors") };
+        let l = sheet(&Page { rows: vec![note(&text), state, buy], chosen: Some(2), ..Page::default() }, None);
+        whole(&l);
+        for what in ["A hatchback", "The last word.", "Press again", "Confirm purchase", "CONFIRM PURCHASE", "Doors", "$100"] {
+            assert!(written(&l).contains(what), "{what}: {}", written(&l));
+        }
+        // With nothing to press it stays in its place.
+        let l = sheet(&Page { rows: vec![note("Nothing here.")], ..Page::default() }, None);
+        assert!(written(&l).contains("Nothing here."));
+        let l = sheet(&first_page(), None);
+        whole(&l);
+        for what in ["This is an early", "Never use it online.", "Go to the shop"] {
+            assert!(written(&l).contains(what), "{what}: {}", written(&l));
+        }
+    }
+
+    #[test]
+    fn the_rows_end_above_what_stands_below_them() {
+        // The chosen row, its help, its price and the shop's answer are all there, however long each is.
+        for (chosen, help, notice) in (0..40).flat_map(|c| [1, 4, 12].into_iter().flat_map(move |h| [None, Some(1), Some(40)].into_iter().map(move |n| (c, h, n)))) {
+            let rows = (0..40).map(|i| Row { value: Some(format!("${i},500")), detail: Some("Press again to buy. ".repeat(help)), ..Row::of(RowKind::Button, None, format!("Number {i} here")) }).collect();
+            let l = sheet(&Page { rows, chosen: Some(chosen), notice: notice.map(|n| "Sold to you. ".repeat(n)), ..Page::default() }, None);
+            whole(&l);
+            let w = written(&l);
+            let of = |what: &str| l.text[..l.texts as usize].iter().filter(|t| std::str::from_utf8(&l.bytes[t.from as usize..(t.from + t.len) as usize]).unwrap().contains(what)).map(|t| (t.y, t.y + t.h)).collect::<Vec<_>>();
+            assert!(!of(&format!("Number {chosen} here")).is_empty() && !of(&format!("NUMBER {chosen} HERE")).is_empty() && !of("Press again to buy").is_empty() && of("Sold to you").is_empty() == notice.is_none(), "{w}");
+            let (rows_end, rest) = (of(" here").iter().map(|t| t.1).fold(0.0, f32::max), ["Sold to you", "Press again", " HERE"].iter().flat_map(|t| of(t)).map(|t| t.0).fold(f32::MAX, f32::min));
+            assert!(rows_end + 10.0 < rest && of(" here").len() >= 3, "{rows_end} {rest}\n{w}");
+        }
+    }
+
+    #[test]
+    fn what_is_the_players_has_a_tick() {
+        let row = |detail: Option<&str>, tag: Option<&str>| Row { detail: detail.map(Into::into), tag: tag.map(Into::into), ..Row::item(None, "Comet") };
+        assert_eq!(owned(&row(Some("Yours"), None)), Some(""));
+        assert_eq!(owned(&row(Some("Yours x2"), None)), Some("x2"));
+        assert_eq!(owned(&row(None, Some("Yours"))), Some(""));
+        assert_eq!(owned(&row(Some("Yours to keep, with a garage."), None)), None);
+        assert_eq!(owned(&row(Some("Clean papers."), None)), None);
+        // A price for friends is no sign that it is his.
+        let ticks = |mark: &str| sheet(&Page::default(), Some(&Side { owned: Some(mark.into()), ..long_side(1) })).shape.iter().filter(|s| s.rx == CHECK).count();
+        assert_eq!((ticks("Leon's rate"), ticks("Yours x2")), (0, 1));
+        let l = sheet(&Page { rows: vec![row(Some("Yours"), None), row(None, None)], ..Page::default() }, None);
+        assert_eq!(l.shape[..l.shapes as usize].iter().filter(|s| s.rx == CHECK).count(), 1);
+    }
+
+    #[test]
+    fn a_fade_is_whole_and_without_gaps() {
+        for length in [1.0, 47.0, 324.0, 360.0, 744.0, 1920.0] {
+            let (n, wide) = strips(length);
+            assert!((1..=62).contains(&n) && (n - 1) as f32 * wide < length, "{length}");
+        }
+        let all: Vec<u32> = (0..30).map(|i| strip_colour(0xec1b_1a27, 0x001b_1a27, i, 30)).collect();
+        assert!(all.windows(2).all(|w| w[0] >> 24 >= w[1] >> 24) && all.iter().all(|c| c & 0xff_ffff == 0x1b_1a27));
+        assert!(all[0] >> 24 > 0xe0 && all[29] >> 24 < 8);
     }
 
     #[test]
     fn only_a_purchase_is_green() {
-        assert_eq!(edges("Star Point House is now yours, for $1,650,000.", false).1, GREEN);
-        assert_eq!(edges("Welcome back, Chairman. PandaMart is yours for $500,000,000.", false).1, GREEN);
+        assert_eq!(edge("Star Point House is now yours, for $1,650,000.", false), GREEN);
+        assert_eq!(edge("Welcome back, Chairman. PandaMart is yours for $500,000,000.", false), GREEN);
         for n in ["$4,400 could not be returned.", "PandaMart could not save your purchases. Check the save folder and disk space.", "Buying a car."] {
-            assert_eq!(edges(n, false).1, 0x6a_6f78, "{n}");
+            assert_eq!(edge(n, false), DIM, "{n}");
         }
-        assert_eq!(edges("Star Point House not bought.", true).1, WARN);
+        assert_eq!(edge("Star Point House not bought.", true), WARN);
     }
 
     #[test]
@@ -1094,20 +1231,22 @@ mod tests {
     fn an_empty_page_and_odd_rows_fit_too() {
         whole(&sheet(&Page::default(), None));
         let rows = [RowKind::Note, RowKind::Header, RowKind::State, RowKind::Bar, RowKind::Button]
-            .map(|k| Row { value: Some("V".repeat(90)), detail: Some("Hold Y at its door. ".repeat(20)), fill: 7.0, ..Row::of(k, None, "L".repeat(90)) });
+            .map(|k| Row { value: Some("V".repeat(90)), detail: Some("Hold Y at its door. ".repeat(if k == RowKind::Note { 12 } else { 3 })), fill: 7.0, ..Row::of(k, None, "L".repeat(90)) });
         let l = sheet(&Page { rows: rows.into(), title: "T".repeat(200), money: Some("$1,234,567".into()), ..Page::default() }, None);
         whole(&l);
         assert!(written(&l).contains("Hold Triangle") && !written(&l).contains("Hold Y"));
+        assert_eq!(written(&l).matches(" LLL").count() + written(&l).matches(" Lll").count(), 4, "a row was left out: {}", written(&l));
     }
 
     #[test]
-    fn the_button_is_drawn_not_written() {
+    fn the_buttons_are_the_consoles() {
         let r = Row { detail: Some("Press A to switch".into()), ..Row::of(RowKind::Item, None, "Price") };
-        let l = sheet(&Page { rows: vec![r], chosen: Some(0), ..Page::default() }, None);
+        let l = sheet(&Page { rows: vec![r], chosen: Some(0), jumps: true, ..Page::default() }, None);
         whole(&l);
-        let w = written(&l);
-        assert!(w.contains(" Press\n") && w.contains(" to switch\n") && !w.contains(" X"), "{w}");
-        assert_eq!(l.icon[..l.icons as usize].iter().filter(|i| i.number == CROSS_BUTTON).count(), 2, "in the row and in the foot");
+        assert!(written(&l).contains("Press Cross to switch"));
+        let mut all: Vec<u32> = l.icon[..l.icons as usize].iter().map(|i| i.number).collect();
+        all.sort();
+        assert_eq!(all, [CROSS_BUTTON, CIRCLE_BUTTON, L1_BUTTON, R1_BUTTON]);
     }
 
     #[test]
