@@ -797,14 +797,15 @@ unsafe fn start_task(image: usize, native: usize, make: Addr, cells: &[u64]) -> 
         if holder[0] as u32 == 0 {
             return None;
         }
-        if !(native..native.saturating_add(0x400_0000)).contains(&(read_u64(task).unwrap_or(0) as usize)) {
-            // SAFETY: by contract; pinned just now.
-            unsafe { crate::shop::unpin(image + TASK_UNPIN, &mut holder) };
-            return None;
-        }
         #[cfg(feature = "ps5")]
         {
             holder[3] = script_context(image) as u64;
+        }
+        let lost = cfg!(feature = "ps5") && holder[3] == 0;
+        if lost || !(native..native.saturating_add(0x400_0000)).contains(&(read_u64(task).unwrap_or(0) as usize)) {
+            // SAFETY: by contract; pinned just now.
+            unsafe { crate::shop::unpin(image + TASK_UNPIN, &mut holder) };
+            return None;
         }
         Some((task, holder))
     };
@@ -829,7 +830,8 @@ unsafe fn ended(image: usize, task: usize, holder: &[u64; 4], late: bool) -> Opt
         let _ = task;
         crate::shop::in_one_go(|| {
             let here = script_context(image);
-            let b = (here as u64 == holder[3]).then(|| held_task(here, holder[0] as u32)).flatten().and_then(|t| read(t, 0x40)).filter(over)?;
+            let b = (here as u64 == holder[3]).then(|| held_task(here, holder[0] as u32)).flatten()
+                .and_then(|t| read(t, 0x40).or_else(|| late.then(|| vec![0; 0x40]))).filter(over)?;
             give_back();
             Some(b)
         })
