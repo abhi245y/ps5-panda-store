@@ -65,6 +65,9 @@ enum Request {
     Cancel,
 }
 static CAR_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// PS5: the home of the last ride asked for; the page names it while the ride lasts.
+#[cfg(feature = "ps5")]
+static TO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static REQUESTED: Mutex<Option<(u32, u64, Request)>> = Mutex::new(None);
 static TRIP: Mutex<Option<Trip>> = Mutex::new(None);
 
@@ -188,7 +191,8 @@ pub(crate) fn live() -> Vec<(u32, menu::Live)> {
     let mut live: Vec<_> = homes().zip(HOMES..).map(|((home, name, _), key)| {
         (key, menu::Live { button: Some(format!("To {name}")), disabled: !ready || busy.is_some() || !shopentry::owned(home), ..free() })
     }).collect();
-    let line = if busy.is_some() { Vec::new() } else if live.iter().all(|l| l.1.disabled) { vec!["Buy a home first. The driver takes you there.".into()] } else { Vec::new() };
+    let to = TO.load(Ordering::Acquire);
+    let line = if busy == Some(CAR) { homes().find(|h| h.0 == to).map(|h| format!("Booked: {}.", h.1)).into_iter().collect() } else if live.iter().all(|l| l.1.disabled) { vec!["Buy a home first. The driver takes you there.".into()] } else { Vec::new() };
     live.push((CAR, menu::Live { button: Some("Cancel ride".into()), lines: line, disabled: busy != Some(CAR), ..free() }));
     live
 }
@@ -257,6 +261,8 @@ fn request(key: u32, from_home: bool) {
     };
     let mut request = REQUESTED.lock().unwrap_or_else(|e| e.into_inner());
     if request.is_none() {
+        #[cfg(feature = "ps5")]
+        if let Request::Home(home) = action { TO.store(home, Ordering::Release); }
         let key = if matches!(action, Request::Home(_)) { CAR } else { key };
         *request = Some((key, crate::modsave::generation(), action));
     }
