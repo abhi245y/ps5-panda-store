@@ -101,7 +101,8 @@ fn words(text: &str) -> String {
     let mut s = text.to_owned();
     for (from, to) in [("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press Cross "), (" on your phone", ""), ("phonemod.log", "/data/pandamart/ps5-panda-store.log"), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "..."),
         // What the PS5 does not offer yet.
-        ("Find the airfield under Garages. ", ""), ("Own a business to open the Drugs tab. ", "")] {
+        ("Find the airfield under Garages. ", ""), ("Own a business to open the Drugs tab. ", ""),
+        ("Some prices depend on your wanted level or the distance to your map marker.", "The price depends on your wanted level.")] {
         s = s.replace(from, to);
     }
     s
@@ -477,14 +478,10 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
     s.fill([0.0, 0.0, dark, 1080.0], 0.0, 0xec00_0000 | DARK);
     s.fade([dark, 0.0, 744.0, 1080.0], FADE, 0xec00_0000 | DARK, DARK);
     s.fade([0.0, 720.0, 1920.0, 360.0], FADE_DOWN, DARK, 0xd000_0000 | DARK);
-    // Where we are, and the money when the mod knows it.
-    let money_w = page.money.as_deref().map_or(0.0, |m| width(m, 36, HEAD) * 1.2 + 8.0);
-    if let Some(m) = &page.money {
-        s.text([RIGHT_END - money_w, top, money_w, 46.0], 36, INK, RIGHT, HEAD, m);
-    }
+    // Where we are. The corner at the right is the game's own: its money shows there.
     // On every page while a test's prices are read (shopconfig.rs), so that no picture of them passes for the real ones.
     if crate::shopconfig::test_prices() {
-        s.text([RIGHT_END - 300.0, top + 46.0, 300.0, 36.0], 28, WARN, RIGHT, HEAD, "TEST PRICES");
+        s.text([RIGHT_END - 300.0, top + 90.0, 300.0, 36.0], 28, WARN, RIGHT, HEAD, "TEST PRICES");
     }
     let mut at = x;
     if page.title_mark {
@@ -492,11 +489,11 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
         at += 52.0;
     } else {
         let shop = "PandaMart  /";
-        let w = width(&shop.to_uppercase(), 36, HEAD) + 30.0;
+        let w = width(&shop.to_uppercase(), 36, HEAD) + 14.0;
         s.text([at, top, w, 46.0], 36, DIM, LEFT, HEAD, shop);
         at += w;
     }
-    s.text([at, top, x + wide - money_w - 20.0 - at, 46.0], 36, INK, LEFT, HEAD, &page.title);
+    s.text([at, top, x + wide - 320.0 - at, 46.0], 36, INK, LEFT, HEAD, &page.title);
     let y = top + 56.0;
     if page.tabs.is_empty() {
         if let Some(k) = &page.kicker {
@@ -525,10 +522,12 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
         }
         s.button(at + 28.0, y + 19.0, 18.0, "R1");
     }
-    // The line of state, and the buttons at its end.
+    // The line of state with the money when the mod knows it, and the buttons at its end.
     s.fill([x, STATE_Y - 8.0, ABOUT_W, 2.0], 0.0, HAIR);
     let state = if page.tabs.is_empty() { page.footer.as_deref() } else { page.kicker.as_deref() };
-    s.text([x, STATE_Y, ABOUT_W, 42.0], NOTE, SOFT, LEFT, PLAIN, state.unwrap_or_default());
+    let money_w = page.money.as_deref().map_or(0.0, |m| width(m, 30, HEAD) * 1.2 + 8.0);
+    s.text([x + ABOUT_W - money_w, STATE_Y, money_w, 42.0], 30, INK, RIGHT, HEAD, page.money.as_deref().unwrap_or_default());
+    s.text([x, STATE_Y, ABOUT_W - money_w - 20.0, 42.0], NOTE, SOFT, LEFT, PLAIN, state.unwrap_or_default());
     let mut at = RIGHT_END;
     at = s.hint(at, STATE_Y + 20.0, &["O"], if page.title_mark { "Close" } else { "Back" });
     if page.chosen.and_then(|i| page.rows.get(i)).is_some_and(|r| !r.disabled && matches!(r.kind, RowKind::Item | RowKind::Button)) {
