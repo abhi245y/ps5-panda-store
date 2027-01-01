@@ -1173,8 +1173,12 @@ unsafe fn money_step(image: usize, original: usize, s: &mut State, now: u64) {
                     // (Not seen whether it was taken or came back: never asked for twice, and not of another character.)
                     if o.charged() || cfg!(feature = "ps5") && matches!(o.code, crate::shopmoney::NOT_SEEN | crate::shopmoney::CHANGED) {
                         s.paid_day += days;
-                        tracing::info!("guards: wages of {} for {days} day(s) paid: cash {} -> {}; paid to day {}", money(i64::from(amount)), money(o.before), money(o.after), s.paid_day);
-                        s.say(format!("Paid {} in bodyguard wages.", money(i64::from(amount))));
+                        if o.charged() {
+                            tracing::info!("guards: wages of {} for {days} day(s) paid: cash {} -> {}; paid to day {}", money(i64::from(amount)), money(o.before), money(o.after), s.paid_day);
+                            s.say(format!("Paid {} in bodyguard wages.", money(i64::from(amount))));
+                        } else {
+                            tracing::warn!("guards: wages of {} for {days} day(s) not seen to be paid, and not asked again: {o:?}; counted to day {}", money(i64::from(amount)), s.paid_day);
+                        }
                     } else if c.give_back(&o).is_none() && o.insufficient_funds() {
                         unpaid(s);
                     } else {

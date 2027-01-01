@@ -266,10 +266,10 @@ static bool watch(void) {
         (unsigned long long)f[1], (unsigned long long)f[2], CONTROL.slowest, began ? "began" : "DID NOT BEGIN", missing ? ", A MISSING FUNCTION WAS CALLED" : "");
     return !off && began && !missing;
 }
-/* A purchase under way ends first (90 s at most), then the last tick, while the hook still serves it. A script that ended keeps it up to 2 s. */
+/* A purchase under way ends first (90 s at most), then what the mod set goes back (6 s at most), then the last tick, while the hook still serves it. A script that ended keeps it up to 2 s. */
 static bool stop_mod(void) {
     bool idle = false;
-    for (int i = 0; i < 4900 && !(idle = panda_stop()) && alive(); ++i) usleep(20000);
+    for (int i = 0; i < 5100 && !(idle = panda_stop()) && alive(); ++i) usleep(20000);
     show_log();
     if (!idle) say("the last tick did not end");
     return idle;
