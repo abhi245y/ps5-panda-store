@@ -2237,14 +2237,16 @@ pub(crate) fn own_home(key: u32) -> bool {
 pub(crate) fn sells(key: u32) -> bool {
     road_vehicle(key) || own_garage(key) || own_home(key) || crate::business::is_business(key)
         || crate::business::upgrades::of_business(key) || crate::shoppacks::sold(key) || crate::shoppets::sold(key)
+        || crate::shoprooms::guards::fee_of(key).is_some()
 }
 
 /// What the PS5's menu lists at all: what it sells, the page a business's upgrades are on, a home's or garage's page
-/// for its own, the pets (both only with the parts that sell and make them), and the list of parked vehicles.
+/// for its own, the pets, the bodyguards (all three only with the parts that sell and make them), and the list of parked vehicles.
 #[cfg(feature = "ps5")]
 pub(crate) fn works(key: u32) -> bool {
     sells(key) || garage_ui::only_looks(key) || crate::business::upgrades::page_of(key).is_some_and(crate::business::is_business)
-        || named("shoprooms") && (crate::shoppacks::page_sells(key) && named("shoppacks") || crate::shoppets::is_ours(key) && named("shoppets"))
+        || named("shoprooms") && (crate::shoppacks::page_sells(key) && named("shoppacks") || crate::shoppets::is_ours(key) && named("shoppets")
+            || crate::shoprooms::guards::is_ours(key) && crate::shoprooms::guards::enabled())
 }
 
 fn garage_eligible(key: u32) -> Result<(), String> {

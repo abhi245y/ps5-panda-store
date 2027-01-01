@@ -83,7 +83,7 @@
 //! through vise's ped catalogue): the guards' model names. ScriptHook VI's
 //! name tables (CC BY 4.0): loadout and relationship group names.
 
-use super::{call, cam_off, cam_point, dist, mm3, people_within, place, ray, read, script_pool, token_of, u64_at, unplace, with_program, Rooms, IS_MODEL_IN_CDIMAGE, PED_TASK, RESERVE_FOR_GAME, TASK_PIN, TASK_UNPIN};
+use super::{call, cam_off, cam_point, dist, mm3, people_within, place, ray, script_pool, token_of, u64_at, unplace, Rooms, IS_MODEL_IN_CDIMAGE, PED_TASK, RESERVE_FOR_GAME};
 use crate::modaddr::{Addr, vise};
 use crate::shopmoney::{Ask, money};
 use crate::shopprompt::Source;
@@ -378,9 +378,10 @@ fn slot_of_key(key: u32) -> Option<usize> {
 /// Bodyguards are on (proven in runs 700-729; the lead, 2026-12-12); a test
 /// may turn them off with `LARP_GUARDS=0`: no rows (the phone's Bodyguards
 /// group does not show), no ticks; their save lines are kept as they were.
+/// On the PS5 they are a part as every other.
 pub(crate) fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("LARP_GUARDS").is_ok_and(|v| v.trim() == "0"))
+    *ON.get_or_init(|| switch("LARP_GUARDS").is_none_or(|v| v.trim() != "0") && (!cfg!(feature = "ps5") || crate::shop::named("shoprooms::guards")))
 }
 
 /// Whether the player's place has had 6 s to stream in since he last jumped
@@ -720,7 +721,7 @@ fn loadouts_of(t: usize) -> Vec<u32> {
 }
 
 fn switch(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
+    super::switch(name)
 }
 
 /// `<what>@<moment>|...` test lists.
@@ -1661,14 +1662,9 @@ unsafe fn poll(image: usize, me: [u64; 2], s: &mut State, thread: u32, now: u64)
                 }
                 continue;
             }
-            let Some(blk) = read(b.task, 0x40) else { continue };
-            let status = blk.get(0x12).copied().unwrap_or(0);
-            if !(status == 5 || status == 6 || status == 7 || now > b.since + 30_000) {
-                continue;
-            }
+            let Some(blk) = super::ended(image, b.task, &b.holder, now > b.since + 30_000) else { continue };
+            let status = blk[0x12];
             let entity = [u64_at(&blk, 0x28), u64_at(&blk, 0x30)];
-            let mut h = b.holder;
-            crate::shop::unpin(image + TASK_UNPIN, &mut h);
             if exists(image, entity) {
                 let at = coords(image, entity);
                 s.bodies[i].ped = entity;
@@ -1846,24 +1842,11 @@ unsafe fn make(image: usize, s: &mut State, i: usize, t: usize, at: [f32; 3], he
         };
         let q = place(at);
         let cells = [model, q[0], q[1], f(heading.to_radians()), 0, 1, 0, 0, 0, 1, 0, 0, u64::from(token)];
-        let mut holder = [0u64; 4];
-        let task = with_program(image, maker.native, || {
-            let r = call(image + CREATE_PED, &cells);
-            let task = r[0] as usize;
-            if task != 0 {
-                let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
-                pin(holder.as_mut_ptr(), task as u64);
-            }
-            task
-        })
-        .unwrap_or(0);
-        let header = super::read_u64(task).unwrap_or(0) as usize;
-        let typed = (maker.native..maker.native + 0x400_0000).contains(&header);
-        if task == 0 || holder[0] as u32 == 0 || !typed {
-            tracing::warn!("guards: guard {} not asked: task {task:#x}, pin {:#x}, its type in the Native module {typed}", i + 1, holder[0]);
+        let Some((task, holder)) = super::start_task(image, maker.native, CREATE_PED, &cells) else {
+            tracing::warn!("guards: guard {} not asked", i + 1);
             s.bodies[i].retry_at = now + 10_000;
             return;
-        }
+        };
         tracing::info!("guards: guard {} ({}) asked at ({:.2} {:.2} {:.2})", i + 1, TIERS[t].name, at[0], at[1], at[2]);
         let wait_at = s.bodies[i].wait_at;
         s.bodies[i] = Body { here: Here::Making, task, holder, since: now, thread: maker.thread, tier: t, wait_at, ..Body::none() };
@@ -2287,26 +2270,22 @@ unsafe fn tests(image: usize, me: [u64; 2], pos: [f32; 3], rooms: &mut Rooms, s:
         // The fight test's person.
         if let Some(h) = s.hostile.as_mut() {
             if h.task != 0 && h.thread == maker.thread {
-                if let Some(blk) = read(h.task, 0x40) {
-                    let status = blk.get(0x12).copied().unwrap_or(0);
-                    if status == 5 || status == 6 || status == 7 || now > h.since + 30_000 {
-                        let entity = [u64_at(&blk, 0x28), u64_at(&blk, 0x30)];
-                        let mut hh = h.holder;
-                        crate::shop::unpin(image + TASK_UNPIN, &mut hh);
-                        h.task = 0;
-                        if exists(image, entity) {
-                            h.ped = entity;
-                            let e = entity;
-                            call(image + MISSION_ENTITY, &[e[0], e[1], 1, 1]);
-                            call(image + SET_REL, &[e[0], e[1], u64::from(REL_PLAYER_ENEMY)]);
-                            call(image + REL_BETWEEN, &[5, u64::from(REL_PLAYER_ENEMY), u64::from(REL_PLAYER_ALLY)]);
-                            call(image + COMBAT_ATTR, &[e[0], e[1], CA_ALWAYS_FIGHT, 1]);
-                            call(image + GIVE_LOADOUT, &[e[0], e[1], u64::from(HOSTILE_LOADOUT), u64::from(LOADOUT_STAGE)]);
-                            call(image + COMBAT_PED, &[e[0], e[1], me[0], me[1], 0, 0, u64::from(u32::MAX), 0]);
-                            tracing::info!("guards: the hostile person made and told to fight the player");
-                        } else {
-                            tracing::warn!("guards: the hostile person was not made (status {status})");
-                        }
+                if let Some(blk) = super::ended(image, h.task, &h.holder, now > h.since + 30_000) {
+                    let status = blk[0x12];
+                    let entity = [u64_at(&blk, 0x28), u64_at(&blk, 0x30)];
+                    h.task = 0;
+                    if exists(image, entity) {
+                        h.ped = entity;
+                        let e = entity;
+                        call(image + MISSION_ENTITY, &[e[0], e[1], 1, 1]);
+                        call(image + SET_REL, &[e[0], e[1], u64::from(REL_PLAYER_ENEMY)]);
+                        call(image + REL_BETWEEN, &[5, u64::from(REL_PLAYER_ENEMY), u64::from(REL_PLAYER_ALLY)]);
+                        call(image + COMBAT_ATTR, &[e[0], e[1], CA_ALWAYS_FIGHT, 1]);
+                        call(image + GIVE_LOADOUT, &[e[0], e[1], u64::from(HOSTILE_LOADOUT), u64::from(LOADOUT_STAGE)]);
+                        call(image + COMBAT_PED, &[e[0], e[1], me[0], me[1], 0, 0, u64::from(u32::MAX), 0]);
+                        tracing::info!("guards: the hostile person made and told to fight the player");
+                    } else {
+                        tracing::warn!("guards: the hostile person was not made (status {status})");
                     }
                 }
             } else if h.ped != [0; 2] {
@@ -2333,19 +2312,9 @@ unsafe fn tests(image: usize, me: [u64; 2], pos: [f32; 3], rooms: &mut Rooms, s:
                     let at = [pos[0] - a.sin() * 12.0, pos[1] + a.cos() * 12.0, pos[2]];
                     let q = place(at);
                     let cells = [model, q[0], q[1], f((h + 180.0).to_radians()), 0, 1, 0, 0, 0, 1, 0, 0, u64::from(token)];
-                    let mut holder = [0u64; 4];
-                    let task = with_program(image, maker.native, || {
-                        let r = call(image + CREATE_PED, &cells);
-                        let task = r[0] as usize;
-                        if task != 0 {
-                            let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
-                            pin(holder.as_mut_ptr(), task as u64);
-                        }
-                        task
-                    })
-                    .unwrap_or(0);
-                    tracing::info!("guards: LARP_GUARDS_HOSTILE {name} asked at ({:.2} {:.2} {:.2}): task {task:#x}", at[0], at[1], at[2]);
-                    if task != 0 && holder[0] as u32 != 0 {
+                    let made = super::start_task(image, maker.native, CREATE_PED, &cells);
+                    tracing::info!("guards: LARP_GUARDS_HOSTILE {name} asked at ({:.2} {:.2} {:.2}): {}", at[0], at[1], at[2], made.is_some());
+                    if let Some((task, holder)) = made {
                         s.hostile = Some(Hostile { task, holder, since: now, ped: [0; 2], until: now + 90_000, thread: maker.thread });
                     }
                 } else {
