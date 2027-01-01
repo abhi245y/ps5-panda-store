@@ -1865,6 +1865,9 @@ pub(crate) fn other_world() {
 /// How the menu names `key`.
 #[cfg(all(feature = "ps5", feature = "split"))]
 pub(crate) fn shown_name(key: u32) -> String {
+    if key == crate::shoprooms::guards::WAGES {
+        return "your bodyguards' pay".into();
+    }
     menu::catalog().iter().find(|e| e.key == key).map_or_else(|| format!("{key:#x}"), menu::shown)
 }
 
@@ -1879,11 +1882,12 @@ pub(crate) struct Charge {
 
 impl Charge {
     /// Asks the game for `price`. `asker`: whose press it was. Err: why not, nothing is charged then. On the PS5 it is on
-    /// the disk before the first dollar (shopdue.rs), so `how_many` must know `key`.
+    /// the disk before the first dollar (shopdue.rs), so `how_many` must know `key`; `had`: how many there are now.
     ///
     /// # Safety
     /// As `call`; `original` is PLAYER_PED_ID's handler as it was.
-    pub(crate) unsafe fn start(image: usize, original: usize, key: u32, price: u32, asker: [u64; 3], purpose: &'static str) -> Result<Charge, String> {
+    pub(crate) unsafe fn start(image: usize, original: usize, key: u32, had: i64, price: u32, asker: [u64; 3], purpose: &'static str) -> Result<Charge, String> {
+        let _ = had;
         // Only the part `buy` gives money back (shopdue.rs).
         if cfg!(feature = "ps5") && !named("buy") {
             return Err("Buying is switched off in the settings file.".into());
@@ -1905,7 +1909,7 @@ impl Charge {
         };
         // SAFETY: by contract.
         #[cfg(all(feature = "ps5", feature = "split"))]
-        unsafe { crate::modsave::due::begin(image, inventory, key, price, 0) }?;
+        unsafe { crate::modsave::due::begin(image, inventory, key, price, had) }?;
         // The disk took its time: still the same player, not only the same inventory's number.
         // SAFETY: by contract; reads.
         if cfg!(feature = "ps5") && unsafe { self::who(image) } != who {
@@ -1918,17 +1922,24 @@ impl Charge {
         Ok(Charge { ticket, key, price, who })
     }
 
-    /// `o` has not taken the whole price: the player is told, and what was taken and not put back is on its way to them.
-    pub(crate) fn refused(&self, name: &str, o: &crate::shopmoney::Outcome) {
-        tracing::warn!("shop charge: {name} ({:#x}) not charged: {o:?}", self.key);
-        if cfg!(feature = "ps5") && o.charged_some() {
+    /// `o` has not taken the whole price: on the PS5 what was taken and not put back is on its way to the payer. How much.
+    pub(crate) fn give_back(&self, o: &crate::shopmoney::Outcome) -> Option<u32> {
+        tracing::warn!("shop charge: {:#x} not charged: {o:?}", self.key);
+        (cfg!(feature = "ps5") && o.charged_some()).then(|| {
             let left = (-o.delta()).min(i64::from(self.price)) as u32;
             owe(self.key, left, self.who);
-            menu::status(format!("The {name} not bought: {}. Your {} is coming back.", o.why(), crate::shopmoney::money(i64::from(left))));
+            left
+        })
+    }
+
+    /// [`Charge::give_back`], and the player is told. `done`: "bought" or "hired".
+    pub(crate) fn refused(&self, name: &str, done: &str, o: &crate::shopmoney::Outcome) {
+        if let Some(left) = self.give_back(o) {
+            menu::status(format!("The {name} not {done}: {}. Your {} is coming back.", o.why(), crate::shopmoney::money(i64::from(left))));
         } else if cfg!(feature = "ps5") && o.code == crate::shopmoney::NOT_SEEN {
-            menu::status(format!("The {name} was not bought. We asked the game to return your money but could not see if it did. Please check your balance."));
+            menu::status(format!("The {name} was not {done}. We asked the game to return your money but could not see if it did. Please check your balance."));
         } else {
-            menu::status_args("The {0} not bought. {1}.", &[&name, &o.why()]);
+            menu::status_args(if done == "hired" { "The {0} not hired. {1}." } else { "The {0} not bought. {1}." }, &[&name, &o.why()]);
         }
     }
 
@@ -1955,6 +1966,9 @@ pub(crate) struct Count {
 #[cfg(all(feature = "ps5", feature = "split"))]
 pub(crate) unsafe fn how_many(image: usize, inventory: u32, key: u32) -> Option<Count> {
     let whole = |count| Some(Count { count, whole: true });
+    if let Some(n) = crate::shoprooms::guards::count_of(key) {
+        return whole(n);
+    }
     let own = if crate::business::is_business(key) {
         Some(crate::business::has(key)?)
     } else if crate::business::upgrades::is_ours(key) {
@@ -2313,14 +2327,16 @@ pub(crate) fn own_home(key: u32) -> bool {
 pub(crate) fn sells(key: u32) -> bool {
     road_vehicle(key) || own_garage(key) || own_home(key) || crate::business::is_business(key)
         || crate::business::upgrades::of_business(key) || crate::shoppacks::sold(key) || crate::shoppets::sold(key)
+        || crate::shoprooms::guards::fee_of(key).is_some()
 }
 
 /// What the PS5's menu lists at all: what it sells, the page a business's upgrades are on, a home's or garage's page
-/// for its own, the pets (both only with the parts that sell and make them), and the list of parked vehicles.
+/// for its own, the pets, the bodyguards (all three only with the parts that sell and make them), and the list of parked vehicles.
 #[cfg(feature = "ps5")]
 pub(crate) fn works(key: u32) -> bool {
     sells(key) || garage_ui::only_looks(key) || crate::business::upgrades::page_of(key).is_some_and(crate::business::is_business)
-        || named("shoprooms") && (crate::shoppacks::page_sells(key) && named("shoppacks") || crate::shoppets::is_ours(key) && named("shoppets"))
+        || named("shoprooms") && (crate::shoppacks::page_sells(key) && named("shoppacks") || crate::shoppets::is_ours(key) && named("shoppets")
+            || crate::shoprooms::guards::is_ours(key) && crate::shoprooms::guards::enabled())
 }
 
 fn garage_eligible(key: u32) -> Result<(), String> {
@@ -2763,7 +2779,7 @@ fn buy_now(now: u64) {
                     return;
                 }
                 if crate::shoprooms::guards::is_ours(key) {
-                    crate::shoprooms::guards::ask(key);
+                    crate::shoprooms::guards::ask(key, who(image));
                     return;
                 }
                 if let Some(car) = crate::shopvalet::vehicle_key(key) {

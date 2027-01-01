@@ -556,7 +556,7 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
             return;
         }
         // SAFETY: by contract.
-        match unsafe { Charge::start(image, original, key, price, asker, "an upgrade") } {
+        match unsafe { Charge::start(image, original, key, 0, price, asker, "an upgrade") } {
             Ok(c) => s.job = Some(c),
             Err(e) => menu::status_args("The {0} not bought. {1}", &[&lower(&name), &e]),
         }
@@ -574,7 +574,7 @@ fn settle(c: &Charge, o: &crate::shopmoney::Outcome) {
     let Some((name, text, _, _)) = upgrade(row) else { return };
     let (_, place) = place(row);
     if !o.charged() {
-        return c.refused(&lower(&name), o);
+        return c.refused(&lower(&name), "bought", o);
     }
     let price = c.price;
     set(row, true);

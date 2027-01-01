@@ -244,7 +244,7 @@ pub(super) unsafe fn tick(image: usize, inventory: u32) {
         return;
     }
     // Only the part `buy` gives money back: without it the line waits for a run that has it.
-    if !crate::shop::settled() || crate::business::paying() || crate::shoppacks::paying() || crate::shoppets::paying() || !crate::shop::named("buy") {
+    if !crate::shop::settled() || crate::business::paying() || crate::shoppacks::paying() || crate::shoppets::paying() || crate::shoprooms::guards::paying() || !crate::shop::named("buy") {
         return;
     }
     over();

@@ -68,7 +68,7 @@
 //!   no weapon in hand).
 //! - `LARP_GUARDS_AWAY=0`: no mission or cutscene check.
 //! - `LARP_GUARDS_RECIPE=<word>,...`: `nobuddy` (no buddy mode or tag),
-//!   `noarmed` (no buddy_force_armed tag), `nogroup` (follow by task only),
+//!   `cover` (he may take cover), `noarmed` (no buddy_force_armed tag), `nogroup` (follow by task only),
 //!   `link` (also CptnTrainer's follower call PED::_SET_BLOCK_EVENTS_FOR_BUDDY_PEDS, unknown).
 //!
 //! Credits: CptnTrainer (CptnMath, github.com/CptnMathh/CptnTrainer,
@@ -83,9 +83,10 @@
 //! through vise's ped catalogue): the guards' model names. ScriptHook VI's
 //! name tables (CC BY 4.0): loadout and relationship group names.
 
-use super::{call, cam_off, cam_point, dist, mm3, people_within, place, ray, read, script_pool, token_of, u64_at, unplace, with_program, Rooms, IS_MODEL_IN_CDIMAGE, PED_TASK, RESERVE_FOR_GAME, TASK_PIN, TASK_UNPIN};
+use super::{call, cam_off, cam_point, dist, mm3, people_within, place, ray, script_pool, token_of, u64_at, unplace, Rooms, IS_MODEL_IN_CDIMAGE, PED_TASK, RESERVE_FOR_GAME};
 use crate::modaddr::{Addr, vise};
-use crate::shopmoney::{Ask, money};
+use crate::shop::Charge;
+use crate::shopmoney::money;
 use crate::shopprompt::Source;
 use larp_hle::settings::shop as menu;
 use std::sync::Mutex;
@@ -217,7 +218,6 @@ const IN_COMBAT: Addr = vise::PED::IS_PED_IN_COMBAT;
 const CUTSCENE: Addr = vise::ANIMSCENE::_IS_CUTSCENE_PLAYING;
 const FADED_OUT: Addr = vise::CAMERA::IS_SCREEN_FADED_OUT;
 const SWITCHING: Addr = vise::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS;
-const INVENTORY_ID_FROM_PED: Addr = vise::INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED;
 /// GET_PLAYER_WANTED_LEVEL (ped 2) [C: vise, a ped handle in this build].
 const WANTED: Addr = vise::PLAYER::GET_PLAYER_WANTED_LEVEL;
 
@@ -243,6 +243,9 @@ const CA_USE_COVER: u64 = 102;
 /// Config flags [C: vise]: 7 DontInfluenceWantedLevel, 222 NeverLeavesGroup.
 const PCF_NO_WANTED: u64 = 7;
 const PCF_NEVER_LEAVES_GROUP: u64 = 222;
+/// No critical hits: without it one shot in the head killed a guard of 450
+/// health (a PS5, 2 January 2027).
+const PCF_NO_CRITICAL_HITS: u64 = 209;
 /// LAW::_SUPPRESS_WITNESSES_FOR_PED and _SUPPRESS_WITNESS_REPORTS_FOR_PED
 /// (ped 2, on) [vise's table: medium and low confidence]: a guard's shots and
 /// kills not seen or reported as crimes (the owner's play, 19:02: 2 stars 18 s
@@ -276,7 +279,7 @@ pub(crate) struct Tier {
     pub(super) models: &'static [&'static str],
     /// Loadouts in order of choice (the next one if the first left him unarmed).
     loadouts: &'static [u32],
-    /// Health as a share of the model's own; armour on each of the six zones.
+    /// Health as a share of the model's own (well above it: he fights without cover); armour on each of the six zones.
     health: f32,
     armour: f32,
     accuracy: u64,
@@ -308,7 +311,7 @@ pub(crate) static TIERS: [Tier; 3] = [
         wage: crate::shopconfig::K::GUARD_DOORMAN_WAGE,
         models: &["s_m_x_aa_bouncerlow_00", "s_m_m_aa_bouncerhigh_00", "cs_delights_bouncer"],
         loadouts: &[0x8db3_5c42, 0x4bd7_8a34],
-        health: 1.0,
+        health: 2.0,
         armour: 0.0,
         accuracy: 35,
         ability: 1,
@@ -322,7 +325,7 @@ pub(crate) static TIERS: [Tier; 3] = [
         wage: crate::shopconfig::K::GUARD_DETAIL_WAGE,
         models: &["s_m_x_privatesecuritybodyguard_00", "s_m_x_aa_privatesecurityhigh_00", "s_m_x_aa_securityguard_00"],
         loadouts: &[0x6484_b32e, 0x2eb5_fe5b],
-        health: 1.5,
+        health: 3.0,
         armour: 0.0,
         accuracy: 50,
         ability: 2,
@@ -336,7 +339,7 @@ pub(crate) static TIERS: [Tier; 3] = [
         wage: crate::shopconfig::K::GUARD_CONTRACTOR_WAGE,
         models: &["s_m_x_aa_privatesecurityhighend_00", "s_m_x_di_privatesecurity_00", "s_m_x_aa_privatesecurityhigh_00"],
         loadouts: &[0x17f4_910c, 0xb718_0766],
-        health: 2.5,
+        health: 5.0,
         armour: 0.0,
         accuracy: 65,
         ability: 2,
@@ -352,6 +355,8 @@ pub(crate) static TIERS: [Tier; 3] = [
 const KEY_BASE: u32 = 0x4247_0000;
 const KEY_MASK: u32 = 0xffff_0000;
 pub(crate) const SUMMARY: u32 = KEY_BASE | 0xff;
+/// The wages, as a thing that is paid for: no row has it.
+pub(crate) const WAGES: u32 = KEY_BASE | 0xfe;
 
 fn tier_key(t: usize) -> u32 {
     KEY_BASE | (t as u32 + 1)
@@ -378,9 +383,10 @@ fn slot_of_key(key: u32) -> Option<usize> {
 /// Bodyguards are on (proven in runs 700-729; the lead, 2026-12-12); a test
 /// may turn them off with `LARP_GUARDS=0`: no rows (the phone's Bodyguards
 /// group does not show), no ticks; their save lines are kept as they were.
+/// On the PS5 they are a part as every other.
 pub(crate) fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("LARP_GUARDS").is_ok_and(|v| v.trim() == "0"))
+    *ON.get_or_init(|| switch("LARP_GUARDS").is_none_or(|v| v.trim() != "0") && (!cfg!(feature = "ps5") || crate::shop::named("shoprooms") && crate::shop::named("shoprooms::guards")))
 }
 
 /// Whether the player's place has had 6 s to stream in since he last jumped
@@ -486,6 +492,17 @@ fn days_owed(paid: i64, today: i64) -> i64 {
     (today - paid).clamp(0, MOST_DAYS)
 }
 
+/// The day the wages are paid to, at day `today`: from today where it is not known yet or of another time altogether. A
+/// clock that was only set back a little does not ask for a paid day again.
+fn paid_to(paid: i64, today: i64) -> i64 {
+    if paid == 0 || paid > today + MOST_DAYS { today } else { paid }
+}
+
+/// Whether wages of an earlier day are still to be taken. Somebody hired before that would be paid for it too.
+fn overdue(hired: &[Option<usize>; CAP], paid: i64, today: i64) -> bool {
+    hired.iter().any(Option::is_some) && days_owed(paid_to(paid, today), today) > 0
+}
+
 /// One day's wages of the guards hired.
 fn daily(hired: &[Option<usize>; CAP]) -> u32 {
     hired.iter().flatten().map(|&t| TIERS[t].wage()).sum()
@@ -557,6 +574,8 @@ impl Regroup {
 #[derive(Clone, Copy)]
 struct Body {
     here: Here,
+    /// The model asked for.
+    model: u64,
     ped: [u64; 2],
     task: usize,
     holder: [u64; 4],
@@ -593,9 +612,14 @@ struct Body {
 }
 
 impl Body {
+    fn unmade(&self) -> Leaving {
+        Leaving { task: self.task, holder: self.holder, thread: self.thread, model: self.model, ped: [0; 2] }
+    }
+
     const fn none() -> Body {
         Body {
             here: Here::No,
+            model: 0,
             ped: [0; 2],
             task: 0,
             holder: [0; 4],
@@ -623,21 +647,25 @@ impl Body {
     }
 }
 
-/// What the phone asked for, done on the hook's next tick.
-#[derive(Clone, Copy, Debug)]
-enum Asked {
-    Hire(usize),
-}
-
-/// A money request out: its ticket and what it is for.
+/// What a money request that is out is for.
 #[derive(Clone, Copy, Debug)]
 enum Job {
-    Hire { tier: usize, fee: u32 },
-    Wages { amount: u32, days: i64 },
+    Hire(usize),
+    Wages { days: i64 },
+}
+
+/// Somebody who shall not be in the world any more: not gone at the first try, or not even made yet (`task`).
+struct Leaving {
+    task: usize,
+    holder: [u64; 4],
+    thread: u32,
+    model: u64,
+    ped: [u64; 2],
 }
 
 /// The fight test's person.
 struct Hostile {
+    model: u64,
     task: usize,
     holder: [u64; 4],
     since: u64,
@@ -657,8 +685,9 @@ struct State {
     paid_day: i64,
     /// Wait here (true) or follow (saved).
     wait: bool,
-    asked: Option<Asked>,
-    job: Option<(u64, Job)>,
+    /// The tier the phone asked for, hired on the hook's next tick, and who pressed (`shop::who`).
+    asked: Option<(usize, [u64; 3])>,
+    job: Option<(Charge, Job)>,
     /// The next wage request not before this (hook ms).
     wage_retry: u64,
     /// The hook's next step (100 ms apart; 5 ms while a request is out).
@@ -668,6 +697,7 @@ struct State {
     /// Lines waiting their turn.
     notices: Vec<String>,
     bodies: [Body; CAP],
+    leaving: Vec<Leaving>,
     /// A load was applied: the bodies are made anew.
     reload: bool,
     /// The player's group, as last read.
@@ -681,6 +711,8 @@ struct State {
     /// LARP_GUARDS_AWAY=0: no mission check (a test).
     away_check: bool,
     assist_at: u64,
+    /// Which guard was told to fight whom, once for each order ([`assist`]).
+    told: Vec<([u64; 2], [u64; 2])>,
     step_at: u64,
     log_every: u64,
     log_at: u64,
@@ -706,7 +738,7 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 pub(super) fn is_mod_actor(ped: [u64; 2]) -> bool {
     super::staff::protected_by(&STATE, |state| {
-        state.as_ref().is_some_and(|s| s.bodies.iter().any(|b| b.ped == ped))
+        state.as_ref().is_some_and(|s| s.bodies.iter().any(|b| b.ped == ped) || s.leaving.iter().any(|l| l.ped == ped))
     })
 }
 
@@ -720,7 +752,7 @@ fn loadouts_of(t: usize) -> Vec<u32> {
 }
 
 fn switch(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
+    super::switch(name)
 }
 
 /// `<what>@<moment>|...` test lists.
@@ -777,6 +809,7 @@ impl State {
             notice: None,
             notices: Vec::new(),
             bodies: [Body::none(); CAP],
+            leaving: Vec::new(),
             reload: false,
             group: [0; 2],
             groups_ranged: Vec::new(),
@@ -785,6 +818,7 @@ impl State {
             away: false,
             away_check: switch("LARP_GUARDS_AWAY").as_deref() != Some("0"),
             assist_at: 0,
+            told: Vec::new(),
             step_at: 0,
             log_every: switch("LARP_GUARDS_LOG").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) * 1000,
             log_at: 0,
@@ -836,6 +870,11 @@ impl State {
     fn count(&self) -> usize {
         self.hired.iter().flatten().count()
     }
+
+    /// How many of `tier` are hired.
+    fn of_tier(&self, tier: Option<usize>) -> i64 {
+        self.hired.iter().filter(|h| h.is_some() && **h == tier).count() as i64
+    }
 }
 
 fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
@@ -875,7 +914,7 @@ pub(crate) fn live() -> (Vec<(u32, menu::Live)>, Vec<u32>) {
     for i in 0..CAP {
         if let Some(t) = s.hired[i] {
             let where_ = match s.bodies[i].here {
-                Here::Yes if s.wait => "waiting where you left him",
+                Here::Yes if s.wait => "waiting",
                 Here::Yes => "with you",
                 Here::Making => "on his way",
                 Here::No if s.away => "off duty until the mission ends",
@@ -926,7 +965,7 @@ pub(crate) fn live() -> (Vec<(u32, menu::Live)>, Vec<u32>) {
 }
 
 /// The shop's menu asked for row `key` (the phone or the panel).
-pub(crate) fn ask(key: u32) {
+pub(crate) fn ask(key: u32, who: [u64; 3]) {
     let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let s = g.get_or_insert_with(State::new);
     if !crate::modsave::ready() {
@@ -967,7 +1006,7 @@ pub(crate) fn ask(key: u32) {
         menu::status("Not hired. Another payment is in progress. Try again in a moment.");
         return;
     }
-    s.asked = Some(Asked::Hire(t));
+    s.asked = Some((t, who));
     menu::status_args("Hiring a {0} for {1}.", &[&tier.one, &money(i64::from(tier.fee()))]);
 }
 
@@ -1010,10 +1049,30 @@ fn parse_lines(lines: &[String]) -> ([Option<usize>; CAP], i64, bool) {
     (hired, paid, wait)
 }
 
+/// A price or the wages are on their way, or their end is not looked at yet.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) fn paying() -> bool {
+    STATE.try_lock().map_or(true, |g| g.as_ref().is_some_and(|s| s.job.is_some()))
+}
+
+/// What a payment for `key` adds to: the guards of that tier, or for the wages the day they are paid to.
+#[cfg(feature = "ps5")]
+pub(crate) fn count_of(key: u32) -> Option<i64> {
+    let g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let count = |of: fn(&State, u32) -> i64| g.as_ref().map_or(0, |s| of(s, key));
+    if key == WAGES {
+        return Some(count(|s, _| s.paid_day));
+    }
+    tier_of_key(key).map(|_| count(|s, key| s.of_tier(tier_of_key(key))))
+}
+
 /// The state of the save loaded: its guards (made anew near the player).
 pub(crate) fn restore(lines: &[String]) {
     let (hired, paid, wait) = parse_lines(lines);
     with_state(|s| {
+        if let Some((c, Job::Hire(t))) = s.job {
+            c.cancelled(TIERS[t].one);
+        }
         s.hired = hired;
         s.paid_day = paid;
         s.wait = wait;
@@ -1079,11 +1138,12 @@ pub(crate) fn tick(image: usize, original: usize) {
 unsafe fn money_step(image: usize, original: usize, s: &mut State, now: u64) {
     // SAFETY: by contract, throughout.
     unsafe {
-        if let Some((ticket, job)) = s.job {
-            let Some(o) = crate::shopmoney::take(ticket) else { return };
+        if let Some((c, job)) = s.job {
+            let Some(o) = crate::shopmoney::take(c.ticket) else { return };
             s.job = None;
             match job {
-                Job::Hire { tier, fee } => {
+                Job::Hire(tier) => {
+                    let fee = c.price;
                     let t = &TIERS[tier];
                     if o.charged() {
                         match free_slot(&s.hired) {
@@ -1099,19 +1159,27 @@ unsafe fn money_step(image: usize, original: usize, s: &mut State, now: u64) {
                                 // (Full meanwhile: the check was at the ask.)
                                 tracing::warn!("guards: a {} was paid for but every slot is taken", t.one);
                                 s.say(format!("Not hired. You have {CAP} bodyguards, the most you can have."));
+                                if cfg!(feature = "ps5") {
+                                    crate::shop::owe(c.key, fee, c.who);
+                                }
                             }
                         }
                     } else {
-                        tracing::warn!("guards: a {} not hired: {o:?}", t.one);
-                        menu::status_args("Not hired: {0}. Nothing was taken.", &[&o.why()]);
+                        c.refused(t.one, "hired", &o);
                     }
                 }
-                Job::Wages { amount, days } => {
-                    if o.charged() {
+                Job::Wages { days } => {
+                    let amount = c.price;
+                    // (Not seen whether it was taken or came back: never asked for twice, and not of another character.)
+                    if o.charged() || cfg!(feature = "ps5") && matches!(o.code, crate::shopmoney::NOT_SEEN | crate::shopmoney::CHANGED) {
                         s.paid_day += days;
-                        tracing::info!("guards: wages of {} for {days} day(s) paid: cash {} -> {}; paid to day {}", money(i64::from(amount)), money(o.before), money(o.after), s.paid_day);
-                        s.say(format!("Paid {} in bodyguard wages.", money(i64::from(amount))));
-                    } else if o.insufficient_funds() {
+                        if o.charged() {
+                            tracing::info!("guards: wages of {} for {days} day(s) paid: cash {} -> {}; paid to day {}", money(i64::from(amount)), money(o.before), money(o.after), s.paid_day);
+                            s.say(format!("Paid {} in bodyguard wages.", money(i64::from(amount))));
+                        } else {
+                            tracing::warn!("guards: wages of {} for {days} day(s) not seen to be paid, and not asked again: {o:?}; counted to day {}", money(i64::from(amount)), s.paid_day);
+                        }
+                    } else if c.give_back(&o).is_none() && o.insufficient_funds() {
                         unpaid(s);
                     } else {
                         tracing::warn!("guards: wages of {} not paid: {o:?}; asked again in 10 s", money(i64::from(amount)));
@@ -1125,14 +1193,17 @@ unsafe fn money_step(image: usize, original: usize, s: &mut State, now: u64) {
         if me[0] == 0 && me[1] == 0 {
             return;
         }
-        let inventory = call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32;
-        if let Some(Asked::Hire(t)) = s.asked.take() {
+        if let Some((t, asker)) = s.asked.take() {
             let tier = &TIERS[t];
             if free_slot(&s.hired).is_none() {
                 menu::status_args("Not hired. You have {0} bodyguards, the most you can have.", &[&CAP]);
                 return;
             }
-            if menu::free() {
+            if overdue(&s.hired, s.paid_day, day_of(crate::shopclock::epoch(image))) {
+                menu::status("Not hired. The wages are due first. Try again in a moment.");
+                return;
+            }
+            if menu::free() && (!cfg!(feature = "ps5") || crate::shop::may_pay(Some(asker), crate::shop::who(image))) {
                 let i = free_slot(&s.hired).unwrap_or(0);
                 if s.count() == 0 {
                     s.paid_day = day_of(crate::shopclock::epoch(image));
@@ -1141,8 +1212,8 @@ unsafe fn money_step(image: usize, original: usize, s: &mut State, now: u64) {
                 s.say(hire_status(s.away, tier.one, "free"));
                 return;
             }
-            match crate::shopmoney::start(image, inventory, Ask::Charge(tier.fee()), "a bodyguard") {
-                Ok(ticket) => s.job = Some((ticket, Job::Hire { tier: t, fee: tier.fee() })),
+            match Charge::start(image, original, tier_key(t), s.of_tier(Some(t)), tier.fee(), asker, "a bodyguard") {
+                Ok(c) => s.job = Some((c, Job::Hire(t))),
                 Err(why) => menu::status_args("Not hired. {0}", &[&why]),
             }
             return;
@@ -1153,9 +1224,8 @@ unsafe fn money_step(image: usize, original: usize, s: &mut State, now: u64) {
             return;
         }
         let today = day_of(epoch);
-        if s.paid_day == 0 || s.paid_day > today {
-            // Not known yet, or a save older than the state: from today.
-            if s.paid_day > today {
+        if paid_to(s.paid_day, today) != s.paid_day {
+            if s.paid_day != 0 {
                 tracing::info!("guards: the clock (day {today}) is behind the wages' day {}; counted from today", s.paid_day);
             }
             s.paid_day = today;
@@ -1175,10 +1245,10 @@ unsafe fn money_step(image: usize, original: usize, s: &mut State, now: u64) {
             s.paid_day = today;
             return;
         }
-        match crate::shopmoney::start(image, inventory, Ask::Charge(amount), "bodyguard wages") {
-            Ok(ticket) => {
+        match Charge::start(image, original, WAGES, s.paid_day, amount, crate::shop::who(image), "bodyguard wages") {
+            Ok(c) => {
                 tracing::info!("guards: day {today}: wages of {} for {days} day(s) asked", money(i64::from(amount)));
-                s.job = Some((ticket, Job::Wages { amount, days }));
+                s.job = Some((c, Job::Wages { days }));
             }
             Err(why) if why.starts_with("Not enough money") => unpaid(s),
             Err(why) => {
@@ -1262,6 +1332,92 @@ unsafe fn delete(image: usize, ped: [u64; 2]) {
         let mut h = ped;
         crate::shop::call_on(image + DELETE_PED, &mut h);
     }
+}
+
+/// Whether the task made what was asked for. PS5 only, as `shoprooms::is_ours`: nobody of the game's own is taken for a guard.
+///
+/// # Safety
+/// As `call`; an entity that exists.
+unsafe fn of_model(image: usize, ped: [u64; 2], model: u64) -> bool {
+    // SAFETY: by contract.
+    let ours = !cfg!(feature = "ps5") || unsafe { call(image + super::GET_ENTITY_MODEL, &ped)[0] } == model;
+    if !ours {
+        tracing::warn!("guards: a task for {model:#x} names somebody else; left alone");
+    }
+    ours
+}
+
+/// As `delete`, tried again on later ticks until he is gone.
+///
+/// # Safety
+/// As `delete`.
+unsafe fn send_away(image: usize, s: &mut State, ped: [u64; 2]) {
+    // SAFETY: by contract.
+    unsafe {
+        delete(image, ped);
+        if exists(image, ped) {
+            s.leaving.push(Leaving { task: 0, holder: [0; 4], thread: 0, model: 0, ped });
+        }
+    }
+}
+
+/// Those in `leaving`: whoever is made only now, and whoever is still there, is deleted.
+///
+/// # Safety
+/// As `call`, on the maker thread.
+unsafe fn leave(image: usize, s: &mut State, thread: u32) {
+    s.leaving.retain_mut(|l| {
+        // SAFETY: by contract, throughout.
+        unsafe {
+            if l.task != 0 {
+                if !cfg!(feature = "ps5") && l.thread != thread {
+                    // (Pinned on a thread that ended: given up, its pin stays.)
+                    return false;
+                }
+                let Some(blk) = super::ended(image, l.task, &l.holder, false) else { return true };
+                l.task = 0;
+                let ped = [u64_at(&blk, 0x28), u64_at(&blk, 0x30)];
+                if !exists(image, ped) || !of_model(image, ped, l.model) {
+                    return false;
+                }
+                l.ped = ped;
+            }
+            if exists(image, l.ped) {
+                delete(image, l.ped);
+            }
+            exists(image, l.ped)
+        }
+    });
+}
+
+/// The mod ends: nobody stays behind. One who did would stand in the player's group for good, and the next run would take him for a
+/// mission's companion. Again on each tick until [`none_left`].
+///
+/// # Safety
+/// As `call`, on the hook's script thread.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn give_back(image: usize) {
+    let Ok(mut g) = STATE.try_lock() else { return };
+    let Some(s) = g.as_mut() else { return };
+    for i in 0..CAP {
+        let b = std::mem::replace(&mut s.bodies[i], Body::none());
+        match b.here {
+            Here::Yes => {
+                tracing::info!("guards: the mod ends: guard {} taken away", i + 1);
+                s.leaving.push(Leaving { task: 0, holder: [0; 4], thread: 0, model: 0, ped: b.ped });
+            }
+            Here::Making => s.leaving.push(b.unmade()),
+            Here::No => {}
+        }
+    }
+    // SAFETY: by contract; the thread does not count on the PS5.
+    unsafe { leave(image, s, 0) };
+}
+
+/// Nobody is there that [`give_back`] would have to take away.
+#[cfg(feature = "ps5")]
+pub(crate) fn none_left() -> bool {
+    STATE.try_lock().is_ok_and(|g| g.as_ref().is_none_or(|s| s.leaving.is_empty() && s.bodies.iter().all(|b| b.here == Here::No)))
 }
 
 /// Handed to the game, which removes him when he is out of sight.
@@ -1508,13 +1664,17 @@ unsafe fn configure(image: usize, me: [u64; 2], s: &mut State, i: usize, now: u6
         call(image + SET_REL, &[p[0], p[1], u64::from(REL_PLAYER_ALLY)]);
         call(image + BLOCK_EVENTS, &[p[0], p[1], 0]);
         call(image + FLEE_ATTRIBUTES, &[p[0], p[1], 0, 0]);
-        for (a, on) in [(CA_ALWAYS_FIGHT, 1), (CA_DISABLE_FLEE, 1), (CA_ALWAYS_FLEE, 0), (CA_USE_COVER, 1), (CA_LEAVE_VEHICLES, 1), (CA_EQUIP_BEST, 1), (CA_DRIVEBYS, 1)] {
+        // (With cover allowed he ran behind a car and never fired while the
+        // player was beaten to death: a PS5, 2 January 2027.)
+        let cover = u64::from(s.has("cover"));
+        for (a, on) in [(CA_ALWAYS_FIGHT, 1), (CA_DISABLE_FLEE, 1), (CA_ALWAYS_FLEE, 0), (CA_USE_COVER, cover), (CA_LEAVE_VEHICLES, 1), (CA_EQUIP_BEST, 1), (CA_DRIVEBYS, 1)] {
             call(image + COMBAT_ATTR, &[p[0], p[1], a, on]);
         }
         call(image + COMBAT_ABILITY, &[p[0], p[1], tier.ability]);
         call(image + ACCURACY, &[p[0], p[1], tier.accuracy]);
         call(image + CONFIG_FLAG, &[p[0], p[1], PCF_NO_WANTED, 1]);
         call(image + CONFIG_FLAG, &[p[0], p[1], PCF_NEVER_LEAVES_GROUP, 1]);
+        call(image + CONFIG_FLAG, &[p[0], p[1], PCF_NO_CRITICAL_HITS, 1]);
         if switch("LARP_GUARDS_WITNESS").as_deref() != Some("0") {
             call(image + SUPPRESS_WITNESSES, &[p[0], p[1], 1]);
             call(image + SUPPRESS_REPORTS, &[p[0], p[1], 1]);
@@ -1572,9 +1732,15 @@ unsafe fn configure(image: usize, me: [u64; 2], s: &mut State, i: usize, now: u6
 pub(super) unsafe fn maker_tick(image: usize, me: [u64; 2], rooms: &mut Rooms, now: u64, world: u64) {
     let Some(maker) = rooms.maker else { return };
     let Ok(mut g) = STATE.try_lock() else { return };
+    // Nobody is made once the end of the mod may have counted ([`none_left`]).
+    #[cfg(feature = "ps5")]
+    if crate::ps5::unlock::ending() {
+        return;
+    }
     let s = g.get_or_insert_with(State::new);
     // SAFETY: by contract, throughout.
     unsafe {
+        leave(image, s, maker.thread);
         poll(image, me, s, maker.thread, now);
         if now < s.step_at {
             return;
@@ -1584,14 +1750,17 @@ pub(super) unsafe fn maker_tick(image: usize, me: [u64; 2], rooms: &mut Rooms, n
         // A load: every old body goes (the new ones are made near him).
         if s.reload {
             s.reload = false;
-            for b in s.bodies.iter_mut() {
-                if b.here == Here::Yes && exists(image, b.ped) {
-                    delete(image, b.ped);
-                    tracing::info!("guards: a guard of the state before the load deleted");
+            for i in 0..CAP {
+                let b = s.bodies[i];
+                s.bodies[i] = Body { retry_at: b.retry_at, ..Body::none() };
+                match b.here {
+                    Here::Yes if exists(image, b.ped) => {
+                        send_away(image, s, b.ped);
+                        tracing::info!("guards: a guard of the state before the load deleted");
+                    }
+                    Here::Making => s.leaving.push(b.unmade()),
+                    _ => {}
                 }
-                let retry = b.retry_at;
-                *b = Body::none();
-                b.retry_at = retry;
             }
         }
         // Bodies of another maker thread (it ended): this one takes them.
@@ -1654,22 +1823,19 @@ unsafe fn poll(image: usize, me: [u64; 2], s: &mut State, thread: u32, now: u64)
             if b.here != Here::Making {
                 continue;
             }
-            if b.thread != thread {
-                // Pinned on a thread that ended: given up (its pin stays).
+            // (On the PS5 `ended` itself knows whose turn it is.)
+            let blk = if cfg!(feature = "ps5") || b.thread == thread { super::ended(image, b.task, &b.holder, false) } else { None };
+            let Some(blk) = blk else {
                 if now > b.since + 30_000 {
-                    s.bodies[i].here = Here::No;
+                    tracing::warn!("guards: guard {} not made in 30 s; asked anew", i + 1);
+                    s.leaving.push(b.unmade());
+                    s.bodies[i] = Body { retry_at: now + 5000, wait_at: b.wait_at, ..Body::none() };
                 }
                 continue;
-            }
-            let Some(blk) = read(b.task, 0x40) else { continue };
-            let status = blk.get(0x12).copied().unwrap_or(0);
-            if !(status == 5 || status == 6 || status == 7 || now > b.since + 30_000) {
-                continue;
-            }
+            };
+            let status = blk[0x12];
             let entity = [u64_at(&blk, 0x28), u64_at(&blk, 0x30)];
-            let mut h = b.holder;
-            crate::shop::unpin(image + TASK_UNPIN, &mut h);
-            if exists(image, entity) {
+            if exists(image, entity) && of_model(image, entity, b.model) {
                 let at = coords(image, entity);
                 s.bodies[i].ped = entity;
                 s.bodies[i].here = Here::Yes;
@@ -1680,7 +1846,7 @@ unsafe fn poll(image: usize, me: [u64; 2], s: &mut State, thread: u32, now: u64)
                     configure(image, me, s, i, now);
                 } else {
                     // Dismissed while he was being made.
-                    delete(image, entity);
+                    send_away(image, s, entity);
                     s.bodies[i] = Body::none();
                 }
             } else {
@@ -1804,7 +1970,7 @@ unsafe fn slot_step(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u
                     return;
                 }
                 if !ok {
-                    delete(image, b.ped);
+                    send_away(image, s, b.ped);
                     tracing::info!("guards: guard {} taken away (home, yacht, cruise ship, club, mission, load or the player down)", i + 1);
                     s.bodies[i] = Body { retry_at: now + 1000, wait_at: b.wait_at, ..Body::none() };
                     return;
@@ -1821,7 +1987,7 @@ unsafe fn slot_step(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u
 /// As `call`, on the maker thread.
 #[allow(clippy::too_many_arguments)]
 unsafe fn make(image: usize, s: &mut State, i: usize, t: usize, at: [f32; 3], heading: f32, maker: super::Maker, now: u64) {
-    let pending = s.bodies.iter().filter(|b| b.here == Here::Making).count() as i32;
+    let pending = s.bodies.iter().filter(|b| b.here == Here::Making).count() as i32 + s.leaving.iter().filter(|l| l.task != 0).count() as i32;
     if let Some((in_use, cap)) = script_pool(image) {
         if switch("LARP_ROOMS_GUARD").as_deref() != Some("0") && in_use + pending + 1 > cap as i32 - RESERVE_FOR_GAME {
             if !s.guard_refusing {
@@ -1846,27 +2012,14 @@ unsafe fn make(image: usize, s: &mut State, i: usize, t: usize, at: [f32; 3], he
         };
         let q = place(at);
         let cells = [model, q[0], q[1], f(heading.to_radians()), 0, 1, 0, 0, 0, 1, 0, 0, u64::from(token)];
-        let mut holder = [0u64; 4];
-        let task = with_program(image, maker.native, || {
-            let r = call(image + CREATE_PED, &cells);
-            let task = r[0] as usize;
-            if task != 0 {
-                let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
-                pin(holder.as_mut_ptr(), task as u64);
-            }
-            task
-        })
-        .unwrap_or(0);
-        let header = super::read_u64(task).unwrap_or(0) as usize;
-        let typed = (maker.native..maker.native + 0x400_0000).contains(&header);
-        if task == 0 || holder[0] as u32 == 0 || !typed {
-            tracing::warn!("guards: guard {} not asked: task {task:#x}, pin {:#x}, its type in the Native module {typed}", i + 1, holder[0]);
+        let Some((task, holder)) = super::start_task(image, maker.native, CREATE_PED, &cells) else {
+            tracing::warn!("guards: guard {} not asked", i + 1);
             s.bodies[i].retry_at = now + 10_000;
             return;
-        }
+        };
         tracing::info!("guards: guard {} ({}) asked at ({:.2} {:.2} {:.2})", i + 1, TIERS[t].name, at[0], at[1], at[2]);
         let wait_at = s.bodies[i].wait_at;
-        s.bodies[i] = Body { here: Here::Making, task, holder, since: now, thread: maker.thread, tier: t, wait_at, ..Body::none() };
+        s.bodies[i] = Body { here: Here::Making, model, task, holder, since: now, thread: maker.thread, tier: t, wait_at, ..Body::none() };
     }
 }
 
@@ -1920,7 +2073,7 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
             // Far from his place: taken away, made again there when the
             // player comes back near it.
             if d > 300.0 {
-                delete(image, p);
+                send_away(image, s, p);
                 tracing::info!("guards: guard {} waits off the map ({d:.0} m from the player)", i + 1);
                 s.bodies[i] = Body { wait_at: b.wait_at.or(Some(at)), ..Body::none() };
             }
@@ -1937,7 +2090,7 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
         // Far behind (a teleport, a fast car he could not board): made again
         // near the player.
         if d > 250.0 {
-            delete(image, p);
+            send_away(image, s, p);
             tracing::info!("guards: guard {} left {d:.0} m behind: made again near the player", i + 1);
             s.bodies[i] = Body { retry_at: now + 500, ..Body::none() };
             return;
@@ -2197,6 +2350,13 @@ pub(super) unsafe fn cover(image: usize, p: [u64; 2], targets: &[[u64; 2]], inde
     }
 }
 
+/// Whether `guard` is told to fight `h` (once more). Somebody shot down who
+/// still lives counts as fighting, and no guard fights him: each order only
+/// takes the guard from the player's side. After three of them he is left be.
+fn worth_an_order(told: &[([u64; 2], [u64; 2])], guard: [u64; 2], h: [u64; 2]) -> bool {
+    told.iter().filter(|t| **t == (guard, h)).count() < 3
+}
+
 /// Anyone in combat with the player within 50 m is given to every guard not
 /// already fighting (once a second). As `call`, on the maker thread.
 unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: u64) {
@@ -2214,6 +2374,7 @@ unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: 
             .map(|(h, _, p)| (h, p))
             .collect();
         if attackers.is_empty() {
+            s.told.clear();
             return;
         }
         for i in 0..CAP {
@@ -2226,7 +2387,8 @@ unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: 
             if dist(at, pos) > 80.0 {
                 continue;
             }
-            let Some((target, tp)) = attackers.iter().min_by(|a, c| dist(a.1, at).total_cmp(&dist(c.1, at))).copied() else { continue };
+            let Some((target, tp)) = attackers.iter().filter(|a| worth_an_order(&s.told, b.ped, a.0)).min_by(|a, c| dist(a.1, at).total_cmp(&dist(c.1, at))).copied() else { continue };
+            s.told.push((b.ped, target));
             call(image + COMBAT_PED, &[b.ped[0], b.ped[1], target[0], target[1], 0, 0, u64::from(u32::MAX), 0]);
             tracing::info!("guards: guard {} told to fight {target:x?} at ({:.1} {:.1} {:.1}), {:.0} m from him; {} in combat with the player", i + 1, tp[0], tp[1], tp[2], dist(tp, at), attackers.len());
         }
@@ -2287,26 +2449,22 @@ unsafe fn tests(image: usize, me: [u64; 2], pos: [f32; 3], rooms: &mut Rooms, s:
         // The fight test's person.
         if let Some(h) = s.hostile.as_mut() {
             if h.task != 0 && h.thread == maker.thread {
-                if let Some(blk) = read(h.task, 0x40) {
-                    let status = blk.get(0x12).copied().unwrap_or(0);
-                    if status == 5 || status == 6 || status == 7 || now > h.since + 30_000 {
-                        let entity = [u64_at(&blk, 0x28), u64_at(&blk, 0x30)];
-                        let mut hh = h.holder;
-                        crate::shop::unpin(image + TASK_UNPIN, &mut hh);
-                        h.task = 0;
-                        if exists(image, entity) {
-                            h.ped = entity;
-                            let e = entity;
-                            call(image + MISSION_ENTITY, &[e[0], e[1], 1, 1]);
-                            call(image + SET_REL, &[e[0], e[1], u64::from(REL_PLAYER_ENEMY)]);
-                            call(image + REL_BETWEEN, &[5, u64::from(REL_PLAYER_ENEMY), u64::from(REL_PLAYER_ALLY)]);
-                            call(image + COMBAT_ATTR, &[e[0], e[1], CA_ALWAYS_FIGHT, 1]);
-                            call(image + GIVE_LOADOUT, &[e[0], e[1], u64::from(HOSTILE_LOADOUT), u64::from(LOADOUT_STAGE)]);
-                            call(image + COMBAT_PED, &[e[0], e[1], me[0], me[1], 0, 0, u64::from(u32::MAX), 0]);
-                            tracing::info!("guards: the hostile person made and told to fight the player");
-                        } else {
-                            tracing::warn!("guards: the hostile person was not made (status {status})");
-                        }
+                if let Some(blk) = super::ended(image, h.task, &h.holder, now > h.since + 30_000) {
+                    let status = blk[0x12];
+                    let entity = [u64_at(&blk, 0x28), u64_at(&blk, 0x30)];
+                    h.task = 0;
+                    if exists(image, entity) && of_model(image, entity, h.model) {
+                        h.ped = entity;
+                        let e = entity;
+                        call(image + MISSION_ENTITY, &[e[0], e[1], 1, 1]);
+                        call(image + SET_REL, &[e[0], e[1], u64::from(REL_PLAYER_ENEMY)]);
+                        call(image + REL_BETWEEN, &[5, u64::from(REL_PLAYER_ENEMY), u64::from(REL_PLAYER_ALLY)]);
+                        call(image + COMBAT_ATTR, &[e[0], e[1], CA_ALWAYS_FIGHT, 1]);
+                        call(image + GIVE_LOADOUT, &[e[0], e[1], u64::from(HOSTILE_LOADOUT), u64::from(LOADOUT_STAGE)]);
+                        call(image + COMBAT_PED, &[e[0], e[1], me[0], me[1], 0, 0, u64::from(u32::MAX), 0]);
+                        tracing::info!("guards: the hostile person made and told to fight the player");
+                    } else {
+                        tracing::warn!("guards: the hostile person was not made (status {status})");
                     }
                 }
             } else if h.ped != [0; 2] {
@@ -2333,20 +2491,10 @@ unsafe fn tests(image: usize, me: [u64; 2], pos: [f32; 3], rooms: &mut Rooms, s:
                     let at = [pos[0] - a.sin() * 12.0, pos[1] + a.cos() * 12.0, pos[2]];
                     let q = place(at);
                     let cells = [model, q[0], q[1], f((h + 180.0).to_radians()), 0, 1, 0, 0, 0, 1, 0, 0, u64::from(token)];
-                    let mut holder = [0u64; 4];
-                    let task = with_program(image, maker.native, || {
-                        let r = call(image + CREATE_PED, &cells);
-                        let task = r[0] as usize;
-                        if task != 0 {
-                            let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
-                            pin(holder.as_mut_ptr(), task as u64);
-                        }
-                        task
-                    })
-                    .unwrap_or(0);
-                    tracing::info!("guards: LARP_GUARDS_HOSTILE {name} asked at ({:.2} {:.2} {:.2}): task {task:#x}", at[0], at[1], at[2]);
-                    if task != 0 && holder[0] as u32 != 0 {
-                        s.hostile = Some(Hostile { task, holder, since: now, ped: [0; 2], until: now + 90_000, thread: maker.thread });
+                    let made = super::start_task(image, maker.native, CREATE_PED, &cells);
+                    tracing::info!("guards: LARP_GUARDS_HOSTILE {name} asked at ({:.2} {:.2} {:.2}): {}", at[0], at[1], at[2], made.is_some());
+                    if let Some((task, holder)) = made {
+                        s.hostile = Some(Hostile { model, task, holder, since: now, ped: [0; 2], until: now + 90_000, thread: maker.thread });
                     }
                 } else {
                     tracing::warn!("guards: LARP_GUARDS_HOSTILE {name} refused (table guard {allowed}, Task<Ped> {token:?})");
@@ -2495,6 +2643,25 @@ mod tests {
     }
 
     #[test]
+    fn a_man_on_the_ground_is_ordered_three_times_at_most() {
+        let (a, b, one, two) = ([1, 2], [3, 4], [5, 6], [7, 8]);
+        let mut told = Vec::new();
+        while worth_an_order(&told, one, a) {
+            told.push((one, a));
+        }
+        assert_eq!(told.len(), 3);
+        // Another attacker, and another guard, are not counted with them.
+        assert!(worth_an_order(&told, one, b) && worth_an_order(&told, two, a));
+    }
+
+    #[test]
+    fn nobody_is_hired_while_wages_are_due() {
+        let (nobody, one) = ([None; CAP], [Some(0), None, None]);
+        assert!(overdue(&one, 99, 100));
+        assert!(!overdue(&one, 100, 100) && !overdue(&one, 0, 100) && !overdue(&nobody, 99, 100));
+    }
+
+    #[test]
     fn hashes_are_the_scripts_own() {
         // script_hashes.tsv / loadouts.tsv (ScriptHook VI name tables).
         assert_eq!(joaat(b"rel_player_ally"), REL_PLAYER_ALLY);
@@ -2575,6 +2742,22 @@ mod tests {
         let (before, after) = (86_400 * 20 + 22 * 3600, 86_400 * 21 + 6 * 3600);
         assert_eq!(days_owed(day_of(before), day_of(after)), 1);
         assert_eq!(daily(&hired) * days_owed(day_of(before), day_of(after)) as u32, 3_500);
+    }
+
+    #[test]
+    fn a_paid_day_is_not_asked_for_again() {
+        for (paid, today, to, owed) in [(0, 100, 100, 0), (100, 100, 100, 0), (100, 101, 100, 1), (101, 100, 101, 0), (100 + MOST_DAYS + 1, 100, 100, 0)] {
+            assert_eq!((paid_to(paid, today), days_owed(paid_to(paid, today), today)), (to, owed), "{paid} {today}");
+        }
+    }
+
+    #[test]
+    fn a_hire_is_counted_by_its_tier() {
+        let mut s = State::new();
+        s.hired[0] = Some(1);
+        s.hired[2] = Some(1);
+        assert_eq!([s.of_tier(Some(0)), s.of_tier(Some(1)), s.of_tier(None)], [0, 2, 0]);
+        assert!(!is_ours(WAGES) && tier_of_key(WAGES).is_none() && slot_of_key(WAGES).is_none());
     }
 
     #[test]

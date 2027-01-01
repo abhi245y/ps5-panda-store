@@ -1,7 +1,7 @@
 group	kind	name	ps5_rva	evidence
 goto	global	DOOR_TABLE	0xB053E48	the door natives' lookup 0x1FBD310 reads it as the mod does. Read in the game 2026-12-24: 128 groups, 1250 records, each with its own id at +0x10; handle +0x2c. Flags +0x34, ratios +0xea and +0xee, mode +0x100 from 0x1FC2CA0 only
 hud	global	HANDLE_POOL	0xE758108	_SET_PLAYER_ACTION_PROMPT_LABEL (0x6CA17B0) finds the prompt's object through it with the same steps as the mod: id+1 below 2 is none, id>>8 the slot, flags +0x20, mask +0x28, object at base+0x18+slot*size. Copy of 2026-12-25
-hud	global	HUD_LOG		
+hud	global	HUD_LOG	0xC31FCE0	_UILOG_PRINT_CACHED_OBJECTIVE (0x6D62260) and _CLEAR_CACHED_OBJECTIVE (0x6D62180) read the object from it: the text at +0x130, whether it shows at +0x535, as the mod does
 hud	global	HUD_TABLE		
 look	look	LOOK_ATTACH_PED		
 look	look	LOOK_COPY20		

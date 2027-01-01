@@ -40,6 +40,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | Homes are tidied up and furnished. In the menu, under "Customize", you can buy more: a fridge, a wardrobe, a TV, and shelves and tools for two garages. Five pieces were bought at the exact price and were still there after a restart. Furniture was looked at in 11 homes and one garage. |
 | People who work in your home: a housekeeper and a cook were hired at the exact price. They work, walk about and give you a meal (hold Triangle beside them). Both were still there after a restart. |
 | Pets: a dog, a cat, a bird and a coyote were bought at the exact price for two homes. They stay calm, and were still there after a restart. |
+| Bodyguards: all three kinds were hired at the exact price, and a day's wage was taken. They follow you, ride in your car and fight attackers: one guard alone won two of three fights, two guards together won both of theirs. A hired guard was still there after a restart. |
 | A save that does not own a home keeps its door locked. This was tried with two homes. |
 | The menu shows prices, details and photographs. It answers a button as fast as the game's own menu. The markers show on the map. |
 
@@ -49,6 +50,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | Pegassi Penthouse. Our finished save already owned it before the mod was used, so being inside it is the game's own doing. Buying it and the mod's way in were not tried. |
 | Most garages, and 11 of the 14 businesses. |
 | The butler, room service in the motels, and most of the pets and homes for them. |
+| Three bodyguards at once, bodyguards during a story mission, and a bodyguard who leaves because the money is short. |
 | Motorbikes and service vehicles. |
 | A real controller. The tests pressed the buttons with a program. |
 | Other system software. |
@@ -59,7 +61,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | --- |
 | The app on the game's own phone. |
 | A bought car does not stand in its garage. Call it by phone. |
-| Guards and services. |
+| The services: clearing a wanted level, paying the police to look away. |
 | Exercises at gym equipment, and the snack machine. They are not on sale. |
 | Boats and aircraft. |
 | Building a house. |

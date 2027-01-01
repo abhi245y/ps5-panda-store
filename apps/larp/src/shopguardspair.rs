@@ -1,6 +1,6 @@
 //! Private PandaMed drill. Never changes the live response or selects its targets.
 use crate::modaddr::vise;
-use super::super::{GET_ENTITY_MODEL, Maker, air, lottest};
+use super::super::{GET_ENTITY_MODEL, Maker, TASK_PIN, TASK_UNPIN, air, lottest};
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
