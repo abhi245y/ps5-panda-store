@@ -415,6 +415,11 @@ unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut J
             }
             Phase::Creating { since, owner, task, pin, ground } => {
                 if *owner != call(image + rooms::THREAD_ID, &[])[0] as u32 {
+                    // Given up, but on the PS5 neither the pin nor what was made meanwhile is left behind.
+                    #[cfg(feature = "ps5")]
+                    if let Some((mut e, _)) = lottest::poll(image, *task, pin, 0, u64::MAX) && matches_model(image, e, model) {
+                        crate::shop::call_on(image + VEHICLE_RELEASE, &mut e);
+                    }
                     return Err(UNAVAILABLE);
                 }
                 let Some((e, status)) = lottest::poll(image, *task, pin, *since, now) else {
@@ -426,7 +431,8 @@ unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut J
                 let delivered = deliver(image, spec, e, *ground);
                 out.push(Delivery {
                     spec, model, entity: e, release_at: Some(now + 60_000),
-                    tracker: delivered.is_ok().then(|| (now, Tracker::default())),
+                    // Not on the PS5: the game's removal does not look whether the aircraft has such parts at all.
+                    tracker: (delivered.is_ok() && !cfg!(feature = "ps5")).then(|| (now, Tracker::default())),
                 });
                 delivered?;
                 shopvalet::collect(modsave::generation(), crate::shopmap::Collection::Aircraft, e, model);
