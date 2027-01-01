@@ -647,7 +647,7 @@ pub(crate) fn tick(image: usize, original: usize) {
             let gone = s.waypoint.is_none();
             if arrived || gone || Instant::now() >= end {
                 call(image + POLICE_IGNORE, &[me[0], me[1], 0]);
-                call(image + SET_MAX_WANTED, &[ceiling as u32 as u64]);
+                put_back(image, ceiling);
                 s.road = None;
                 BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).active = false;
                 tracing::info!("bribes: the road open again ({}); {} vehicles taken away; the wanted ceiling back to {ceiling}", if arrived { "arrived" } else if gone { "the marker removed" } else { "time" }, s.removed);
@@ -716,7 +716,7 @@ pub(crate) fn tick(image: usize, original: usize) {
             if Instant::now() >= end {
                 s.grace = None;
                 if ceiling >= 0 && !other {
-                    call(image + SET_MAX_WANTED, &[ceiling as u32 as u64]);
+                    put_back(image, ceiling);
                     call(image + POLICE_IGNORE, &[me[0], me[1], 0]);
                     tracing::info!("bribes: the clear's {} s to get away over; the wanted ceiling back to {ceiling} (reads {})", grace_secs(), call(image + GET_MAX_WANTED, &[])[0] as u32 as i32);
                 }
@@ -762,7 +762,7 @@ pub(crate) fn tick(image: usize, original: usize) {
         if let Some((end, ceiling)) = s.look {
             if Instant::now() >= end {
                 call(image + POLICE_IGNORE, &[me[0], me[1], 0]);
-                call(image + SET_MAX_WANTED, &[ceiling as u32 as u64]);
+                put_back(image, ceiling);
                 s.look = None;
                 tracing::info!("bribes: the look-away ended; the wanted ceiling back to {ceiling} (reads {})", call(image + GET_MAX_WANTED, &[])[0] as u32 as i32);
                 s.say("The police are watching again.".to_owned());
@@ -2390,6 +2390,53 @@ unsafe fn start_look(image: usize, me: [u64; 2], s: &mut State) {
         tracing::info!("bribes: the police look away for {minutes} min; the wanted ceiling was {ceiling}");
         s.say(format!("The police will look away for {minutes} {}.", if minutes == 1 { "minute" } else { "minutes" }));
     }
+}
+
+/// The wanted ceiling as it was. Where it is not our 0 any more the game has set its own since, as after a load.
+///
+/// # Safety
+/// As `call`, on the hook's script thread.
+unsafe fn put_back(image: usize, ceiling: i32) {
+    // SAFETY: by contract.
+    unsafe {
+        if call(image + GET_MAX_WANTED, &[])[0] as u32 == 0 {
+            call(image + SET_MAX_WANTED, &[ceiling as u32 as u64]);
+        }
+    }
+}
+
+/// The mod ends: whatever is held is given back now. Again on the next tick if the state is in use.
+///
+/// # Safety
+/// As `call`, on the hook's script thread.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn give_back(image: usize) {
+    let Ok(mut g) = STATE.try_lock() else { return };
+    let Some(s) = g.as_mut() else { return };
+    // SAFETY: by contract.
+    unsafe {
+        let me = crate::shop::who(image);
+        if me[..2] == [0, 0] {
+            return;
+        }
+        let held = [s.look.take(), s.grace.take(), s.road.take().map(|(end, _, c)| (end, c))];
+        if held.iter().all(Option::is_none) {
+            return;
+        }
+        if let Some((_, ceiling)) = held.into_iter().flatten().find(|h| h.1 >= 0) {
+            put_back(image, ceiling);
+        }
+        call(image + POLICE_IGNORE, &[me[0], me[1], 0]);
+        call(image + ACTION_IGNORED, &[me[0], me[1], 0]);
+        IGNORED_ON.store(false, std::sync::atomic::Ordering::Relaxed);
+        tracing::info!("bribes: the mod ends: the police are as before (ceiling {})", call(image + GET_MAX_WANTED, &[])[0] as u32 as i32);
+    }
+}
+
+/// Nothing is held that [`give_back`] would have to give back.
+#[cfg(feature = "ps5")]
+pub(crate) fn none_held() -> bool {
+    STATE.try_lock().is_ok_and(|g| g.as_ref().is_none_or(|s| s.look.is_none() && s.grace.is_none() && s.road.is_none()))
 }
 
 /// A load or a new session: the look-away ends without a trace (not saved).
