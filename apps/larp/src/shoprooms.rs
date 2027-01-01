@@ -471,6 +471,91 @@ fn garage_room(r: &Room) -> bool {
     r.home.is_some_and(|h| crate::shopentry::WAYS.iter().any(|w| w.key == h && !crate::shopentry::is_home(w)))
 }
 
+/// (the entity's part for its place, packed room, 0, 0, -1): files an entity under a room, as 0x1FCD2D2 does.
+/// It does so at once or later, as the calling thread needs it. And (number at the entity's +0x9c): the head of
+/// that part, or 0. The PC has no names for them; ps5/data/ps5-internals.tsv.
+#[cfg(feature = "ps5")]
+const FILE_UNDER: usize = 0x1FC_D740;
+#[cfg(feature = "ps5")]
+const PLACE_PART: usize = 0x17_CAD0;
+
+/// Looks, a moment after it was made, where the game has filed each piece of the home he is in. One that is
+/// filed outdoors (its place is in the wall, by the game's measure) is drawn from a few sides only, or never. It
+/// is moved up to 0.8 m towards the home's middle, until the game files it in a room, put back, and filed under that
+/// room. One that is outdoors there too, as on a porch, stays as it is.
+///
+/// # Safety
+/// As `call`, on script thread `thread`.
+#[cfg(feature = "ps5")]
+unsafe fn misfiled(image: usize, thread: u32, s: &mut Rooms, now: u64) {
+    /// Metres towards the middle; then only along x and only along y.
+    const TRIES: [(f32, f32, f32); 6] = [(0.2, 1.0, 1.0), (0.4, 1.0, 1.0), (0.6, 1.0, 1.0), (0.8, 1.0, 1.0), (0.8, 1.0, 0.0), (0.8, 0.0, 1.0)];
+    const LAST: u8 = TRIES.len() as u8;
+    const BACK: u8 = 10;
+    const FILED: u8 = 11;
+    const DONE: u8 = u8::MAX;
+    let Some(room) = s.room.and_then(|i| s.table.get(i)).filter(|r| r.home.is_some() && !garage_room(r)) else { return };
+    let (middle, radius) = (room.at, room.radius);
+    for p in s.props.iter_mut().filter(|p| p.state == PropState::Made && p.thread == thread && p.inward != DONE && !p.office && !p.preview && dist(p.at, middle) < radius) {
+        if p.look_at == 0 {
+            p.look_at = now + 250;
+        }
+        if now < p.look_at {
+            continue;
+        }
+        p.look_at = now + 100;
+        // SAFETY: by contract, throughout; the two functions as the game calls them.
+        unsafe {
+            let of_handle: extern "C" fn(*const u64) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::VEHICLE_OF_HANDLE));
+            // (On the stack: the game cannot read our other memory.)
+            let e = p.entity;
+            let entity = of_handle(e.as_ptr());
+            let Some(b) = (entity != 0).then(|| read(entity, 0xa8)).flatten() else {
+                p.inward = DONE;
+                continue;
+            };
+            let filed = u32_at(&b, 0xa0);
+            let indoors = call(image + GET_INTERIOR_FROM_ENTITY, &p.entity)[0] as u32 != 0;
+            if p.inward == 0 {
+                p.stand = unplace(&call(image + GET_ENTITY_COORDS, &[e[0], e[1], 1]));
+            }
+            let stand = p.stand;
+            let put = |(inward, x, y): (f32, f32, f32)| {
+                let (dx, dy) = ((middle[0] - stand[0]) * x, (middle[1] - stand[1]) * y);
+                let k = (inward / (dx * dx + dy * dy).sqrt().max(0.01)).min(1.0);
+                let q = place([stand[0] + dx * k, stand[1] + dy * k, stand[2]]);
+                call(image + SET_ENTITY_COORDS_NO_OFFSET, &[e[0], e[1], q[0], q[1], 0, 0, 0, 0]);
+            };
+            match p.inward {
+                0 if indoors => p.inward = DONE,
+                n if n < LAST && !indoors => {
+                    put(TRIES[usize::from(n)]);
+                    p.inward += 1;
+                }
+                1..=LAST => {
+                    put((0.0, 1.0, 1.0));
+                    (p.inward, p.room_word) = if indoors { (BACK, filed) } else { (DONE, 0) };
+                }
+                BACK => {
+                    let part_of: extern "C" fn(u32) -> usize = std::mem::transmute(crate::modaddr::function(image + PLACE_PART));
+                    let file_under: extern "C" fn(usize, u32, usize, u32, i32) = std::mem::transmute(crate::modaddr::function(image + FILE_UNDER));
+                    let part = part_of(u32_at(&b, 0x9c));
+                    // The part names its entity; an ordinary room, no opening between two (bits 16 and 17).
+                    if part != 0 && read_u64(part + 0x18) == Some(entity as u64) && p.room_word >> 16 & 3 == 0 {
+                        file_under(part + 0x10, p.room_word, 0, 0, -1);
+                    }
+                    p.inward = FILED;
+                    p.look_at = now + 500;
+                }
+                _ => {
+                    tracing::info!("rooms: prop {:#x} at ({:.2} {:.2} {:.2}) was filed outdoors: now under {filed:#x}, asked for {:#x}", p.model, p.at[0], p.at[1], p.at[2], p.room_word);
+                    p.inward = DONE;
+                }
+            }
+        }
+    }
+}
+
 /// Where a prop is asked for. The title makes an object with its box's bottom
 /// at the asked height and files it under the interior it is made in; moving it
 /// afterwards seems not to file it again. Run 718: a tool board 1 cm off a wall,
@@ -480,7 +565,8 @@ fn garage_room(r: &Room) -> bool {
 /// its floor, then moved to its own place once made. In a home: its own place on the
 /// PC. On the PS5 a sofa 1 cm under the floor of Key Lento House was drawn only while the
 /// next room was in the picture too (2027-01-01), so there it is made 0.15 m higher and as
-/// much nearer the middle: out of the floor and the wall, not through an inner wall.
+/// much nearer the middle: out of the floor and the wall, not through an inner wall. If the
+/// game files it outdoors all the same, see `misfiled`.
 fn make_spot(rooms: &[Room], at: [f32; 3]) -> [f32; 3] {
     let near = |r: &&Room| dist([r.at[0], r.at[1], 0.0], [at[0], at[1], 0.0]) < r.radius;
     let garage = rooms.iter().filter(|r| garage_room(r)).find(near);
@@ -489,7 +575,7 @@ fn make_spot(rooms: &[Room], at: [f32; 3]) -> [f32; 3] {
     let d = (dx * dx + dy * dy).sqrt();
     let step = if garage.is_some() { 0.4f32 } else { 0.15 };
     let k = if d > 0.01 { step.min(d) / d } else { 0.0 };
-    let z = if garage.is_some() { at[2].clamp(r.at[2] + 0.05, r.at[2] + 1.2) } else { at[2] + step };
+    let z = if garage.is_some() { at[2].clamp(r.at[2] + 0.05, r.at[2] + 1.2) } else { at[2] + 0.15 };
     [at[0] + dx * k, at[1] + dy * k, z]
 }
 
@@ -2359,6 +2445,15 @@ struct Prop {
     context: usize,
     #[cfg(feature = "ps5")]
     elsewhere: u32,
+    /// Of `misfiled`: its step, when to look again, its own place, the room it belongs to.
+    #[cfg(feature = "ps5")]
+    inward: u8,
+    #[cfg(feature = "ps5")]
+    look_at: u64,
+    #[cfg(feature = "ps5")]
+    stand: [f32; 3],
+    #[cfg(feature = "ps5")]
+    room_word: u32,
     since: u64,
     /// The entity (two cells) once made.
     entity: [u64; 2],
@@ -2435,7 +2530,7 @@ unsafe fn scale_site_object(image: usize, entity: [u64; 2], p: &Prop) {
 
 impl Prop {
     fn new(model: u64, at: [f32; 3], heading: f32, nosnap: bool, room: Option<usize>, until: u64, now: u64) -> Self {
-        Prop { model, at, heading, task: 0, holder: [0; 4], #[cfg(feature = "ps5")] context: 0, #[cfg(feature = "ps5")] elsewhere: 0, since: now, entity: [0; 2], state: PropState::Asked, room, until, thread: 0, tries: 0, nosnap, ground_until: 0, tilt: 0.0, pitch: 0.0, scale: 1.0, collision: true, role: Role::Plain, extra: None, channel: 0, furniture: None, preview: false, office: false, office_scale: 1.0 }
+        Prop { model, at, heading, task: 0, holder: [0; 4], #[cfg(feature = "ps5")] context: 0, #[cfg(feature = "ps5")] elsewhere: 0, #[cfg(feature = "ps5")] inward: 0, #[cfg(feature = "ps5")] look_at: 0, #[cfg(feature = "ps5")] stand: [0.0; 3], #[cfg(feature = "ps5")] room_word: 0, since: now, entity: [0; 2], state: PropState::Asked, room, until, thread: 0, tries: 0, nosnap, ground_until: 0, tilt: 0.0, pitch: 0.0, scale: 1.0, collision: true, role: Role::Plain, extra: None, channel: 0, furniture: None, preview: false, office: false, office_scale: 1.0 }
     }
 
     /// Take the pose, size and collision of the piece asked for.
@@ -5189,7 +5284,10 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                     dealer::tick(image, native, me, now, open);
                     hangar::tick(image, native, me, now);
                     gallery::tick(image, native, me, pos, s, now);
-                    social::tick(image, me, s, now, pos);
+                    // (PS5: its guests, as Mina, are a part of their own; they still ask a task at its old place.)
+                    if !cfg!(feature = "ps5") || crate::shop::named("shopsocial") {
+                        social::tick(image, me, s, now, pos);
+                    }
                 }
             }
             let asked: Vec<Extra> = std::mem::take(&mut *TEST_PROPS.lock().unwrap_or_else(|e| e.into_inner()));
@@ -6082,6 +6180,8 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
             }
         }
         s.going.extend(late_deleted);
+        #[cfg(feature = "ps5")]
+        misfiled(image, thread, s, now);
         // Deletes when the room is left (also of props asked but not made).
         let room = s.room;
         if s.props.iter().any(|p| matches!(p.state, PropState::Made | PropState::Asked) && gone(p, room, now)) {
