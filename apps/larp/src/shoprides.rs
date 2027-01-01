@@ -108,7 +108,7 @@ fn homes() -> impl Iterator<Item = (u32, &'static str, Pos)> {
         let [x, y, z, _] = w.street();
         (w.key, w.name, [x, y, z])
     });
-    made.chain(super::doors::own::HOMES.iter().map(|h| (h.key, h.name, h.at)))
+    made.chain(shopentry::OWN_DOORS.iter().map(|h| (h.key, h.name, h.at)))
 }
 
 /// The home behind a button of the chauffeur's page.
@@ -1314,7 +1314,8 @@ unsafe fn step(image: usize, native: usize, t: &mut Trip, now: u64) -> Option<&'
                         }
                         curb
                     } else {
-                        direct.filter(|p| dist(*p, t.goal) < 70.0)
+                        // (A home's door can be far from the road: on the PS5 the ride ends at the nearest one.)
+                        direct.filter(|p| dist(*p, t.goal) < if cfg!(feature = "ps5") { 180.0 } else { 70.0 })
                     };
                     if let Some(end) = road {
                         let reroute = dist(end, t.goal) > 3.0 || (end[2] - t.goal[2]).abs() > 3.0;
@@ -1620,10 +1621,10 @@ unsafe fn step(image: usize, native: usize, t: &mut Trip, now: u64) -> Option<&'
 
 /// The result of an unfinished creation, its pin given back. False: it still runs.
 #[cfg(feature = "ps5")]
-unsafe fn collect(image: usize, t: &mut Trip, now: u64) -> bool {
+unsafe fn collect(image: usize, t: &mut Trip) -> bool {
     let Some((task, holder)) = &t.task else { return true };
     // SAFETY: as the caller's: the pinned task of this trip.
-    let Some((e, _)) = (unsafe { lottest::poll(image, *task, holder, 0, now) }) else { return false };
+    let Some((e, _)) = (unsafe { lottest::poll(image, *task, holder, 0, 0) }) else { return false };
     t.task = None;
     *(if t.phase == Phase::Vehicle { &mut t.car } else { &mut t.driver }) = e;
     true
@@ -1636,10 +1637,15 @@ unsafe fn collect(image: usize, t: &mut Trip, now: u64) -> bool {
 #[cfg(feature = "ps5")]
 pub(crate) unsafe fn give_back(image: usize) {
     let Ok(mut trip) = TRIP.try_lock() else { return };
+    // Pins and handles of a world that was left are invalid.
+    if trip.as_ref().is_some_and(|t| t.generation != crate::modsave::generation()) {
+        *trip = None;
+        CAR_ACTIVE.store(false, Ordering::Release);
+    }
     let Some(t) = trip.as_mut() else { return };
     // SAFETY: by contract; only what this trip made and still holds.
     unsafe {
-        if !collect(image, t, 0) {
+        if !collect(image, t) {
             return;
         }
         tracing::info!("chauffeur: the mod ends in {:?}: car and driver given to the game", t.phase);
@@ -1709,12 +1715,12 @@ unsafe fn road_tick(image: usize, native: usize, me: Entity, now: u64, command: 
             t.cancelled = true;
         }
         t.cancelled |= left;
+        // On the PS5 another maker still sees the end of the old one's task: cancelled, and what was made is given back.
+        let orphan = t.task.is_some() && t.owner != call(image + THREAD_ID, &[])[0] as u32;
+        t.cancelled |= orphan && cfg!(feature = "ps5");
         let result = if left && t.task.is_none() {
             Some("Ride ended.")
-        } else if t.task.is_some() && t.owner != call(image + THREAD_ID, &[])[0] as u32 {
-            // Given up, but on the PS5 neither the pin nor what was made meanwhile is left behind.
-            #[cfg(feature = "ps5")]
-            collect(image, t, u64::MAX);
+        } else if orphan && !cfg!(feature = "ps5") {
             Some("Pickup interrupted.")
         } else {
             step(image, native, t, now)
@@ -1735,6 +1741,7 @@ unsafe fn road_tick(image: usize, native: usize, me: Entity, now: u64, command: 
 mod tests {
     use super::*;
 
+    #[cfg(feature = "ps5")]
     #[test]
     fn every_home_is_a_place_to_be_driven_to() {
         let all: Vec<_> = homes().collect();
