@@ -14,6 +14,8 @@ type Pos = [f32; 3];
 type Entity = [u64; 2];
 pub(crate) const CAR: u32 = 0x5254_0001;
 pub(crate) const AIR: u32 = 0x5254_0002;
+/// PS5: a place in [`homes`] as a button on the chauffeur's page. That port reads no map marker, so he drives to a home.
+const HOMES: u32 = 0x5254_0100;
 const MODEL: &str = "schafter3";
 const DRIVER: &str = "s_m_x_aa_barstaffformal_00";
 const ARMORED: &str = "stockade";
@@ -57,6 +59,8 @@ pub(super) enum Command {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Request {
     Call,
+    /// PS5: to this home of the player's.
+    Home(u32),
     Reserve,
     Cancel,
 }
@@ -98,11 +102,33 @@ pub(super) fn is_mod_actor(ped: Entity) -> bool {
     super::staff::protected_by(&TRIP, |trip| trip.as_ref().is_some_and(|t| t.driver == ped))
 }
 
+/// Every home that can be bought: key, name and its door at the street.
+fn homes() -> impl Iterator<Item = (u32, &'static str, Pos)> {
+    let made = shopentry::WAYS.iter().filter(|w| shopentry::is_home(w)).map(|w| {
+        let [x, y, z, _] = w.street();
+        (w.key, w.name, [x, y, z])
+    });
+    made.chain(super::doors::own::HOMES.iter().map(|h| (h.key, h.name, h.at)))
+}
+
+/// The home behind a button of the chauffeur's page.
+pub(crate) fn home_of(key: u32) -> Option<(u32, &'static str, Pos)> {
+    homes().nth(key.checked_sub(HOMES).filter(|&i| i < 0x100)? as usize)
+}
+
+/// What the PS5's menu lists of this: the chauffeur, not the helicopter.
+#[cfg(feature = "ps5")]
+pub(crate) fn works(key: u32) -> bool {
+    key == CAR || home_of(key).is_some()
+}
+
 pub(crate) fn is_ours(key: u32) -> bool {
-    matches!(key, CAR | AIR)
+    matches!(key, CAR | AIR) || home_of(key).is_some()
 }
 pub(crate) fn rows() -> Vec<menu::Entry> {
-    vec![
+    let places = homes().enumerate().filter(|_| cfg!(feature = "ps5"))
+        .map(|(i, (_, name, _))| menu::Entry { key: HOMES + i as u32, name: format!("To {name}") });
+    let mut rows = vec![
         menu::Entry {
             key: CAR,
             name: "Chauffeur".into(),
@@ -111,11 +137,17 @@ pub(crate) fn rows() -> Vec<menu::Entry> {
             key: AIR,
             name: "Helicopter pickup".into(),
         },
-    ]
+    ];
+    rows.extend(places);
+    rows
 }
 
 pub(crate) fn detail(key: u32) -> Option<(&'static str, &'static str)> {
     match key {
+        CAR if cfg!(feature = "ps5") => Some((
+            "The driver leaves the conversation to you. He takes you to any home you own, at no charge. Call from the roadside, on foot. Hold Triangle by the car to get in.",
+            MODEL,
+        )),
         CAR => Some((
             "The driver leaves the conversation to you. Set a waypoint, then call from the roadside. Hold Y by the car to get in.",
             MODEL,
@@ -142,6 +174,26 @@ pub(super) fn busy() -> bool {
     current().is_some()
 }
 
+/// PS5: the buttons for homes that are not the player's, and all of them while a ride lasts.
+#[cfg(feature = "ps5")]
+pub(crate) fn hidden() -> Vec<u32> {
+    let busy = busy();
+    homes().zip(HOMES..).filter(|((home, ..), _)| busy || !shopentry::owned(*home)).map(|(_, key)| key).collect()
+}
+
+#[cfg(feature = "ps5")]
+pub(crate) fn live() -> Vec<(u32, menu::Live)> {
+    let (busy, ready) = (current(), crate::modsave::ready());
+    let free = || menu::Live { price: Some("No charge".into()), disabled: true, ..Default::default() };
+    let mut live: Vec<_> = homes().zip(HOMES..).map(|((home, name, _), key)| {
+        (key, menu::Live { button: Some(format!("To {name}")), disabled: !ready || busy.is_some() || !shopentry::owned(home), ..free() })
+    }).collect();
+    let line = if busy.is_some() { Vec::new() } else if live.iter().all(|l| l.1.disabled) { vec!["Buy a home first. The driver takes you there.".into()] } else { Vec::new() };
+    live.push((CAR, menu::Live { button: Some("Cancel ride".into()), lines: line, disabled: busy != Some(CAR), ..free() }));
+    live
+}
+
+#[cfg(not(feature = "ps5"))]
 pub(crate) fn live() -> Vec<(u32, menu::Live)> {
     let busy = current();
     [CAR, AIR]
@@ -173,6 +225,11 @@ pub(crate) fn ask(key: u32) {
     request(key, false);
 }
 
+/// The PC's words, or the PS5's where no map marker is read.
+fn words(pc: &'static str, ps5: &'static str) -> &'static str {
+    if cfg!(feature = "ps5") { ps5 } else { pc }
+}
+
 /// Mina has a booking button only. A second press must never cancel an
 /// existing car, helicopter or medical extraction. The service page still
 /// offers its normal explicit cancellation, including before dispatch.
@@ -183,7 +240,7 @@ pub(crate) fn reserve() {
 fn action(key: u32, from_home: bool, busy: Option<u32>) -> Option<Request> {
     match (from_home, busy) {
         (true, None) if key == CAR => Some(Request::Reserve),
-        (false, None) => Some(Request::Call),
+        (false, None) => Some(home_of(key).map_or(Request::Call, |(home, ..)| Request::Home(home))),
         (false, Some(active)) if key == active => Some(Request::Cancel),
         _ => None,
     }
@@ -200,6 +257,7 @@ fn request(key: u32, from_home: bool) {
     };
     let mut request = REQUESTED.lock().unwrap_or_else(|e| e.into_inner());
     if request.is_none() {
+        let key = if matches!(action, Request::Home(_)) { CAR } else { key };
         *request = Some((key, crate::modsave::generation(), action));
     }
 }
@@ -239,6 +297,13 @@ pub(super) unsafe fn tick(image: usize, native: usize, me: Entity, now: u64) {
                 None
             } else if action == Request::Reserve && (super::rescue::awaiting_air() || super::rescue::awaiting_road()) {
                 menu::status("Finish your current ride first.");
+                None
+            } else if let Request::Home(home) = action {
+                let to = homes().find(|h| h.0 == home && shopentry::owned(home)).map(|h| h.2);
+                if to.is_none() { menu::status("This home is not yours."); }
+                to.map(Command::Start)
+            } else if cfg!(feature = "ps5") {
+                menu::status("Choose one of your homes.");
                 None
             } else if image + MARKED == 0 || image + MARKER == 0 || call(image + MARKED, &[])[0] & 255 == 0 {
                 menu::status("Set a waypoint on the map first.");
@@ -898,7 +963,7 @@ unsafe fn begin(image: usize, me: Entity, now: u64, command: Command) -> Result<
             return Err("No safe road to the destination.");
         }
         if !rescue && dist(pickup, to) < 50.0 {
-            return Err("Set a waypoint at least 50 m away.");
+            return Err(words("Set a waypoint at least 50 m away.", "You are already there."));
         }
         let t = Trip {
             client: me,
@@ -1364,7 +1429,10 @@ unsafe fn step(image: usize, native: usize, t: &mut Trip, now: u64) -> Option<&'
                         (false, false) => "Chauffeur",
                         (false, true) => "Destination",
                     };
-                    line(format!("{label}   {left:.0} m"));
+                    // (The PS5's help box would show every new distance as a new text.)
+                    if !cfg!(feature = "ps5") {
+                        line(format!("{label}   {left:.0} m"));
+                    }
                     if dist(pos, t.progress) > 3.0 {
                         t.last_move = now;
                         t.progress = pos;
@@ -1404,7 +1472,7 @@ unsafe fn step(image: usize, native: usize, t: &mut Trip, now: u64) -> Option<&'
                             }
                             t.cancelled = true;
                             t.change(Phase::Stopping, now);
-                            menu::status("The driver cannot reach your waypoint.");
+                            menu::status(words("The driver cannot reach your waypoint.", "The driver cannot get any closer."));
                         } else {
                             drive(image, t, goal, if driving { 16.0 } else { 7.0 });
                             t.last_move = now;
@@ -1457,10 +1525,10 @@ unsafe fn step(image: usize, native: usize, t: &mut Trip, now: u64) -> Option<&'
                         }
                         near && !t.site_since.is_some_and(|at| super::rescue::staging_road_team(at, now))
                     } else if d <= 10.0 && (player[2] - pos[2]).abs() < 3.0 && speed < 1.0 {
-                        line("Hold Y   Ride to your waypoint".into());
+                        line(words("Hold Y   Ride to your waypoint", "Hold Y   Get in").into());
                         shopprompt::pressed(Source::Chauffeur)
                     } else {
-                        line(format!("Your chauffeur is waiting.   {d:.0} m"));
+                        line(if cfg!(feature = "ps5") { "Your chauffeur is waiting.".into() } else { format!("Your chauffeur is waiting.   {d:.0} m") });
                         false
                     };
                     if board && call(image + IN_ANY, &[m, n, 0, 0, 0])[0] & 255 == 0 {
@@ -1550,6 +1618,43 @@ unsafe fn step(image: usize, native: usize, t: &mut Trip, now: u64) -> Option<&'
     }
 }
 
+/// The result of an unfinished creation, its pin given back. False: it still runs.
+#[cfg(feature = "ps5")]
+unsafe fn collect(image: usize, t: &mut Trip, now: u64) -> bool {
+    let Some((task, holder)) = &t.task else { return true };
+    // SAFETY: as the caller's: the pinned task of this trip.
+    let Some((e, _)) = (unsafe { lottest::poll(image, *task, holder, 0, now) }) else { return false };
+    t.task = None;
+    *(if t.phase == Phase::Vehicle { &mut t.car } else { &mut t.driver }) = e;
+    true
+}
+
+/// When the mod ends: the car and its driver go back to the game's traffic.
+///
+/// # Safety
+/// As `call`, on the hook's script thread.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn give_back(image: usize) {
+    let Ok(mut trip) = TRIP.try_lock() else { return };
+    let Some(t) = trip.as_mut() else { return };
+    // SAFETY: by contract; only what this trip made and still holds.
+    unsafe {
+        if !collect(image, t, 0) {
+            return;
+        }
+        tracing::info!("chauffeur: the mod ends in {:?}: car and driver given to the game", t.phase);
+        finish(image, t);
+    }
+    *trip = None;
+    CAR_ACTIVE.store(false, Ordering::Release);
+}
+
+/// Nothing is held that [`give_back`] would have to give back.
+#[cfg(feature = "ps5")]
+pub(crate) fn none_left() -> bool {
+    TRIP.try_lock().is_ok_and(|t| t.is_none())
+}
+
 unsafe fn road_tick(image: usize, native: usize, me: Entity, now: u64, command: Option<Command>) {
     let mut trip = TRIP.lock().unwrap_or_else(|e| e.into_inner());
     if trip.as_ref().is_some_and(|t| t.generation != crate::modsave::generation()) {
@@ -1607,6 +1712,9 @@ unsafe fn road_tick(image: usize, native: usize, me: Entity, now: u64, command: 
         let result = if left && t.task.is_none() {
             Some("Ride ended.")
         } else if t.task.is_some() && t.owner != call(image + THREAD_ID, &[])[0] as u32 {
+            // Given up, but on the PS5 neither the pin nor what was made meanwhile is left behind.
+            #[cfg(feature = "ps5")]
+            collect(image, t, u64::MAX);
             Some("Pickup interrupted.")
         } else {
             step(image, native, t, now)
@@ -1626,6 +1734,21 @@ unsafe fn road_tick(image: usize, native: usize, me: Entity, now: u64, command: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_home_is_a_place_to_be_driven_to() {
+        let all: Vec<_> = homes().collect();
+        assert_eq!(all.len(), 26);
+        for (i, &(home, name, at)) in all.iter().enumerate() {
+            assert!(valid(at) && at != [0.; 3] && at[2] > -100., "{name}");
+            assert_eq!(home_of(HOMES + i as u32).map(|h| h.0), Some(home));
+            assert_eq!(all.iter().filter(|h| h.0 == home).count(), 1, "{name}");
+            assert_eq!(action(HOMES + i as u32, false, None), Some(Request::Home(home)));
+            assert_eq!(action(HOMES + i as u32, false, Some(CAR)), None);
+        }
+        assert_eq!(home_of(HOMES + all.len() as u32), None);
+        assert!(home_of(CAR).is_none() && home_of(AIR).is_none() && is_ours(HOMES));
+    }
 
     #[test]
     fn mina_reserves_only_a_free_car_and_never_turns_a_repeat_press_into_cancel() {

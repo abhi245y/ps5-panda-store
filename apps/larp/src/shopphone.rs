@@ -372,6 +372,10 @@ pub(crate) fn install() {
             }));
             continue;
         }
+        if crate::shoprooms::rides::home_of(e.key).is_some() {
+            details.push((13, Detail { key: e.key, group: GROUPS[13].0.into(), icon: ' ', about: String::new(), picture: None, parent: Some(crate::shoprooms::rides::CAR), name: Some(e.name.clone()), picture2: None }));
+            continue;
+        }
         if let Some((about, model)) = crate::shoprooms::rides::detail(e.key) {
             let picture = photo(&dir, "rides", e.key, false).or_else(|| {
                 include_str!("vehicles.tsv").lines().filter_map(|line| line.split_once('\t')).find(|(_, name)| name.trim().eq_ignore_ascii_case(model))
@@ -565,6 +569,8 @@ pub(crate) fn install() {
     initial.extend(crate::shopconcierge::loading());
     menu::set_hidden_part("pets", pet_hidden);
     menu::set_hidden_part("vehicle_manager", hidden);
+    #[cfg(feature = "ps5")]
+    menu::set_hidden_part("rides", crate::shoprooms::rides::hidden());
     menu::set_live(initial, menu::money_now());
     // What is not on the PS5 yet is not listed there.
     #[cfg(feature = "ps5")]
@@ -1218,6 +1224,8 @@ fn live_tick(image: usize, handler: usize, now: u64) {
         seen.clone_from(&owned);
     }
     menu::set_hidden_part("valet", valet_hidden);
+    #[cfg(feature = "ps5")]
+    menu::set_hidden_part("rides", crate::shoprooms::rides::hidden());
     live.extend(crate::shoprooms::rides::live());
     live.push((crate::shoprooms::dealer::KEY, crate::shoprooms::dealer_truck::live()));
     let (stores, company) = businesses.map_or_else(

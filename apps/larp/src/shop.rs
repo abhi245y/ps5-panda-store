@@ -2346,7 +2346,8 @@ pub(crate) fn works(key: u32) -> bool {
     sells(key) || garage_ui::only_looks(key) || garage_ui::request_spec(key).is_some_and(hangar_sells)
         || crate::business::upgrades::page_of(key).is_some_and(crate::business::is_business)
         || named("shoprooms") && (crate::shoppacks::page_sells(key) && named("shoppacks") || crate::shoppets::is_ours(key) && named("shoppets")
-            || crate::shoprooms::guards::is_ours(key) && crate::shoprooms::guards::enabled())
+            || crate::shoprooms::guards::is_ours(key) && crate::shoprooms::guards::enabled()
+            || crate::shoprooms::rides::works(key) && named("shoprooms::rides"))
 }
 
 fn garage_eligible(key: u32) -> Result<(), String> {
