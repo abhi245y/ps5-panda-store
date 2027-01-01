@@ -1159,8 +1159,8 @@ unsafe fn money_step(image: usize, original: usize, s: &mut State, now: u64) {
                 }
                 Job::Wages { days } => {
                     let amount = c.price;
-                    // (Not seen whether it came back: never asked for twice.)
-                    if o.charged() || cfg!(feature = "ps5") && o.code == crate::shopmoney::NOT_SEEN {
+                    // (Not seen whether it was taken or came back: never asked for twice, and not of another character.)
+                    if o.charged() || cfg!(feature = "ps5") && matches!(o.code, crate::shopmoney::NOT_SEEN | crate::shopmoney::CHANGED) {
                         s.paid_day += days;
                         tracing::info!("guards: wages of {} for {days} day(s) paid: cash {} -> {}; paid to day {}", money(i64::from(amount)), money(o.before), money(o.after), s.paid_day);
                         s.say(format!("Paid {} in bodyguard wages.", money(i64::from(amount))));
@@ -1929,7 +1929,7 @@ unsafe fn slot_step(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u
 /// As `call`, on the maker thread.
 #[allow(clippy::too_many_arguments)]
 unsafe fn make(image: usize, s: &mut State, i: usize, t: usize, at: [f32; 3], heading: f32, maker: super::Maker, now: u64) {
-    let pending = s.bodies.iter().filter(|b| b.here == Here::Making).count() as i32;
+    let pending = s.bodies.iter().filter(|b| b.here == Here::Making).count() as i32 + s.leaving.iter().filter(|l| l.task != 0).count() as i32;
     if let Some((in_use, cap)) = script_pool(image) {
         if switch("LARP_ROOMS_GUARD").as_deref() != Some("0") && in_use + pending + 1 > cap as i32 - RESERVE_FOR_GAME {
             if !s.guard_refusing {

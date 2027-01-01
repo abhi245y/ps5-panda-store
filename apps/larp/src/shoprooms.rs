@@ -5371,6 +5371,8 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                 architect::Office::camera(image, s);
                 camera::keep(image, s, now);
                 cruise::tests(world);
+                #[cfg(feature = "ps5")]
+                give_back_late(image, script_context(image));
                 if guards::enabled() {
                     guards::maker_tick(image, me, s, now, world);
                 }

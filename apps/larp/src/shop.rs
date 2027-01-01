@@ -1888,6 +1888,10 @@ impl Charge {
     /// As `call`; `original` is PLAYER_PED_ID's handler as it was.
     pub(crate) unsafe fn start(image: usize, original: usize, key: u32, had: i64, price: u32, asker: [u64; 3], purpose: &'static str) -> Result<Charge, String> {
         let _ = had;
+        // Only the part `buy` gives money back (shopdue.rs).
+        if cfg!(feature = "ps5") && !named("buy") {
+            return Err("Buying is switched off in the settings file.".into());
+        }
         // This may be another moment of the game than the press. What is asked from here on is asked for this player;
         // shopmoney::start refuses if the game has changed the player since.
         // SAFETY: by contract; reads.
