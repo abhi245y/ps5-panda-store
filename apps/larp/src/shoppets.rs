@@ -1,9 +1,9 @@
 //! Pets are bought per property. Only the active animal at each physical spot
 //! is spawned. Switching between animals already owned is free.
-use crate::modaddr::vise;
 use crate::{
     shopentry::{VICE_SEVEN_CONDO, WAYS, Way, is_home, owned},
-    shopmoney::{Ask, money},
+    shop::Charge,
+    shopmoney::money,
 };
 use larp_hle::settings::shop::{self as menu, Detail};
 use std::{collections::BTreeMap, sync::Mutex};
@@ -183,7 +183,9 @@ fn slot_mask(spot: usize) -> u64 {
 struct Pending {
     key: u32,
     generation: u64,
-    ticket: Option<(u64, u32)>,
+    /// Who pressed the button (`shop::who`).
+    asker: [u64; 3],
+    charge: Option<Charge>,
 }
 struct State {
     homes: BTreeMap<u32, Pets>,
@@ -261,10 +263,14 @@ pub(crate) fn restore(lines: &[String]) {
             homes.insert(w.key, pets);
         }
     }
-    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = State {
-        homes,
-        pending: None,
-    };
+    let was = std::mem::replace(
+        &mut *STATE.lock().unwrap_or_else(|e| e.into_inner()),
+        State { homes, pending: None },
+    );
+    // Another world came before the payment's end was seen.
+    if let Some(c) = was.pending.and_then(|p| p.charge) {
+        c.cancelled(SPECIES[(c.key & 255) as usize].name);
+    }
 }
 
 pub(crate) fn live() -> (Vec<(u32, menu::Live)>, Vec<u32>) {
@@ -331,7 +337,21 @@ pub(crate) fn live() -> (Vec<(u32, menu::Live)>, Vec<u32>) {
     (out, hidden)
 }
 
-pub(crate) fn ask(key: u32) {
+/// A price is on its way, or its end is not looked at yet.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) fn paying() -> bool {
+    STATE.try_lock().map_or(true, |s| s.pending.as_ref().is_some_and(|p| p.charge.is_some()))
+}
+
+/// Whether the home of order `key` has bought that pet.
+#[cfg(feature = "ps5")]
+pub(crate) fn has(key: u32) -> bool {
+    let s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    order(key, &s.homes).is_some_and(|(w, id)| s.homes.get(&w.key).is_some_and(|p| p.has(id)))
+}
+
+/// `who` pressed the button of order `key`.
+pub(crate) fn ask(key: u32, who: [u64; 3]) {
     let Some((w, _)) = order(key, &STATE.lock().unwrap_or_else(|e| e.into_inner()).homes)
     else {
         return;
@@ -348,7 +368,8 @@ pub(crate) fn ask(key: u32) {
     s.pending = Some(Pending {
         key,
         generation: crate::modsave::generation(),
-        ticket: None,
+        asker: who,
+        charge: None,
     });
 }
 
@@ -360,6 +381,9 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
         return;
     };
     if !crate::modsave::ready() || pending.generation != crate::modsave::generation() {
+        if let Some(c) = pending.charge {
+            c.cancelled(SPECIES[(c.key & 255) as usize].name);
+        }
         return;
     }
     let Some((w, id)) = order(pending.key, &s.homes) else {
@@ -367,19 +391,18 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
     };
     let name = SPECIES[id].name;
     let pets = s.homes.get(&w.key).copied().unwrap_or_default();
-    if let Some((ticket, amount)) = pending.ticket {
-        let Some(o) = crate::shopmoney::take(ticket) else {
+    if let Some(c) = pending.charge {
+        let Some(o) = crate::shopmoney::take(c.ticket) else {
             s.pending = Some(pending);
             return;
         };
-        if !o.charged() || o.delta() != -i64::from(amount) {
-            menu::status(format!("{name} not bought. {}.", o.why()));
-            return;
+        if !o.charged() {
+            return c.refused(name, &o);
         }
         tracing::info!(
             "pets: {name} bought for {} for {}",
             w.name,
-            money(i64::from(amount))
+            money(i64::from(c.price))
         );
     } else {
         if !owned(w.key) || pets.selected(id) {
@@ -391,19 +414,13 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
         }
         let amount = cost(id);
         if !pets.has(id) && amount != 0 {
-            // SAFETY: same player and inventory native used by the home upgrades.
-            unsafe {
-                let me = crate::shop::call(original, &[]);
-                let inventory =
-                    crate::shop::call(image + vise::INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0]
-                        as u32;
-                match crate::shopmoney::start(image, inventory, Ask::Charge(amount), "a home pet") {
-                    Ok(ticket) => {
-                        pending.ticket = Some((ticket, amount));
-                        s.pending = Some(pending);
-                    }
-                    Err(e) => menu::status(format!("{name} not bought. {e}")),
+            // SAFETY: by contract.
+            match unsafe { Charge::start(image, original, pending.key, amount, pending.asker, "a home pet") } {
+                Ok(c) => {
+                    pending.charge = Some(c);
+                    s.pending = Some(pending);
                 }
+                Err(e) => menu::status_args("The {0} not bought. {1}", &[&name, &e]),
             }
             return;
         }
