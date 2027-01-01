@@ -477,14 +477,20 @@ fn garage_room(r: &Room) -> bool {
 /// a parts rail made 0.2 m above the ceiling and 7th Avenue's cabinet made 2 mm
 /// under its floor were all listed in place yet never drawn. So in a garage's
 /// room a prop is made 0.4 m nearer the room's middle and 0.05 to 1.2 m above
-/// its floor, then moved to its own place once made. Elsewhere (homes of more
-/// than one level among them): its own place, as before.
+/// its floor, then moved to its own place once made. In a home: its own place on the
+/// PC. On the PS5 a sofa 1 cm under the floor of Key Lento House was drawn only while the
+/// next room was in the picture too (2027-01-01), so there it is made 0.15 m higher and as
+/// much nearer the middle: out of the floor and the wall, not through an inner wall.
 fn make_spot(rooms: &[Room], at: [f32; 3]) -> [f32; 3] {
-    let Some(r) = rooms.iter().find(|r| garage_room(r) && dist([r.at[0], r.at[1], 0.0], [at[0], at[1], 0.0]) < r.radius) else { return at };
+    let near = |r: &&Room| dist([r.at[0], r.at[1], 0.0], [at[0], at[1], 0.0]) < r.radius;
+    let garage = rooms.iter().filter(|r| garage_room(r)).find(near);
+    let Some(r) = garage.or_else(|| rooms.iter().filter(|r| cfg!(feature = "ps5") && r.home.is_some()).find(near)) else { return at };
     let (dx, dy) = (r.at[0] - at[0], r.at[1] - at[1]);
     let d = (dx * dx + dy * dy).sqrt();
-    let k = if d > 0.01 { 0.4f32.min(d) / d } else { 0.0 };
-    [at[0] + dx * k, at[1] + dy * k, at[2].clamp(r.at[2] + 0.05, r.at[2] + 1.2)]
+    let step = if garage.is_some() { 0.4f32 } else { 0.15 };
+    let k = if d > 0.01 { step.min(d) / d } else { 0.0 };
+    let z = if garage.is_some() { at[2].clamp(r.at[2] + 0.05, r.at[2] + 1.2) } else { at[2] + step };
+    [at[0] + dx * k, at[1] + dy * k, z]
 }
 
 fn switch(name: &str) -> Option<String> {
@@ -6747,10 +6753,17 @@ mod tests {
         assert_eq!(fixture_default(0x2bfc_1c7d) >> group_bit("tv").unwrap() & 1, 0);
         assert_eq!(fixture_default(0x2bfc_1c7d) >> group_bit("fridge").unwrap() & 1, 1);
         // Garage props are made inside the room's volume, then moved (run
-        // 718); a home's are made at their own place.
+        // 718).
         let a = make_spot(&rooms, [-1826.52, 438.37, 4.20]);
         assert!((a[2] - 3.70).abs() < 1e-3 && a[1] > 438.70 && a[1] < 438.80, "{a:?}");
-        assert_eq!(make_spot(&rooms, [-2353.30, -5561.02, 3.54]), [-2353.30, -5561.02, 3.54]);
+        // A home's: its own place, on the PS5 a hand's width up and nearer the room's middle (-2348.99 -5566.44).
+        let home = [-2353.30, -5561.02, 3.54];
+        let b = make_spot(&rooms, home);
+        if cfg!(feature = "ps5") {
+            assert!((dist(b, home) - 0.15 * 2.0f32.sqrt()).abs() < 2e-3 && b[2] > home[2] && b[0] > home[0] && b[1] < home[1], "{b:?}");
+        } else {
+            assert_eq!(b, home);
+        }
         // The trailer has no Kit bed (shophome.rs gives its own bed a spot).
         assert!(!BUILT_IN.lines().any(|l| l.starts_with("prop prop_am_bed_double_02a            -2678.70")));
     }
