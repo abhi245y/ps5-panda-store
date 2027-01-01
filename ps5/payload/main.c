@@ -174,7 +174,7 @@ static bool settings_old(void) {
     return n == (ssize_t)sizeof(settings_before) - 1 && !memcmp(now, settings_before, (size_t)n);
 }
 static bool settings_there(void) {
-    if (settings_old()) unlink(SETTINGS);
+    if (settings_old() && unlink(SETTINGS)) return false;
     int fd = open(SETTINGS, O_WRONLY | O_CREAT | O_EXCL, 0666);
     if (fd < 0) return errno == EEXIST;
     bool ok = write(fd, settings, sizeof(settings) - 1) == (ssize_t)sizeof(settings) - 1;
