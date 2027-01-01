@@ -673,7 +673,7 @@ prop prop_am_bed_double_02a            -2354.12 -5561.94 3.54 50 group bed
 prop prop_am_drawers_unit_01b          -2354.74 -5563.05 3.43 50 nosnap
 prop prop_am_drawers_unit_01b          -2353.21 -5561.23 3.43 50 nosnap
 prop prop_am_light_table_02a           -2354.74 -5563.05 4.13 50 nosnap  # bedside top 0.70, as in the condo (12.01 over its floor 11.31)
-prop prop_am_radio_alarm_01b           -2353.18 -5561.25 4.13 60 nosnap
+prop prop_am_light_table_02a           -2353.21 -5561.23 4.13 50 nosnap
 prop mint_rug_19a                      -2352.53 -5563.27 3.54 50 group decor  # round
 prop prop_am_wardrobe_01a              -2354.55 -5564.67 3.43 140 nosnap group wardrobe
 # live plants on the porch and beside the shell's potted palm, on the two dead pots' floor spots
@@ -691,7 +691,7 @@ prop mint_painting_low_02b             -2343.94 -5568.67 5.15 320 nosnap  # loca
 # Fixture groups (shoprooms.rs FIXTURE_GROUPS): made only while the home has them; beds always.
 # The fridge takes the place of the shell's own one, which stands askew there.
 hide 0x6b7732648d1f7166 8 group fridge
-prop prop_am_fridge_01a                -2348.09 -5567.30 3.54 50 group fridge  # the mod's Eat line (run 172)
+prop prop_am_fridge_01a                -2348.23 -5567.47 3.54 50 group fridge  # the mod's Eat line (run 172)
 prop prop_am_weight_bell_01b           -2350.55 -5567.55 3.54 50 group workout:kettlebell  # out of the path (run 533 klh_path)
 prop prop_am_gym_treadmill_01a         -2351.69 -5569.12 3.54 140 group workout:treadmill  # on the porch
 
