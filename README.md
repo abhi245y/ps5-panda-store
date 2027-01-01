@@ -59,7 +59,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | --- |
 | The app on the game's own phone. |
 | A bought car does not stand in its garage. Call it by phone. |
-| The services: clearing a wanted level, paying the police to look away. |
+| The service "Clear the road". It needs a waypoint. |
 | Exercises at gym equipment, and the snack machine. They are not on sale. |
 | Boats and aircraft. |
 | Building a house. |

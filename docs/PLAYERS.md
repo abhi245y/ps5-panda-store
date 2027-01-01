@@ -15,6 +15,7 @@ This is an early test version, so errors can happen. Please keep your own backup
 - Hire people for your homes, on the same "Customize" page: a housekeeper, and in some homes a cook or a butler. Hold Triangle beside them for a meal. Where you have both, the cook serves it and the housekeeper tidies up.
 - Buy pets for your homes, on the Pets page: dogs and cats for the homes you enter by holding Triangle, other animals for the larger of them. They stay calm, also the wild ones.
 - Hire bodyguards, up to three, on the "Guards and services" page: a doorman ($5,000, then $250 a day), a security detail ($20,000, then $750 a day) or a private contractor ($75,000, then $2,500 a day). They follow you, ride in your car and fight whoever attacks you. The wages are taken at midnight in the game; if the money is short, the best paid one leaves. They stay away during missions and while you are in a home that you enter by holding Triangle. On the same page you can tell them to wait, or dismiss one. If a guard dies, you have to pay to hire a new one.
+- Pay the police, on the "Guards and services" page. "Clear wanted level" takes your stars away: $5,000 for one star, and twice as much for each star more. "Police look away" costs $25,000: for five minutes the police ignore you and you cannot become wanted. You cannot buy either during a mission, and "Police look away" not while you are wanted. Loading a save ends it.
 - Buy businesses that earn money for every day of the game. There are 14. You can collect the money at the place by holding Triangle.
 - Buy PandaMart itself, if you have $500,000,000 of story money. It pays into BuckMe for every full day of the game.
 
@@ -34,7 +35,7 @@ On 28 December 2026, our test PS5 (system software 13.00) crashed once after the
 
 ## Not in this version
 
-The app on the game's own phone, gym equipment, snack machines, other services, boats, aircraft, building your own house and a button that sets a waypoint. The markers on the map show you the places.
+The app on the game's own phone, gym equipment, snack machines, "Clear the road", boats, aircraft, building your own house and a button that sets a waypoint. The markers on the map show you the places.
 
 ## What you need
 
