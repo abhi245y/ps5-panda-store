@@ -2735,7 +2735,7 @@ fn buy_now(now: u64) {
                         tracing::info!("hangar: refused {key:08x} {why}");
                         menu::status(why);
                     } else if !hangar::available(image) {
-                        menu::status("Delivery is unavailable. Nothing was charged.");
+                        menu::status(if hangar::moored(key) { "Boat delivery is unavailable. Nothing was charged." } else { "Aircraft delivery is unavailable. Nothing was charged." });
                     } else if menu::free() || price_of(image, key) == Some(0) {
                         finish_hangar(image, key, 0, crate::modsave::generation());
                     } else if !prepay_start(image, key) {

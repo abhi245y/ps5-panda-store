@@ -243,7 +243,7 @@ fn airfield_marker(owned: bool) -> Marker {
 fn marina_marker() -> Option<Marker> {
     use crate::shoprooms::hangar::{MARINA, QUAY, has_boat};
     let pin = Want { key: MARINA, at: QUAY, sprite: crate::shop::joaat(b"blip_boat"), label: 0 };
-    has_boat().then(|| Marker::new(pin, "Peacock Bay Marina", Status::Owned))
+    has_boat().then(|| Marker::new(pin, "Peacock Bay Marina", Status::Destination))
 }
 
 // Keep the island pin distinct from the pilot's waypoint. Only read the deed

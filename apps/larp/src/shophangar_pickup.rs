@@ -448,6 +448,8 @@ unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut J
                     // Given up, but on the PS5 neither the pin nor what was made meanwhile is left behind.
                     #[cfg(feature = "ps5")]
                     if let Some((mut e, _)) = lottest::poll(image, *task, pin, 0, u64::MAX) && matches_model(image, e, model) {
+                        // It is out all the same: a second one is not made beside it.
+                        out.push(Delivery { spec, model, entity: e, release_at: None, tracker: None });
                         crate::shop::call_on(image + VEHICLE_RELEASE, &mut e);
                     }
                     return Err(UNAVAILABLE);
