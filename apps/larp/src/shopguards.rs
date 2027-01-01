@@ -68,7 +68,7 @@
 //!   no weapon in hand).
 //! - `LARP_GUARDS_AWAY=0`: no mission or cutscene check.
 //! - `LARP_GUARDS_RECIPE=<word>,...`: `nobuddy` (no buddy mode or tag),
-//!   `noarmed` (no buddy_force_armed tag), `nogroup` (follow by task only),
+//!   `cover` (he may take cover), `noarmed` (no buddy_force_armed tag), `nogroup` (follow by task only),
 //!   `link` (also CptnTrainer's follower call PED::_SET_BLOCK_EVENTS_FOR_BUDDY_PEDS, unknown).
 //!
 //! Credits: CptnTrainer (CptnMath, github.com/CptnMathh/CptnTrainer,
@@ -1645,7 +1645,10 @@ unsafe fn configure(image: usize, me: [u64; 2], s: &mut State, i: usize, now: u6
         call(image + SET_REL, &[p[0], p[1], u64::from(REL_PLAYER_ALLY)]);
         call(image + BLOCK_EVENTS, &[p[0], p[1], 0]);
         call(image + FLEE_ATTRIBUTES, &[p[0], p[1], 0, 0]);
-        for (a, on) in [(CA_ALWAYS_FIGHT, 1), (CA_DISABLE_FLEE, 1), (CA_ALWAYS_FLEE, 0), (CA_USE_COVER, 1), (CA_LEAVE_VEHICLES, 1), (CA_EQUIP_BEST, 1), (CA_DRIVEBYS, 1)] {
+        // (With cover allowed he ran behind a car and never fired while the
+        // player was beaten to death: a PS5, 2 January 2027.)
+        let cover = u64::from(s.has("cover"));
+        for (a, on) in [(CA_ALWAYS_FIGHT, 1), (CA_DISABLE_FLEE, 1), (CA_ALWAYS_FLEE, 0), (CA_USE_COVER, cover), (CA_LEAVE_VEHICLES, 1), (CA_EQUIP_BEST, 1), (CA_DRIVEBYS, 1)] {
             call(image + COMBAT_ATTR, &[p[0], p[1], a, on]);
         }
         call(image + COMBAT_ABILITY, &[p[0], p[1], tier.ability]);
