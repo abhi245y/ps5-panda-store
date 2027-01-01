@@ -425,7 +425,7 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
             return;
         }
         // SAFETY: by contract.
-        match unsafe { Charge::start(image, original, key, cost, asker, "a home's fixture") } {
+        match unsafe { Charge::start(image, original, key, 0, cost, asker, "a home's fixture") } {
             Ok(c) => s.job = Some(c),
             Err(e) => menu::status_args("The {0} not bought. {1}", &[&lower(p.name), &e]),
         }
@@ -442,7 +442,7 @@ fn settle(c: &Charge, o: &crate::shopmoney::Outcome) {
     let Some((_, w, group)) = parts(c.key) else { return };
     let Some(p) = pack_in(w.key, group) else { return };
     if !o.charged() {
-        return c.refused(&lower(p.name), o);
+        return c.refused(&lower(p.name), if hired(group) { "hired" } else { "bought" }, o);
     }
     let cost = c.price;
     crate::shoprooms::set_fixture(w.key, group, true);

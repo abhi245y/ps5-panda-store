@@ -397,7 +397,7 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
             return;
         };
         if !o.charged() {
-            return c.refused(name, &o);
+            return c.refused(name, "bought", &o);
         }
         tracing::info!(
             "pets: {name} bought for {} for {}",
@@ -415,7 +415,7 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
         let amount = cost(id);
         if !pets.has(id) && amount != 0 {
             // SAFETY: by contract.
-            match unsafe { Charge::start(image, original, pending.key, amount, pending.asker, "a home pet") } {
+            match unsafe { Charge::start(image, original, pending.key, 0, amount, pending.asker, "a home pet") } {
                 Ok(c) => {
                     pending.charge = Some(c);
                     s.pending = Some(pending);
