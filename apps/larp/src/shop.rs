@@ -2335,7 +2335,7 @@ pub(crate) fn sells(key: u32) -> bool {
 /// The airfield and what its hangar holds, once the part that puts an aircraft on the pad is on.
 #[cfg(feature = "ps5")]
 fn hangar_sells(key: u32) -> bool {
-    (key == hangar::AIRFIELD || hangar::supported(key)) && named("shoprooms") && named("shoprooms::hangar")
+    (key == hangar::AIRFIELD || hangar::supported(key)) && ["buy", "shoprooms", "shoprooms::hangar"].iter().all(|p| named(p))
 }
 
 /// What the PS5's menu lists at all: what it sells, the page a business's upgrades are on, a home's or garage's page

@@ -339,7 +339,7 @@ pub(in crate::shoprooms) unsafe fn tick(image: usize, native: usize, me: Entity,
 /// # Safety
 /// As `call`, on the hook's script thread.
 #[cfg(feature = "ps5")]
-pub(crate) unsafe fn give_back(image: usize, now: u64) {
+pub(crate) unsafe fn give_back(image: usize) {
     let Ok(mut d) = DISPATCH.try_lock() else { return };
     d.sync(modsave::generation());
     // SAFETY: by contract; only what this module made and still holds.
@@ -352,8 +352,9 @@ pub(crate) unsafe fn give_back(image: usize, now: u64) {
             }
         }
         let Some(job) = d.pending.take() else { return };
-        if let Phase::Creating { since, task, pin, .. } = &job.phase {
-            match lottest::poll(image, *task, pin, *since, now) {
+        if let Phase::Creating { task, pin, .. } = &job.phase {
+            // (Never given up here: `stop` in host.rs says how long the mod waits for it.)
+            match lottest::poll(image, *task, pin, 0, 0) {
                 Some((mut e, _)) if matches_model(image, e, job.model) => drop(crate::shop::call_on(image + VEHICLE_RELEASE, &mut e)),
                 Some(_) => {}
                 None => {

@@ -148,7 +148,7 @@ pub fn tick(image: usize) -> bool {
             crate::shoprooms::doors::own::give_back(image);
             crate::shoprooms::bribes::give_back(image);
             crate::shoprooms::guards::give_back(image);
-            crate::shoprooms::hangar::give_back(image, crate::shop::now_ms());
+            crate::shoprooms::hangar::give_back(image);
         }
     }
     if OURS.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
