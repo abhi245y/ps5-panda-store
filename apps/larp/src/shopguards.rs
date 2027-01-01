@@ -498,6 +498,11 @@ fn paid_to(paid: i64, today: i64) -> i64 {
     if paid == 0 || paid > today + MOST_DAYS { today } else { paid }
 }
 
+/// Whether wages of an earlier day are still to be taken. Somebody hired before that would be paid for it too.
+fn overdue(hired: &[Option<usize>; CAP], paid: i64, today: i64) -> bool {
+    hired.iter().any(Option::is_some) && days_owed(paid_to(paid, today), today) > 0
+}
+
 /// One day's wages of the guards hired.
 fn daily(hired: &[Option<usize>; CAP]) -> u32 {
     hired.iter().flatten().map(|&t| TIERS[t].wage()).sum()
@@ -707,7 +712,7 @@ struct State {
     away_check: bool,
     assist_at: u64,
     /// Which guard was told to fight whom, once for each order ([`assist`]).
-    told: Vec<(usize, [u64; 2])>,
+    told: Vec<([u64; 2], [u64; 2])>,
     step_at: u64,
     log_every: u64,
     log_at: u64,
@@ -1188,6 +1193,10 @@ unsafe fn money_step(image: usize, original: usize, s: &mut State, now: u64) {
             let tier = &TIERS[t];
             if free_slot(&s.hired).is_none() {
                 menu::status_args("Not hired. You have {0} bodyguards, the most you can have.", &[&CAP]);
+                return;
+            }
+            if overdue(&s.hired, s.paid_day, day_of(crate::shopclock::epoch(image))) {
+                menu::status("Not hired. The wages are due first. Try again in a moment.");
                 return;
             }
             if menu::free() && (!cfg!(feature = "ps5") || crate::shop::may_pay(Some(asker), crate::shop::who(image))) {
@@ -2337,11 +2346,11 @@ pub(super) unsafe fn cover(image: usize, p: [u64; 2], targets: &[[u64; 2]], inde
     }
 }
 
-/// Whether guard `i` is told to fight `h` (once more). Somebody shot down who
+/// Whether `guard` is told to fight `h` (once more). Somebody shot down who
 /// still lives counts as fighting, and no guard fights him: each order only
 /// takes the guard from the player's side. After three of them he is left be.
-fn worth_an_order(told: &[(usize, [u64; 2])], i: usize, h: [u64; 2]) -> bool {
-    told.iter().filter(|t| **t == (i, h)).count() < 3
+fn worth_an_order(told: &[([u64; 2], [u64; 2])], guard: [u64; 2], h: [u64; 2]) -> bool {
+    told.iter().filter(|t| **t == (guard, h)).count() < 3
 }
 
 /// Anyone in combat with the player within 50 m is given to every guard not
@@ -2374,8 +2383,8 @@ unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: 
             if dist(at, pos) > 80.0 {
                 continue;
             }
-            let Some((target, tp)) = attackers.iter().filter(|a| worth_an_order(&s.told, i, a.0)).min_by(|a, c| dist(a.1, at).total_cmp(&dist(c.1, at))).copied() else { continue };
-            s.told.push((i, target));
+            let Some((target, tp)) = attackers.iter().filter(|a| worth_an_order(&s.told, b.ped, a.0)).min_by(|a, c| dist(a.1, at).total_cmp(&dist(c.1, at))).copied() else { continue };
+            s.told.push((b.ped, target));
             call(image + COMBAT_PED, &[b.ped[0], b.ped[1], target[0], target[1], 0, 0, u64::from(u32::MAX), 0]);
             tracing::info!("guards: guard {} told to fight {target:x?} at ({:.1} {:.1} {:.1}), {:.0} m from him; {} in combat with the player", i + 1, tp[0], tp[1], tp[2], dist(tp, at), attackers.len());
         }
@@ -2631,14 +2640,21 @@ mod tests {
 
     #[test]
     fn a_man_on_the_ground_is_ordered_three_times_at_most() {
-        let (a, b) = ([1, 2], [3, 4]);
+        let (a, b, one, two) = ([1, 2], [3, 4], [5, 6], [7, 8]);
         let mut told = Vec::new();
-        while worth_an_order(&told, 0, a) {
-            told.push((0, a));
+        while worth_an_order(&told, one, a) {
+            told.push((one, a));
         }
         assert_eq!(told.len(), 3);
         // Another attacker, and another guard, are not counted with them.
-        assert!(worth_an_order(&told, 0, b) && worth_an_order(&told, 1, a));
+        assert!(worth_an_order(&told, one, b) && worth_an_order(&told, two, a));
+    }
+
+    #[test]
+    fn nobody_is_hired_while_wages_are_due() {
+        let (nobody, one) = ([None; CAP], [Some(0), None, None]);
+        assert!(overdue(&one, 99, 100));
+        assert!(!overdue(&one, 100, 100) && !overdue(&one, 0, 100) && !overdue(&nobody, 99, 100));
     }
 
     #[test]
