@@ -40,6 +40,17 @@ lets the game go on.
 - **Later** (`outside::later`): one native that the helper calls by itself after so many milliseconds, or at once when the payload stops or
   gives up. For what must be undone whatever happens: `testmove` asks for "let the player go" before it holds them still. While that is open the
   payload does not take the hook out.
+- **A task moves** (`shoprooms::held_task`): the game's scripts make an object by a task, and the task lies in memory that is tidied up
+  while it runs. The pin is a strong handle: it keeps the task, but not its place. (The game also has weak handles, which keep nothing.)
+  A pin belongs to the script context of the worker thread it was made on, and a script's next call can come from another worker.
+  **Rule for new code:** ask the pin's entry for the place before each look, never keep the address, ask it and give it back only in its
+  own context, and look at the model of the object a task names before it is moved or deleted.
+- **A piece is filed under its room** (`shoprooms::misfiled`): the game files an object by its point after each move. A point at a wall or in
+  the floor can count as outdoors, and then the object is drawn from a few sides only. So a home's piece is made a little nearer the
+  middle, put in its place, looked at once, and filed with the game's own function under the room if it is not. A piece that stays
+  outdoors 0.8 m nearer the middle too belongs there (a porch).
+- **Who makes the pieces of a room**: the script met most often. Others come by twice a second or end soon, and the game takes a script's
+  objects away with it.
 - **As nobody** (`native_as_nobody`, `later_as_nobody`): the game ties a screen fade to the script that asks for it, and that script may sleep
   while the player is indoors. The helper calls these natives as if no script were running, so any script's call can give the screen back.
 - **The second hook** (part `menu` only): on the game's call that takes a screen movie. It draws the list in the shared memory (`paint.rs`)

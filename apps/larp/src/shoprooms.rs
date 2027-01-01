@@ -471,20 +471,113 @@ fn garage_room(r: &Room) -> bool {
     r.home.is_some_and(|h| crate::shopentry::WAYS.iter().any(|w| w.key == h && !crate::shopentry::is_home(w)))
 }
 
+/// (the entity's part for its place, packed room, 0, 0, -1): files an entity under a room, as 0x1FCD2D2 does.
+/// It does so at once or later, as the calling thread needs it. And (number at the entity's +0x9c): the head of
+/// that part, or 0. The PC has no names for them; ps5/data/ps5-internals.tsv.
+#[cfg(feature = "ps5")]
+const FILE_UNDER: usize = 0x1FC_D740;
+#[cfg(feature = "ps5")]
+const PLACE_PART: usize = 0x17_CAD0;
+
+/// Looks, a moment after it was made, where the game has filed each piece of the home he is in. One that is
+/// filed outdoors (its place is in the wall, by the game's measure) is drawn from a few sides only, or never. It
+/// is moved up to 0.8 m towards the home's middle, until the game files it in a room, put back, and filed under that
+/// room. One that is outdoors there too, as on a porch, stays as it is.
+///
+/// # Safety
+/// As `call`, on script thread `thread`.
+#[cfg(feature = "ps5")]
+unsafe fn misfiled(image: usize, thread: u32, s: &mut Rooms, now: u64) {
+    /// Metres towards the middle; then only along x and only along y.
+    const TRIES: [(f32, f32, f32); 6] = [(0.2, 1.0, 1.0), (0.4, 1.0, 1.0), (0.6, 1.0, 1.0), (0.8, 1.0, 1.0), (0.8, 1.0, 0.0), (0.8, 0.0, 1.0)];
+    const LAST: u8 = TRIES.len() as u8;
+    const BACK: u8 = 10;
+    const FILED: u8 = 11;
+    const DONE: u8 = u8::MAX;
+    let Some(room) = s.room.and_then(|i| s.table.get(i)).filter(|r| r.home.is_some() && !garage_room(r)) else { return };
+    let (middle, radius) = (room.at, room.radius);
+    for p in s.props.iter_mut().filter(|p| p.state == PropState::Made && p.thread == thread && p.inward != DONE && !p.office && !p.preview && dist(p.at, middle) < radius) {
+        if p.look_at == 0 {
+            p.look_at = now + 250;
+        }
+        if now < p.look_at {
+            continue;
+        }
+        p.look_at = now + 100;
+        // SAFETY: by contract, throughout; the two functions as the game calls them. In one moment: the game
+        // may take the object away between two calls, and its place part with it.
+        crate::shop::in_one_go(|| unsafe {
+            let of_handle: extern "C" fn(*const u64) -> usize = std::mem::transmute(crate::modaddr::function(image + internal::VEHICLE_OF_HANDLE));
+            // (On the stack: the game cannot read our other memory.)
+            let e = p.entity;
+            let entity = of_handle(e.as_ptr());
+            let Some(b) = (entity != 0).then(|| read(entity, 0xa8)).flatten() else {
+                p.inward = DONE;
+                return;
+            };
+            let filed = u32_at(&b, 0xa0);
+            let indoors = call(image + GET_INTERIOR_FROM_ENTITY, &p.entity)[0] as u32 != 0;
+            if p.inward == 0 {
+                p.stand = unplace(&call(image + GET_ENTITY_COORDS, &[e[0], e[1], 1]));
+            }
+            let stand = p.stand;
+            let put = |(inward, x, y): (f32, f32, f32)| {
+                let (dx, dy) = ((middle[0] - stand[0]) * x, (middle[1] - stand[1]) * y);
+                let k = (inward / (dx * dx + dy * dy).sqrt().max(0.01)).min(1.0);
+                let q = place([stand[0] + dx * k, stand[1] + dy * k, stand[2]]);
+                call(image + SET_ENTITY_COORDS_NO_OFFSET, &[e[0], e[1], q[0], q[1], 0, 0, 0, 0]);
+            };
+            match p.inward {
+                0 if indoors => p.inward = DONE,
+                n if n < LAST && !indoors => {
+                    put(TRIES[usize::from(n)]);
+                    p.inward += 1;
+                }
+                1..=LAST => {
+                    put((0.0, 1.0, 1.0));
+                    (p.inward, p.room_word) = if indoors { (BACK, filed) } else { (DONE, 0) };
+                }
+                BACK => {
+                    let part_of: extern "C" fn(u32) -> usize = std::mem::transmute(crate::modaddr::function(image + PLACE_PART));
+                    let file_under: extern "C" fn(usize, u32, usize, u32, i32) = std::mem::transmute(crate::modaddr::function(image + FILE_UNDER));
+                    let part = part_of(u32_at(&b, 0x9c));
+                    // The part names its entity; an ordinary room, no opening between two (bits 16 and 17).
+                    if part != 0 && read_u64(part + 0x18) == Some(entity as u64) && p.room_word >> 16 & 3 == 0 {
+                        file_under(part + 0x10, p.room_word, 0, 0, -1);
+                    }
+                    p.inward = FILED;
+                    p.look_at = now + 500;
+                }
+                _ => {
+                    tracing::info!("rooms: prop {:#x} at ({:.2} {:.2} {:.2}) was filed outdoors: now under {filed:#x}, asked for {:#x}", p.model, p.at[0], p.at[1], p.at[2], p.room_word);
+                    p.inward = DONE;
+                }
+            }
+        });
+    }
+}
+
 /// Where a prop is asked for. The title makes an object with its box's bottom
 /// at the asked height and files it under the interior it is made in; moving it
 /// afterwards seems not to file it again. Run 718: a tool board 1 cm off a wall,
 /// a parts rail made 0.2 m above the ceiling and 7th Avenue's cabinet made 2 mm
 /// under its floor were all listed in place yet never drawn. So in a garage's
 /// room a prop is made 0.4 m nearer the room's middle and 0.05 to 1.2 m above
-/// its floor, then moved to its own place once made. Elsewhere (homes of more
-/// than one level among them): its own place, as before.
+/// its floor, then moved to its own place once made. In a home: its own place on the
+/// PC. On the PS5 a sofa 1 cm under the floor of Key Lento House was drawn only while the
+/// next room was in the picture too (2027-01-01), so there it is made 0.15 m higher and as
+/// much nearer the middle: out of the floor and the wall, not through an inner wall. If the
+/// game files it outdoors all the same, see `misfiled`.
 fn make_spot(rooms: &[Room], at: [f32; 3]) -> [f32; 3] {
-    let Some(r) = rooms.iter().find(|r| garage_room(r) && dist([r.at[0], r.at[1], 0.0], [at[0], at[1], 0.0]) < r.radius) else { return at };
+    let near = |r: &&Room| dist([r.at[0], r.at[1], 0.0], [at[0], at[1], 0.0]) < r.radius;
+    let garage = rooms.iter().filter(|r| garage_room(r)).find(near);
+    let Some(r) = garage.or_else(|| rooms.iter().filter(|r| cfg!(feature = "ps5") && r.home.is_some()).find(near)) else { return at };
     let (dx, dy) = (r.at[0] - at[0], r.at[1] - at[1]);
     let d = (dx * dx + dy * dy).sqrt();
-    let k = if d > 0.01 { 0.4f32.min(d) / d } else { 0.0 };
-    [at[0] + dx * k, at[1] + dy * k, at[2].clamp(r.at[2] + 0.05, r.at[2] + 1.2)]
+    let step = if garage.is_some() { 0.4f32 } else { 0.15 };
+    let k = if d > 0.01 { step.min(d) / d } else { 0.0 };
+    let z = if garage.is_some() { at[2].clamp(r.at[2] + 0.05, r.at[2] + 1.2) } else { at[2] + 0.15 };
+    [at[0] + dx * k, at[1] + dy * k, z]
 }
 
 fn switch(name: &str) -> Option<String> {
@@ -669,6 +762,61 @@ unsafe fn with_program_here<R>(image: usize, prog: usize, f: impl FnOnce() -> R)
         }
         Some(crate::shop::with_cell(t + 0x48, frame, cur, f))
     }
+}
+
+/// Where a pinned task is now. The PS5's collector moves what is young when it tidies up, and the pin's
+/// entry in a table of the script context follows it: whoever goes on reading the first place reads what the
+/// game has put there since, another script's task among it. A pin is 8 << 28, the context's number << 28,
+/// the entry << 4 and the kind of handle, 2 for a strong one (0x11AFE90 takes it apart). Each kind has a
+/// table of 0x40 bytes from +0x15a0: its entries at +8, their size at +0x14. The top byte of an entry says how often it is held: 0xff is free,
+/// and a task that the game holds already gets a 2. Only good in the context the pin was made in.
+#[cfg(feature = "ps5")]
+fn held_task(context: usize, pin: u32) -> Option<usize> {
+    let table = read(held_table(context, pin), 0x18)?;
+    let entry = held_entry(pin, u64_at(&table, 8) as usize, u32_at(&table, 0x14))?;
+    held_at(read_u64(entry)?)
+}
+
+/// The table that a pin's entry is in.
+#[cfg(feature = "ps5")]
+fn held_table(context: usize, pin: u32) -> usize {
+    context + 0x15a0 + (pin & 15) as usize * 0x40
+}
+
+/// The script context of this call. Each of the game's workers has its own, and a script's next call can
+/// come from another worker.
+#[cfg(feature = "ps5")]
+fn script_context(image: usize) -> usize {
+    script_block(image).and_then(|b| read_u64(b + crate::modaddr::SCRIPT_CONTEXT)).unwrap_or(0) as usize
+}
+
+/// The place of the pin's entry in a table of entries of `size` bytes at `entries`.
+#[cfg(feature = "ps5")]
+fn held_entry(pin: u32, entries: usize, size: u32) -> Option<usize> {
+    (pin >> 31 == 1 && pin & 15 < 4 && entries != 0 && (8..=64).contains(&size)).then(|| entries + (pin >> 4 & 0xffff) as usize * size as usize)
+}
+
+/// The address in an entry that is in use.
+#[cfg(feature = "ps5")]
+fn held_at(entry: u64) -> Option<usize> {
+    ((1..0xff).contains(&(entry >> 56)) && entry << 8 != 0).then_some((entry & 0x00ff_ffff_ffff_ffff) as usize)
+}
+
+#[cfg(all(test, feature = "ps5"))]
+#[test]
+fn a_pins_entry_says_where_its_task_is_now() {
+    // As the game made them on 2027-01-01: context 3, entry 0x85, a weak handle and a strong one.
+    assert_eq!(held_entry(0xb000_0850, 0x1000, 8), Some(0x1000 + 0x85 * 8));
+    assert_eq!(held_entry(0xb000_0852, 0x1000, 8), Some(0x1000 + 0x85 * 8));
+    assert_eq!((held_table(0x1000, 0xb000_0850), held_table(0x1000, 0xb000_0852)), (0x25a0, 0x2620));
+    assert_eq!(held_entry(0xb000_0854, 0x1000, 8), None);
+    assert_eq!(held_entry(0, 0x1000, 8), None);
+    assert_eq!(held_entry(0xb000_0850, 0, 8), None);
+    assert_eq!(held_entry(0xb000_0850, 0x1000, 0), None);
+    assert_eq!(held_at(0x0100_0010_31bb_49c8), Some(0x10_31bb_49c8));
+    assert_eq!(held_at(0x0200_0010_31bb_49c8), Some(0x10_31bb_49c8));
+    assert_eq!((held_at(0xffff_0000_0000_0086), held_at(0x10_31bb_49c8)), (None, None));
+    assert_eq!(held_at(0x0100_0000_0000_0000), None);
 }
 
 /// The script context's handle table (+0x1588): used, free.
@@ -2293,6 +2441,20 @@ struct Prop {
     /// The task while it is made, and the pin holding it.
     task: usize,
     holder: [u64; 4],
+    /// The script context the pin was made in, and how often a poll came from another.
+    #[cfg(feature = "ps5")]
+    context: usize,
+    #[cfg(feature = "ps5")]
+    elsewhere: u32,
+    /// Of `misfiled`: its step, when to look again, its own place, the room it belongs to.
+    #[cfg(feature = "ps5")]
+    inward: u8,
+    #[cfg(feature = "ps5")]
+    look_at: u64,
+    #[cfg(feature = "ps5")]
+    stand: [f32; 3],
+    #[cfg(feature = "ps5")]
+    room_word: u32,
     since: u64,
     /// The entity (two cells) once made.
     entity: [u64; 2],
@@ -2369,7 +2531,7 @@ unsafe fn scale_site_object(image: usize, entity: [u64; 2], p: &Prop) {
 
 impl Prop {
     fn new(model: u64, at: [f32; 3], heading: f32, nosnap: bool, room: Option<usize>, until: u64, now: u64) -> Self {
-        Prop { model, at, heading, task: 0, holder: [0; 4], since: now, entity: [0; 2], state: PropState::Asked, room, until, thread: 0, tries: 0, nosnap, ground_until: 0, tilt: 0.0, pitch: 0.0, scale: 1.0, collision: true, role: Role::Plain, extra: None, channel: 0, furniture: None, preview: false, office: false, office_scale: 1.0 }
+        Prop { model, at, heading, task: 0, holder: [0; 4], #[cfg(feature = "ps5")] context: 0, #[cfg(feature = "ps5")] elsewhere: 0, #[cfg(feature = "ps5")] inward: 0, #[cfg(feature = "ps5")] look_at: 0, #[cfg(feature = "ps5")] stand: [0.0; 3], #[cfg(feature = "ps5")] room_word: 0, since: now, entity: [0; 2], state: PropState::Asked, room, until, thread: 0, tries: 0, nosnap, ground_until: 0, tilt: 0.0, pitch: 0.0, scale: 1.0, collision: true, role: Role::Plain, extra: None, channel: 0, furniture: None, preview: false, office: false, office_scale: 1.0 }
     }
 
     /// Take the pose, size and collision of the piece asked for.
@@ -2873,6 +3035,9 @@ enum PropState {
     Deleted,
 }
 
+/// How often a script thread is met, ten times a second one of all, before it becomes the maker.
+const MAKER_MET: u32 = if cfg!(feature = "ps5") { 10 } else { 1 };
+
 /// The script thread the props are made and deleted on, its program and
 /// the creation task index there.
 #[derive(Clone, Copy)]
@@ -2887,6 +3052,8 @@ struct Maker {
 
 struct Rooms {
     maker: Option<Maker>,
+    /// While there is no maker: how often each thread that could be it was met.
+    callers: HashMap<u32, u32>,
     office: Option<architect::Office>,
     mansion: Option<mansiontrial::Trial>,
     own: Option<house::Own>,
@@ -3387,6 +3554,7 @@ pub(crate) fn tick(image: usize, handler: usize) {
         let table = table().to_vec();
         let s = Rooms {
             maker: None,
+            callers: HashMap::new(),
             office: architect::Office::requested(),
             mansion: mansiontrial::Trial::requested(),
             own: house::Own::beside(mansiontrial::Trial::requested().is_some()),
@@ -4201,10 +4369,21 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
             // The maker: a thread whose program imports the Native module;
             // the creation runs as that module (with_program), with the
             // module's own index of Task<Prop>.
-            if s.maker.is_none() && !s.bad_threads.contains(&thread) && !s.stopped {
+            // PS5: not before what holds the task is known: without it a prop would be made and lost.
+            #[cfg(feature = "ps5")]
+            let held = crate::modaddr::present(&[TASK_PIN, TASK_UNPIN]);
+            #[cfg(not(feature = "ps5"))]
+            let held = true;
+            if s.maker.is_none() && held && !s.bad_threads.contains(&thread) && !s.stopped {
                 let want = switch("LARP_ROOMS_TASK").and_then(|v| hexnum(&v)).unwrap_or(PROP_TASK);
                 let native = if program_name(prog) == NATIVE_MODULE { Some(prog) } else { import_program(prog, NATIVE_MODULE) };
-                if let Some((native, token)) = native.and_then(|n| token_of(n, want).map(|t| (n, t))) {
+                let native = native.and_then(|n| token_of(n, want).map(|t| (n, t)));
+                // PS5: among the scripts there are some that come by twice a second and end soon, and
+                // the game takes a script's objects away with it. The one met most often is the main one.
+                let met = s.callers.entry(thread).or_insert(0);
+                *met += u32::from(native.is_some());
+                if let Some((native, token)) = native.filter(|_| *met >= MAKER_MET) {
+                    s.callers.clear();
                     let script = call(image + SCRIPT_HASH, &[])[0] as u32;
                     tracing::info!("rooms: maker = thread {thread:#x} script {script:#010x} program {prog:#x}; the Native module {native:#x}: task type {want:#018x} is its index {token:#x}");
                     s.maker = Some(Maker { thread, script, token, hash: want, native });
@@ -5109,7 +5288,10 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                     dealer::tick(image, native, me, now, open);
                     hangar::tick(image, native, me, now);
                     gallery::tick(image, native, me, pos, s, now);
-                    social::tick(image, me, s, now, pos);
+                    // (PS5: its guests, as Mina, are a part of their own; they still ask a task at its old place.)
+                    if !cfg!(feature = "ps5") || crate::shop::named("shopsocial") {
+                        social::tick(image, me, s, now, pos);
+                    }
                 }
             }
             let asked: Vec<Extra> = std::mem::take(&mut *TEST_PROPS.lock().unwrap_or_else(|e| e.into_inner()));
@@ -5818,6 +6000,20 @@ unsafe fn people_within(image: usize, at: [f32; 3], r: f32) -> Vec<([u64; 2], u6
     v
 }
 
+/// Whether the object a task gave is of the model asked for. PS5 only: an object of the game's own must
+/// never be moved or deleted, should the task be another's after all.
+///
+/// # Safety
+/// As `call`.
+unsafe fn is_ours(image: usize, entity: [u64; 2], p: &Prop) -> bool {
+    // SAFETY: by contract; an entity that exists.
+    let ours = !cfg!(feature = "ps5") || unsafe { call(image + GET_ENTITY_MODEL, &entity)[0] } == p.model;
+    if !ours {
+        tracing::warn!("rooms: prop {:#x}: its task names an object of another model; left alone", p.model);
+    }
+    ours
+}
+
 /// The props' work on script thread `thread`: the tasks it made polled
 /// (and unpinned there), the props it made held still and, when their room
 /// is left, deleted; with the maker's thread, one new creation per call.
@@ -5835,7 +6031,44 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
         let native = s.maker.filter(|m| m.thread == thread).map(|m| m.native);
         let looked = native.is_some_and(|n| architect::find_lost(image, n, thread, &mut s.props, &s.going, now));
         for p in s.props.iter_mut().filter(|p| matches!(p.state, PropState::Making | PropState::Late) && p.thread == thread) {
+            #[cfg(not(feature = "ps5"))]
             let task = read(p.task, 0x40);
+            #[cfg(feature = "ps5")]
+            let (here, task) = crate::shop::in_one_go(|| {
+                let here = script_context(image);
+                let task = (here == p.context).then(|| {
+                    p.task = held_task(here, p.holder[0] as u32)?;
+                    let b = read(p.task, 0x40)?;
+                    // Read for the last time (see below): given back in the same moment, while this is its context.
+                    if (5..=7).contains(&b[0x12]) || p.state == PropState::Late && now > p.since + 120_000 {
+                        let mut h = p.holder;
+                        crate::shop::unpin(image + TASK_UNPIN, &mut h);
+                    }
+                    Some(b)
+                });
+                (here, task.flatten())
+            });
+            // The pin can be asked, and given back, only where it was made. The visit does not wait for that.
+            #[cfg(feature = "ps5")]
+            if here != p.context || task.is_none() && now <= p.since + 6000 {
+                p.elsewhere += 1;
+                if p.state == PropState::Making && now > p.since + 6000 {
+                    p.state = PropState::Late;
+                    s.failed += 1;
+                }
+                if p.state == PropState::Late && now > p.since + 240_000 {
+                    p.state = PropState::Failed;
+                    tracing::warn!("rooms: prop {:#x}: no look at its task in 4 minutes; given up", p.model);
+                }
+                continue;
+            }
+            #[cfg(feature = "ps5")]
+            if task.is_none() {
+                s.failed += u32::from(p.state == PropState::Making);
+                p.state = PropState::Failed;
+                tracing::warn!("rooms: prop {:#x}: its task is not held any more; given up (pin {:#x}, {} looks from another worker)", p.model, p.holder[0], p.elsewhere);
+                continue;
+            }
             let ended = p.office && task.as_ref().is_some_and(|b| {
                 b[0x12] == 5 && call(image + DOES_ENTITY_EXIST, &[u64_at(b, 0x28), u64_at(b, 0x30)])[0] & 0xff != 0
             });
@@ -5867,11 +6100,11 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                     continue;
                 }
                 let entity = if found { p.entity } else { [u64_at(&b, 0x28), u64_at(&b, 0x30)] };
-                if !found {
+                if !found && !cfg!(feature = "ps5") {
                     let mut h = p.holder;
                     crate::shop::unpin(image + TASK_UNPIN, &mut h);
                 }
-                let exists = done && entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
+                let exists = done && entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0 && is_ours(image, entity, p);
                 if !exists {
                     p.state = PropState::Failed;
                     tracing::info!("rooms: late prop {:#x}: {} after {} ms, no entity", p.model, if done { "finished" } else { "given up" }, now - p.since);
@@ -5904,11 +6137,11 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
             if done {
                 let error = u64_at(&b, 0x20);
                 let entity = if found { p.entity } else { [u64_at(&b, 0x28), u64_at(&b, 0x30)] };
-                if !found {
+                if !found && !cfg!(feature = "ps5") {
                     let mut h = p.holder;
                     crate::shop::unpin(image + TASK_UNPIN, &mut h);
                 }
-                let exists = entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
+                let exists = entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0 && is_ours(image, entity, p);
                 if (found || status == 5) && exists {
                     let model = call(image + GET_ENTITY_MODEL, &[entity[0], entity[1]])[0];
                     let at = unplace(&call(image + GET_ENTITY_COORDS, &[entity[0], entity[1], 1]));
@@ -5930,8 +6163,12 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                     p.entity = entity;
                     p.state = PropState::Made;
                     s.made += 1;
+                    #[cfg(feature = "ps5")]
+                    let elsewhere = p.elsewhere;
+                    #[cfg(not(feature = "ps5"))]
+                    let elsewhere = 0;
                     tracing::info!(
-                        "rooms: prop {:#x} made after {} ms (try {}): entity {:x?} model {model:#x} at ({:.2} {:.2} {:.2}) -> put at ({:.2} {:.2} {:.2}) heading {:.0}, on the ground {snapped}: ({:.2} {:.2} {:.2}), interior {inside:#x}",
+                        "rooms: prop {:#x} made after {} ms (try {}, {elsewhere} looks from another worker): entity {:x?} model {model:#x} at ({:.2} {:.2} {:.2}) -> put at ({:.2} {:.2} {:.2}) heading {:.0}, on the ground {snapped}: ({:.2} {:.2} {:.2}), interior {inside:#x}",
                         p.model,
                         now - p.since,
                         p.tries,
@@ -5961,6 +6198,8 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
             }
         }
         s.going.extend(late_deleted);
+        #[cfg(feature = "ps5")]
+        misfiled(image, thread, s, now);
         // Deletes when the room is left (also of props asked but not made).
         let room = s.room;
         if s.props.iter().any(|p| matches!(p.state, PropState::Made | PropState::Asked) && gone(p, room, now)) {
@@ -6049,13 +6288,22 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
             let cells = [p.model, q[0], q[1], 0, 1, 0, 0, 0, 0, 0, u64::from(maker.token)];
             let before = handles(image);
             let mut holder = [0u64; 4];
+            #[cfg(feature = "ps5")]
+            let (mut held_now, mut context) = (None, 0);
+            let mut header = 0;
             OURS.store(true, Ordering::Relaxed);
             let made = with_program(image, maker.native, || {
                 let r = call(image + CREATE_OBJECT, &cells);
                 let task = r[0] as usize;
                 if task != 0 {
+                    header = read_u64(task).unwrap_or(0) as usize;
                     let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
                     pin(holder.as_mut_ptr(), task as u64);
+                    #[cfg(feature = "ps5")]
+                    {
+                        context = script_context(image);
+                        held_now = held_task(context, holder[0] as u32);
+                    }
                 }
                 task
             });
@@ -6074,11 +6322,20 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
             // The task's runtime type must be the Native module's (the
             // game's own: its header points into that module); else stop
             // making props this run (run 141's crash).
-            let header = read_u64(task).unwrap_or(0) as usize;
             if task != 0 && !(maker.native..maker.native + 0x400_0000).contains(&header) {
                 tracing::warn!("rooms: prop {:#x}: task {task:#x} has the runtime type {header:#x}, not the Native module's ({:#x}): no more props are made this run", p.model, maker.native);
                 s.stopped = true;
                 s.maker = None;
+            }
+            #[cfg(feature = "ps5")]
+            if task != 0 && held_now != Some(task) {
+                tracing::warn!("rooms: prop {:#x}: the pin {:#x} holds {held_now:x?}, not the task {task:#x}: no more props are made this run", p.model, holder[0]);
+                s.stopped = true;
+                s.maker = None;
+            }
+            #[cfg(feature = "ps5")]
+            {
+                (p.context, p.elsewhere) = (context, 0);
             }
             p.task = task;
             p.holder = holder;
@@ -6615,10 +6872,17 @@ mod tests {
         assert_eq!(fixture_default(0x2bfc_1c7d) >> group_bit("tv").unwrap() & 1, 0);
         assert_eq!(fixture_default(0x2bfc_1c7d) >> group_bit("fridge").unwrap() & 1, 1);
         // Garage props are made inside the room's volume, then moved (run
-        // 718); a home's are made at their own place.
+        // 718).
         let a = make_spot(&rooms, [-1826.52, 438.37, 4.20]);
         assert!((a[2] - 3.70).abs() < 1e-3 && a[1] > 438.70 && a[1] < 438.80, "{a:?}");
-        assert_eq!(make_spot(&rooms, [-2353.30, -5561.02, 3.54]), [-2353.30, -5561.02, 3.54]);
+        // A home's: its own place, on the PS5 a hand's width up and nearer the room's middle (-2348.99 -5566.44).
+        let home = [-2353.30, -5561.02, 3.54];
+        let b = make_spot(&rooms, home);
+        if cfg!(feature = "ps5") {
+            assert!((dist(b, home) - 0.15 * 2.0f32.sqrt()).abs() < 2e-3 && b[2] > home[2] && b[0] > home[0] && b[1] < home[1], "{b:?}");
+        } else {
+            assert_eq!(b, home);
+        }
         // The trailer has no Kit bed (shophome.rs gives its own bed a spot).
         assert!(!BUILT_IN.lines().any(|l| l.starts_with("prop prop_am_bed_double_02a            -2678.70")));
     }

@@ -664,34 +664,36 @@ hide prop_am_rub_litter_06a 8 map      # map litter that stood on the junk table
 hide prefab_am_rubbish_junkpile_a_09 8 map   # the wood scraps around the east room's rug (frame klh_r5_above)
 # Revision 8.1 (R20, run 658): 0xb7867a6f8fcb1a28 is not the clothes; its hide line is dropped.
 hide prop_am_tv_06a 8
-# bed: in the north-west room, head on the north wall (revision 3; the Kit spot -2350.73 -5568.40 was on the porch)
-prop prop_am_bed_double_02a            -2353.30 -5561.02 3.54 0 group bed  # walls from sockets only: check in R12
-# live plants on the two dead pots' floor spots (hall and porch, beside the shell's potted palm at -2354.48 -5566.76)
+# The house stands turned by 50 degrees: its walls run along headings 50, 140, 230 and 320 (wall rays on the PS5,
+# 2027-01-01). Below, u and v are metres in the house's own axes from the room's point: u towards the kitchen's window
+# wall (+1.55; the hall's wall is -2.25), v towards the bedroom (its far wall +6.9, the living room's partition -3.85).
+# bedroom (v 3.9 to 6.9): the bed's head under the far window, a drawer unit on each side, the wardrobe on the hall's
+# side clear of the door (u -1.9 to -1.0)
+prop prop_am_bed_double_02a            -2354.12 -5561.94 3.54 50 group bed
+prop prop_am_drawers_unit_01b          -2354.74 -5563.05 3.43 50 nosnap
+prop prop_am_drawers_unit_01b          -2353.21 -5561.23 3.43 50 nosnap
+prop prop_am_light_table_02a           -2354.74 -5563.05 4.13 50 nosnap  # bedside top 0.70, as in the condo (12.01 over its floor 11.31)
+prop prop_am_light_table_02a           -2353.21 -5561.23 4.13 50 nosnap
+prop mint_rug_19a                      -2352.53 -5563.27 3.54 50 group decor  # round
+prop prop_am_wardrobe_01a              -2354.55 -5564.67 3.43 140 nosnap group wardrobe
+# live plants on the porch and beside the shell's potted palm, on the two dead pots' floor spots
 prop veg_pot_snakeplant_int_02         -2354.72 -5566.23 3.54 0 group decor
 prop veg_pot_flwr_arrng_med_01         -2353.36 -5569.85 3.54 0 group decor
-# revision 2 (2026-12-12): a sitting corner in the east room, from run 297's map 2bfc1c7d_r5_east and its wall rays
-# (east wall face x -2343.22 at y -5569.18, north wall about y -5567.8, the doorway to the west room open at that
-# height). The room's free middle is x -2345.9..-2343.4, y -5569.0..-5570.5, between the shell's kitchen counter
-# (north-west, the diagonal run of 0.8-1.6 m cells) and its small table with the oil lamp (south-east, from y -5570.3).
-# An armchair with its back to the east wall facing the room, and a rug in front of it.
-prop mint_rug_03b                      -2344.70 -5569.80 3.54 90 group decor  # run 516: clear of the counter
-prop prop_am_sofa_01a_3s               -2343.41 -5569.10 3.43 270 nosnap  # faces west; 2.54 x 1.01 x 1.00 m (R17)
-prop prop_am_table_coffee_01a          -2345.12 -5569.10 3.43 90 nosnap  # 0.5 m in front of the sofa if 0.7 m deep (no box)
-prop prop_am_orn_bowl_01a              -2345.12 -5568.85 3.92 0 nosnap  # coffee table top 0.48 (on it in frame 7213)
-prop prop_am_book_art_stack_01a        -2345.10 -5569.40 3.92 100 nosnap
-prop prop_am_table_side_02a            -2343.70 -5570.75 3.43 90 nosnap
-prop prop_am_light_table_01a           -2343.70 -5570.75 4.06 0 nosnap  # side table top 0.62
-prop mint_painting_low_02b             -2343.25 -5569.10 5.15 270 nosnap  # east wall, faces west (local -y into the room, R3)
-prop prop_am_drawers_unit_01b          -2354.55 -5561.28 3.43 180 nosnap  # 0.16 m off the west wall, 0.10 m off the bed (no box: no drop)
-prop prop_am_drawers_unit_01b          -2352.05 -5561.28 3.43 180 nosnap  # 0.10 m off the bed, 1.4 m north of the floor lamp
-prop prop_am_light_table_02a           -2354.55 -5561.28 4.13 0 nosnap  # bedside top 0.70, as in the condo (12.01 over its floor 11.31)
-prop prop_am_radio_alarm_01b           -2352.15 -5561.30 4.13 200 nosnap
-prop mint_rug_19a                      -2353.30 -5564.10 3.54 0 group decor  # round; ends 0.25 m before the south door
-prop prop_am_wardrobe_01a              -2354.94 -5564.30 3.43 90 nosnap group wardrobe
+# living room (v -3.9 to -7.4): the sofa (2.54 x 1.01 x 1.00 m, R17) with its back to the long wall, a painting above it
+prop mint_rug_03b                      -2345.03 -5569.96 3.54 140 group decor
+prop prop_am_sofa_01a_3s               -2344.27 -5569.07 3.43 320 nosnap
+prop prop_am_table_coffee_01a          -2345.15 -5570.11 3.43 140 nosnap
+prop prop_am_orn_bowl_01a              -2345.35 -5569.95 3.92 50 nosnap  # coffee table top 0.48 (on it in frame 7213)
+prop prop_am_book_art_stack_01a        -2344.91 -5570.29 3.92 150 nosnap
+prop prop_am_table_side_02a            -2342.90 -5570.05 3.43 140 nosnap
+prop prop_am_light_table_01a           -2342.90 -5570.05 4.06 50 nosnap  # side table top 0.62
+prop mint_painting_low_02b             -2343.94 -5568.67 5.15 320 nosnap  # local -y into the room (R3)
 # Fixture groups (shoprooms.rs FIXTURE_GROUPS): made only while the home has them; beds always.
-prop prop_am_fridge_01a                -2347.95 -5567.70 3.54 90 group fridge  # the mod's Eat line (run 172)
-prop prop_am_weight_bell_01b           -2350.55 -5567.55 3.54 0 group workout:kettlebell  # revision 5: out of the path (run 533 klh_path)
-prop prop_am_gym_treadmill_01a         -2351.70 -5569.12 3.54 90 group workout:treadmill
+# The fridge takes the place of the shell's own one, which stands askew there.
+hide 0x6b7732648d1f7166 8 group fridge
+prop prop_am_fridge_01a                -2348.23 -5567.47 3.54 50 group fridge  # the mod's Eat line (run 172)
+prop prop_am_weight_bell_01b           -2350.55 -5567.55 3.54 50 group workout:kettlebell  # out of the path (run 533 klh_path)
+prop prop_am_gym_treadmill_01a         -2351.69 -5569.12 3.54 140 group workout:treadmill  # on the porch
 
 # ===== 242f09fb-bayside-apartment.txt =====
 # Bayside Apartment (home 242f09fb), design revision 2 (interior designer, 2026-12-12). Loadable as written with

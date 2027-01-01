@@ -202,6 +202,25 @@ fn parts(key: u32) -> Option<(usize, &'static crate::shopentry::Way, &'static st
     Some((i, w, group))
 }
 
+/// Whether the pack of `group` is listed here. Not on the PS5 yet: people at home, the snack machine's menu, and the
+/// exercises, for which three of the game's functions must answer for the mod's pieces.
+fn listed(home: u32, group: &str) -> bool {
+    let later = cfg!(feature = "ps5") && (group.starts_with("staff") || group.starts_with("workout:") || group == "snacks");
+    !later && pack_in(home, group).is_some()
+}
+
+/// Whether `key` is a pack that its home or garage sells on the PS5.
+#[cfg(feature = "ps5")]
+pub(crate) fn sold(key: u32) -> bool {
+    parts(key).is_some_and(|(_, w, group)| listed(w.key, group))
+}
+
+/// Whether `key` is the page of a home or garage that has such a pack.
+#[cfg(feature = "ps5")]
+pub(crate) fn page_sells(key: u32) -> bool {
+    customize_home(key).is_some_and(|w| crate::shoprooms::fixture_groups_of(w.key).iter().any(|g| listed(w.key, g)))
+}
+
 pub(crate) fn is_ours(key: u32) -> bool {
     key & KEY_MASK == KEY_BASE
 }
@@ -273,8 +292,8 @@ pub(crate) fn live() -> (Vec<(u32, menu::Live)>, Vec<u32>) {
                 continue;
             }
             let groups = crate::shoprooms::fixture_groups_of(w.key);
-            let all = groups.iter().filter(|g| pack_in(w.key, g).is_some()).count();
-            let have = groups.iter().filter(|g| pack_in(w.key, g).is_some() && crate::shoprooms::has_fixture(w.key, g)).count();
+            let all = groups.iter().filter(|g| listed(w.key, g)).count();
+            let have = groups.iter().filter(|g| listed(w.key, g) && crate::shoprooms::has_fixture(w.key, g)).count();
             live.push((e.key, menu::Live { button: Some("Customize".into()), price: Some(format!("{have} of {all} installed")), ..Default::default() }));
             continue;
         }
@@ -467,6 +486,19 @@ mod tests {
         assert_eq!(name, "Butler");
         assert!(about.contains("15 minutes"));
         assert!(pack_in(0x5c9c_70e7, "staff:butler").is_none());
+    }
+
+    #[cfg(feature = "ps5")]
+    #[test]
+    fn the_ps5_sells_what_only_stands_there() {
+        let sold: Vec<String> = rows().into_iter().filter(|e| sold(e.key)).map(|e| e.name).collect();
+        assert!(!sold.iter().any(|n| ["kettlebell", "treadmill", "bench press", "housekeeper", "room service", "cook", "butler", "snack"].iter().any(|w| n.contains(w))), "{sold:?}");
+        for n in ["Star Point House: wardrobe", "Key Lento House: fridge", "Vice Seven Condo: TV", "Domestic Timbers Garage: tool cabinet", "Bayside Apartment: rugs and plants"] {
+            assert!(sold.iter().any(|s| s.trim_start().starts_with(n)), "{n}: {sold:?}");
+        }
+        // The trailer has nothing but the kettlebell: no empty page.
+        let page = |home: u32| key(crate::shopentry::WAYS.iter().position(|w| w.key == home).unwrap(), CUSTOMIZE);
+        assert!(!page_sells(page(0x3bbf_01dd)) && page_sells(page(crate::shopentry::STAR_POINT)) && !page_sells(0));
     }
 
     #[test]

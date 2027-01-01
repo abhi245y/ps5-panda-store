@@ -321,12 +321,13 @@ fn targeted(action: bool, target: [u64; 2]) -> bool {
 }
 
 /// # Safety
-/// On shophome's script tick with the current player and position.
+/// On shophome's script tick with the current player and position. `bed`: how far the nearest bed is.
 pub(super) unsafe fn step(
     image: usize,
     ped: [u64; 2],
     home: Option<u32>,
     pos: [f32; 3],
+    bed: Option<f32>,
     now: u64,
 ) -> bool {
     static MODEL: LazyLock<std::collections::HashSet<u64>> = LazyLock::new(|| {
@@ -366,8 +367,13 @@ pub(super) unsafe fn step(
             {
                 return false;
             }
-            *PROMPT_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(front);
             let distance = (pos[0] - front[0]).hypot(pos[1] - front[1]);
+            // In a small bedroom both are in reach: the nearer one has the line. A bed's place is the middle
+            // of its head end, half its width from who stands beside it.
+            if bed.is_some_and(|bed| bed - 0.8 < distance) {
+                return false;
+            }
+            *PROMPT_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(front);
             shopprompt::offer(
                 Source::Home,
                 Some((distance, "Hold Y   Use wardrobe".into())),
