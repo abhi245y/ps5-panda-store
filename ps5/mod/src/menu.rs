@@ -205,10 +205,29 @@ const PAD: f32 = 18.0;
 /// A note's lines: the same with and without the bar at the side, which takes 22 of the width.
 const NOTE_W: f32 = PANEL[2] - 2.0 * EDGE - 22.0 - 2.0 * PAD;
 
+const DETAIL_LINE: f32 = 30.0;
+
+/// How much of a row its value takes, in `room`.
+fn value_width(row: &Row, room: f32) -> f32 {
+    let value = row.value.as_deref().or(row.tag.as_deref()).map(words);
+    value.map_or(if row.more { 24.0 } else { 0.0 }, |v| (width(&v, 25, false) + 8.0).min(room * 0.6))
+}
+
+/// The lines under a row's name: one, or two when it is too long. More is cut.
+fn details(row: &Row) -> Vec<String> {
+    let room = NOTE_W - value_width(row, NOTE_W) - 16.0;
+    let mut lines = wrap(row.detail.as_deref().unwrap_or_default(), NOTE, room);
+    if lines.len() > 2 {
+        let rest = lines.split_off(1).join(" ");
+        lines.push(cut(&rest, NOTE, false, room));
+    }
+    lines
+}
+
 fn height(row: &Row) -> f32 {
     match row.kind {
         RowKind::Note => 16.0 + NOTE_LINE * wrap(&words(row.detail.as_deref().unwrap_or(&row.label)), NOTE, NOTE_W).len() as f32,
-        RowKind::Item | RowKind::Button if row.detail.is_some() => 82.0,
+        RowKind::Item | RowKind::Button if row.detail.is_some() => 82.0 + DETAIL_LINE * (details(row).len() as f32 - 1.0),
         RowKind::Item => 62.0,
         RowKind::Button => 66.0,
         RowKind::Header => 44.0,
@@ -220,7 +239,7 @@ fn height(row: &Row) -> f32 {
 fn row(s: &mut Sheet, row: &Row, chosen: bool, [x, y, w, h]: [f32; 4]) {
     let (left, room) = (x + PAD, w - 2.0 * PAD);
     let value = row.value.as_deref().or(row.tag.as_deref()).map(words);
-    let value_w = value.as_deref().map_or(if row.more { 24.0 } else { 0.0 }, |v| (width(v, 25, false) + 8.0).min(room * 0.6));
+    let value_w = value_width(row, room);
     let name_w = room - value_w - 16.0;
     match row.kind {
         RowKind::Note => {
@@ -257,8 +276,10 @@ fn row(s: &mut Sheet, row: &Row, chosen: bool, [x, y, w, h]: [f32; 4]) {
             let (name, second, right) = if green { (ON_GREEN, ON_GREEN, ON_GREEN) } else { (if row.disabled { DIM } else if chosen { INK } else { NAME }, DIM, if row.tag.is_some() { DIM } else { INK }) };
             let (top, tall) = if row.detail.is_some() { (y + 8.0, 38.0) } else { (y, h) };
             s.text([left, top, name_w, tall], 27, name, LEFT, false, &row.label);
-            if let Some(d) = &row.detail {
-                s.line([left, y + 44.0, name_w, 30.0], 23, second, d);
+            if row.detail.is_some() {
+                for (i, line) in details(row).iter().enumerate() {
+                    s.line([left, y + 44.0 + i as f32 * DETAIL_LINE, name_w, DETAIL_LINE], NOTE, second, line);
+                }
             }
             match &value {
                 Some(v) => s.text([left + room - value_w, y, value_w, h], 25, right, RIGHT, false, v),
@@ -1035,6 +1056,15 @@ mod tests {
             assert!(within(t.x, t.y, t.w, t.h), "{t:?} {text}");
             assert!(width(text, t.size, t.bold != 0) <= t.w + 0.1, "{text}");
         }
+    }
+
+    #[test]
+    fn a_long_help_line_goes_on_in_a_second_one() {
+        let row = |about: &str| Row { detail: Some(about.into()), value: Some("$1,200".into()), ..Row::item(None, "Buy tool cabinet") };
+        let long = "A red tool cabinet with a socket set, a tool board with hand tools, and a trolley jack.";
+        assert_eq!((details(&row(long)).join(" "), height(&row(long))), (long.to_owned(), 112.0));
+        assert_eq!(height(&row("A vice and a bench grinder on the workbench.")), 82.0);
+        assert!(details(&row(&long.repeat(4))).len() == 2 && details(&row(&long.repeat(4)))[1].ends_with("..."));
     }
 
     #[test]
