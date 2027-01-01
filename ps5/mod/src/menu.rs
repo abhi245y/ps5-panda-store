@@ -525,8 +525,10 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
     // The line of state with the money when the mod knows it, and the buttons at its end.
     s.fill([x, STATE_Y - 8.0, ABOUT_W, 2.0], 0.0, HAIR);
     let state = if page.tabs.is_empty() { page.footer.as_deref() } else { page.kicker.as_deref() };
-    let money_w = page.money.as_deref().map_or(0.0, |m| width(m, 30, HEAD) * 1.2 + 8.0);
-    s.text([x + ABOUT_W - money_w, STATE_Y, money_w, 42.0], 30, INK, RIGHT, HEAD, page.money.as_deref().unwrap_or_default());
+    // All the accounts together; the game's own corner shows one of them.
+    let money = page.money.as_deref().map_or_else(String::new, |m| format!("TOTAL {m}"));
+    let money_w = width(&money, 30, HEAD) * 1.2 + 8.0;
+    s.text([x + ABOUT_W - money_w, STATE_Y, money_w, 42.0], 30, INK, RIGHT, HEAD, &money);
     s.text([x, STATE_Y, ABOUT_W - money_w - 20.0, 42.0], NOTE, SOFT, LEFT, PLAIN, state.unwrap_or_default());
     let mut at = RIGHT_END;
     at = s.hint(at, STATE_Y + 20.0, &["O"], if page.title_mark { "Close" } else { "Back" });
