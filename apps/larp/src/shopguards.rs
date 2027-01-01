@@ -903,7 +903,7 @@ pub(crate) fn live() -> (Vec<(u32, menu::Live)>, Vec<u32>) {
     for i in 0..CAP {
         if let Some(t) = s.hired[i] {
             let where_ = match s.bodies[i].here {
-                Here::Yes if s.wait => "waiting where you left him",
+                Here::Yes if s.wait => "waiting",
                 Here::Yes => "with you",
                 Here::Making => "on his way",
                 Here::No if s.away => "off duty until the mission ends",
