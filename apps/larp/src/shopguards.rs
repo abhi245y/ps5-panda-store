@@ -706,6 +706,8 @@ struct State {
     /// LARP_GUARDS_AWAY=0: no mission check (a test).
     away_check: bool,
     assist_at: u64,
+    /// Which guard was told to fight whom, once for each order ([`assist`]).
+    told: Vec<(usize, [u64; 2])>,
     step_at: u64,
     log_every: u64,
     log_at: u64,
@@ -811,6 +813,7 @@ impl State {
             away: false,
             away_check: switch("LARP_GUARDS_AWAY").as_deref() != Some("0"),
             assist_at: 0,
+            told: Vec::new(),
             step_at: 0,
             log_every: switch("LARP_GUARDS_LOG").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) * 1000,
             log_at: 0,
@@ -2334,6 +2337,13 @@ pub(super) unsafe fn cover(image: usize, p: [u64; 2], targets: &[[u64; 2]], inde
     }
 }
 
+/// Whether guard `i` is told to fight `h` (once more). Somebody shot down who
+/// still lives counts as fighting, and no guard fights him: each order only
+/// takes the guard from the player's side. After three of them he is left be.
+fn worth_an_order(told: &[(usize, [u64; 2])], i: usize, h: [u64; 2]) -> bool {
+    told.iter().filter(|t| **t == (i, h)).count() < 3
+}
+
 /// Anyone in combat with the player within 50 m is given to every guard not
 /// already fighting (once a second). As `call`, on the maker thread.
 unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: u64) {
@@ -2351,6 +2361,7 @@ unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: 
             .map(|(h, _, p)| (h, p))
             .collect();
         if attackers.is_empty() {
+            s.told.clear();
             return;
         }
         for i in 0..CAP {
@@ -2363,7 +2374,8 @@ unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: 
             if dist(at, pos) > 80.0 {
                 continue;
             }
-            let Some((target, tp)) = attackers.iter().min_by(|a, c| dist(a.1, at).total_cmp(&dist(c.1, at))).copied() else { continue };
+            let Some((target, tp)) = attackers.iter().filter(|a| worth_an_order(&s.told, i, a.0)).min_by(|a, c| dist(a.1, at).total_cmp(&dist(c.1, at))).copied() else { continue };
+            s.told.push((i, target));
             call(image + COMBAT_PED, &[b.ped[0], b.ped[1], target[0], target[1], 0, 0, u64::from(u32::MAX), 0]);
             tracing::info!("guards: guard {} told to fight {target:x?} at ({:.1} {:.1} {:.1}), {:.0} m from him; {} in combat with the player", i + 1, tp[0], tp[1], tp[2], dist(tp, at), attackers.len());
         }
@@ -2615,6 +2627,18 @@ mod tests {
         assert!(!r.due(5_500, 5.0, || true));
         assert!(!r.due(5_750, 12.0, || true));
         assert!(r.due(6_750, 12.0, || true));
+    }
+
+    #[test]
+    fn a_man_on_the_ground_is_ordered_three_times_at_most() {
+        let (a, b) = ([1, 2], [3, 4]);
+        let mut told = Vec::new();
+        while worth_an_order(&told, 0, a) {
+            told.push((0, a));
+        }
+        assert_eq!(told.len(), 3);
+        // Another attacker, and another guard, are not counted with them.
+        assert!(worth_an_order(&told, 0, b) && worth_an_order(&told, 1, a));
     }
 
     #[test]
