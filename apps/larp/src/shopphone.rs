@@ -92,7 +92,9 @@ fn aircraft_live(spec: u32, airfield: bool, stored: bool) -> (menu::Live, Option
         return (menu::Live::default(), None);
     }
     let mut listing = locked("Owned");
-    listing.lines.push(if boat { "Stand on foot at the Peacock Bay Marina map icon to request this boat." } else { "Stand on foot at the Northern Airfield map icon to request this aircraft." }.into());
+    if !boat {
+        listing.lines.push("Stand on foot at the Northern Airfield map icon to request this aircraft.".into()); // (a boat's own text says it)
+    }
     let request = menu::Live {
         button: Some(if boat { "Request boat" } else { "Request aircraft" }.into()), price: Some("No charge".into()), ..Default::default()
     };
@@ -164,7 +166,7 @@ fn a_boat_is_bought_without_the_airfield_then_requested() {
     let (sale, request) = aircraft_live(0x4100_255f, false, false);
     assert!(!sale.disabled && sale.links.is_empty() && request.is_none());
     let (owned, request) = aircraft_live(0x4100_255f, false, true);
-    assert!(owned.disabled && owned.lines[0].contains("Marina"));
+    assert!(owned.disabled && owned.lines.is_empty());
     assert_eq!(request.unwrap().button.as_deref(), Some("Request boat"));
 }
 
@@ -530,7 +532,7 @@ pub(crate) fn install() {
                 }
             } else if hangar::moored(e.key) {
                 initial.push((e.key, menu::Live { disabled: true, price: Some("Loading".into()), ..Default::default() }));
-                "You can own one of each model. To get it, go to the Peacock Bay Marina, which is on your map once you own a boat, and choose Request boat.".to_owned()
+                "You can own one of each model. To get it, stand on the jetty of the Peacock Bay Marina and choose Request boat. Your map shows the marina once you own a boat.".to_owned()
             } else {
                 let what = ["A car", "A motorcycle or bicycle", "A truck, van or service vehicle", "A boat"][class];
                 if cfg!(feature = "ps5") {

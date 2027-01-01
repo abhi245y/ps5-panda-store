@@ -2306,7 +2306,7 @@ fn uses_hangar(key: u32) -> bool {
 /// Whether `key` is a vehicle for a road garage: neither flies nor swims.
 #[cfg(feature = "ps5")]
 pub(crate) fn road_vehicle(key: u32) -> bool {
-    crate::shopvalet::vehicle_model(key).is_some() && garage_eligible(key).is_ok() && !crate::shoprooms::yacht::water::boat_spec(key)
+    crate::shopvalet::vehicle_model(key).is_some() && !uses_hangar(key) && !crate::shoprooms::yacht::water::boat_spec(key)
 }
 
 /// Whether `key` is one of the game's own garages, with a door the game itself opens. The homes and four garages need the

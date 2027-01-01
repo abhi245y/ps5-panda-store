@@ -560,17 +560,17 @@ pub(in crate::shoprooms) unsafe fn free_berth(image: usize, spec: u32, x: f32, y
         (floor[2] <= top - size.depth).then_some(top)
     };
     let top = sound([x, y, 0.])?;
-    let (l, w) = (size.length, size.width);
+    let (l, w) = (size.length, half_width(spec));
     let beside = |f: f32, r: f32| on_boat([x, y, top], yaw, [f, r, 0.8]);
-    (footprint([x, y, top], yaw, size, sound)
+    (footprint([x, y, top], yaw, Hull { width: w, ..size }, sound)
         && [((l, 0.), (-l, 0.)), ((l, w), (-l, w)), ((l, -w), (-l, -w)), ((l, w), (-l, -w))]
             .into_iter().all(|(a, b)| hit(beside(a.0, a.1), beside(b.0, b.1)) == Some(None)))
         .then_some(top)
 }
 
-/// Half a boat's width with clearance.
+/// Half a boat's width with little clearance, as the player steps over from the jetty.
 pub(in crate::shoprooms) fn half_width(spec: u32) -> f32 {
-    hull(spec).width
+    hull(spec).width * 0.7
 }
 
 fn landing(

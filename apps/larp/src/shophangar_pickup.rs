@@ -238,7 +238,7 @@ unsafe fn clear_pad(image: usize, model: u64) -> Result<[f32; 4], &'static str> 
 unsafe fn clear_berth(image: usize, spec: u32) -> Result<[f32; 4], &'static str> {
     let y = QUAY[1] + BERTH_NORTH;
     let near = rooms::yacht::water::half_width(spec) + 1.5;
-    (0..).map(|i| near + 0.75 * i as f32).take_while(|d| *d < BERTH_FAR).chain([BERTH_FAR]).find_map(|d| {
+    (0..).map(|i| near + 0.5 * i as f32).take_while(|d| *d < BERTH_FAR).chain([BERTH_FAR]).find_map(|d| {
         // SAFETY: by contract, as `clear_pad`.
         let top = unsafe { rooms::yacht::water::free_berth(image, spec, QUAY[0] + d, y, 0.) }?;
         tracing::info!("hangar: berth {d:.2} m from the jetty's middle, water at {top:.2}");
