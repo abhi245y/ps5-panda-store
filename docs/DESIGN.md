@@ -43,7 +43,7 @@ lets the game go on.
 - **A task moves** (`shoprooms::held_task`): the game's scripts make an object by a task, and the task lies in memory that is tidied up
   while it runs. The pin is a strong handle: it keeps the task, but not its place. (The game also has weak handles, which keep nothing.)
   A pin belongs to the script context of the worker thread it was made on, and a script's next call can come from another worker.
-  **Rule for new code:** ask the pin's entry for the place before each look, never keep the address, ask it and give it back only in its
+  **Rule for new code:** `start_task` and `ended` do all of this; where they do not fit, ask the pin's entry for the place before each look, never keep the address, ask it and give it back only in its
   own context, and look at the model of the object a task names before it is moved or deleted.
 - **A piece is filed under its room** (`shoprooms::misfiled`): the game files an object by its point after each move. A point at a wall or in
   the floor can count as outdoors, and then the object is drawn from a few sides only. So a home's piece is made a little nearer the

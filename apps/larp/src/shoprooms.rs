@@ -777,6 +777,73 @@ fn held_task(context: usize, pin: u32) -> Option<usize> {
     held_at(read_u64(entry)?)
 }
 
+/// Starts one of the game's creations, `make` with `cells`, as the program `native` does, and pins its task in the same
+/// moment: the task and its holder, whose first 8 bytes are the game's. The last cell says on the PS5 which script
+/// context the pin belongs to. None when no task of that program came back.
+///
+/// # Safety
+/// As `call`, on the maker thread, with the cells that `make` takes.
+unsafe fn start_task(image: usize, native: usize, make: Addr, cells: &[u64]) -> Option<(usize, [u64; 4])> {
+    let start = || {
+        // SAFETY: by contract.
+        let task = unsafe { call(image + make, cells) }[0] as usize;
+        if task == 0 {
+            return None;
+        }
+        let mut holder = [0u64; 4];
+        // SAFETY: by contract.
+        let pin: extern "C" fn(*mut u64, u64) = unsafe { std::mem::transmute(crate::modaddr::function(image + TASK_PIN)) };
+        pin(holder.as_mut_ptr(), task as u64);
+        if holder[0] as u32 == 0 {
+            return None;
+        }
+        if !(native..native.saturating_add(0x400_0000)).contains(&(read_u64(task).unwrap_or(0) as usize)) {
+            // SAFETY: by contract; pinned just now.
+            unsafe { crate::shop::unpin(image + TASK_UNPIN, &mut holder) };
+            return None;
+        }
+        #[cfg(feature = "ps5")]
+        {
+            holder[3] = script_context(image) as u64;
+        }
+        Some((task, holder))
+    };
+    // SAFETY: by contract.
+    unsafe { with_program(image, native, start) }.flatten()
+}
+
+/// The last look at a task of [`start_task`]: its block once it has ended (+0x12 says 5, 6 or 7), or as it is when
+/// `late`. The pin is given back with that, so do not ask again. None: ask again on a later tick.
+///
+/// # Safety
+/// As `call`, on the script thread that made it.
+unsafe fn ended(image: usize, task: usize, holder: &[u64; 4], late: bool) -> Option<Vec<u8>> {
+    let over = |b: &Vec<u8>| late || b.get(0x12).is_some_and(|s| (5..=7).contains(s));
+    let give_back = || {
+        let mut h = *holder;
+        // SAFETY: by contract.
+        unsafe { crate::shop::unpin(image + TASK_UNPIN, &mut h) };
+    };
+    #[cfg(feature = "ps5")]
+    return {
+        let _ = task;
+        crate::shop::in_one_go(|| {
+            let here = script_context(image);
+            let b = (here as u64 == holder[3]).then(|| held_task(here, holder[0] as u32)).flatten().and_then(|t| read(t, 0x40)).filter(over)?;
+            give_back();
+            Some(b)
+        })
+        // (Late, and another worker's turn: the pin stays, and so does the task.)
+        .or_else(|| late.then(|| vec![0; 0x40]))
+    };
+    #[cfg(not(feature = "ps5"))]
+    {
+        let b = read(task, 0x40).or_else(|| late.then(|| vec![0; 0x40])).filter(over)?;
+        give_back();
+        Some(b)
+    }
+}
+
 /// The table that a pin's entry is in.
 #[cfg(feature = "ps5")]
 fn held_table(context: usize, pin: u32) -> usize {

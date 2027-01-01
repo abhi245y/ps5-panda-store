@@ -126,6 +126,11 @@ fn lower(name: &str) -> String {
     c.next().map_or_else(String::new, |f| f.to_lowercase().collect::<String>() + c.as_str())
 }
 
+/// People are hired, things are bought.
+fn hired(group: &str) -> bool {
+    group == "staff" || group.starts_with("staff:")
+}
+
 fn pack(group: &str) -> Option<&'static Pack> {
     PACKS.iter().find(|p| p.group == group)
 }
@@ -202,10 +207,10 @@ fn parts(key: u32) -> Option<(usize, &'static crate::shopentry::Way, &'static st
     Some((i, w, group))
 }
 
-/// Whether the pack of `group` is listed here. Not on the PS5 yet: people at home, the snack machine's menu, and the
+/// Whether the pack of `group` is listed here. Not on the PS5 yet: the snack machine's menu, and the
 /// exercises, for which three of the game's functions must answer for the mod's pieces.
 fn listed(home: u32, group: &str) -> bool {
-    let later = cfg!(feature = "ps5") && (group.starts_with("staff") || group.starts_with("workout:") || group == "snacks");
+    let later = cfg!(feature = "ps5") && (group.starts_with("workout:") || group == "snacks");
     !later && pack_in(home, group).is_some()
 }
 
@@ -306,17 +311,14 @@ pub(crate) fn live() -> (Vec<(u32, menu::Live)>, Vec<u32>) {
         let l = if crate::shoprooms::gym_unavailable(group) {
             menu::Live { button: Some(p.name.to_owned()), tag: Some("Unavailable".into()), disabled: true, ..Default::default() }
         } else if crate::shoprooms::has_fixture(w.key, group) {
-            let tag = match group { "staff:butler" => "Hired", _ => "Installed" };
+            let tag = if hired(group) { "Hired" } else { "Installed" };
             menu::Live { button: Some(p.name.to_owned()), tag: Some(tag.into()), disabled: true, ..Default::default() }
         } else if let Some(why) = blocked(w.key, p) {
             menu::Live { button: Some(format!("{}: {why}", p.name)), tag: Some(money(i64::from(price(w.key, p)))), disabled: true, ..Default::default() }
         } else {
             let cost = price(w.key, p);
-            let verb = if cost == 0 { "Add" } else { "Buy" };
-            let button = match group {
-                "staff:butler" => "Hire butler".to_owned(),
-                _ => format!("{verb} {}", lower(p.name)),
-            };
+            let verb = if hired(group) { "Hire" } else if cost == 0 { "Add" } else { "Buy" };
+            let button = format!("{verb} {}", lower(p.name));
             let amount = if cost == 0 { "No charge".to_owned() } else { money(i64::from(cost)) };
             menu::Live { button: Some(button), price: Some(amount), ..Default::default() }
         };
@@ -435,6 +437,8 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
     tracing::info!("packs: {} bought for {} for {} (cash {} -> {})", p.name, w.name, money(i64::from(cost)), money(o.before), money(o.after));
     menu::status(if group == "staff:butler" {
         format!("Butler hired for {}. He waits in the gym.", money(i64::from(cost)))
+    } else if hired(group) {
+        format!("Hired the {} for {} for {}.", lower(p.name), w.name, money(i64::from(cost)))
     } else {
         format!("Bought the {} for {} for {}.", lower(p.name), w.name, money(i64::from(cost)))
     });
@@ -492,8 +496,8 @@ mod tests {
     #[test]
     fn the_ps5_sells_what_only_stands_there() {
         let sold: Vec<String> = rows().into_iter().filter(|e| sold(e.key)).map(|e| e.name).collect();
-        assert!(!sold.iter().any(|n| ["kettlebell", "treadmill", "bench press", "housekeeper", "room service", "cook", "butler", "snack"].iter().any(|w| n.contains(w))), "{sold:?}");
-        for n in ["Star Point House: wardrobe", "Key Lento House: fridge", "Vice Seven Condo: TV", "Domestic Timbers Garage: tool cabinet", "Bayside Apartment: rugs and plants"] {
+        assert!(!sold.iter().any(|n| ["kettlebell", "treadmill", "bench press", "snack"].iter().any(|w| n.contains(w))), "{sold:?}");
+        for n in ["Star Point House: wardrobe", "Key Lento House: fridge", "Vice Seven Condo: TV", "Domestic Timbers Garage: tool cabinet", "Bayside Apartment: rugs and plants", "Key Lento House: housekeeper", "Vice Seven Condo: cook"] {
             assert!(sold.iter().any(|s| s.trim_start().starts_with(n)), "{n}: {sold:?}");
         }
         // The trailer has nothing but the kettlebell: no empty page.

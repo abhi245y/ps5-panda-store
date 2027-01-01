@@ -12,9 +12,9 @@ pub(super) const SPOTS: [super::Post; 52] = [
     // Gellhorn Motor Lodge, same layout.
     super::pet(0x504d_4803, super::CAT, [-5356.33, 3462.94, 65.80, 35.00]),
     super::pet(0x504d_4803, super::DOG, [-5356.28, 3465.29, 65.80, 153.00]),
-    // Key Lento House, east wall and foot of bed.
+    // Key Lento House, the living room, and the corner by the back door (its bed fills the bedroom).
     super::pet(0x2bfc_1c7d, super::CAT, [-2343.96, -5571.82, 3.44, 54.00]),
-    super::pet(0x2bfc_1c7d, super::DOG, [-2352.07, -5563.60, 3.44, 184.00]),
+    super::pet(0x2bfc_1c7d, super::DOG, [-2350.87, -5564.10, 3.44, 184.00]),
     // Watson Bay House, flanking the landing.
     super::pet(0x398a_64a7, super::CAT, [-4582.36, -2930.76, 5.23, 230.00]),
     super::pet(0x398a_64a7, super::DOG, [-4579.04, -2932.89, 5.23, 45.00]),

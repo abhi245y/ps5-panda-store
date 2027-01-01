@@ -12,7 +12,7 @@
 
 use std::sync::Mutex;
 
-use super::{Rooms, call, mm3, place, read, token_of, u64_at, unplace, with_program, TASK_PIN, TASK_UNPIN};
+use super::{Rooms, call, ended, mm3, place, token_of, u64_at, unplace, TASK_PIN, TASK_UNPIN};
 use crate::modaddr::{Addr, vise};
 
 /// When a post is staffed: while he is in the home's room, or while he is
@@ -504,16 +504,12 @@ pub(super) unsafe fn tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64) {
         // Let go: posts no longer wanted.
         let mut kept = Vec::new();
         for mut st in std::mem::take(&mut *staff) {
-            // Let a pending pet request complete, even on a quick exit. The
+            // Let a pending request complete, even on a quick exit. The
             // next pass then deletes its handle instead of orphaning a pet.
             let p = &POSTS[st.post];
-            if (want.contains(&st.post) && !st.redo && st.variant == p.variant(&slots)) || (st.task.is_some() && p.is_pet()) {
+            if (want.contains(&st.post) && !st.redo && st.variant == p.variant(&slots)) || st.task.is_some() {
                 kept.push(st);
                 continue;
-            }
-            if let Some((_, holder, _)) = st.task.take() {
-                let mut h = holder;
-                crate::shop::unpin(image + TASK_UNPIN, &mut h);
             }
             let old = st.entity;
             if old != [0; 2] && match st.variant {
@@ -546,12 +542,9 @@ pub(super) unsafe fn tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64) {
             let p = &POSTS[st.post];
             let who = st.variant.map_or(p.who,shoppets::name);
             if let Some((task, holder, since)) = st.task {
-                let Some(b) = read(task, 0x40) else { continue };
-                let status = b.get(0x12).copied().unwrap_or(0);
-                if status == 5 || status == 6 || status == 7 || now > since + 30_000 {
+                if let Some(b) = ended(image, task, &holder, now > since + 30_000) {
+                    let status = b[0x12];
                     let e = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
-                    let mut h = holder;
-                    crate::shop::unpin(image + TASK_UNPIN, &mut h);
                     st.task = None;
                     if e[0] != 0 && call(image + DOES_EXIST, &[e[0], e[1]])[0] & 0xff != 0 {
                         st.entity = e;
@@ -704,10 +697,16 @@ pub(super) unsafe fn tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64) {
             let index = s.pet_search.candidate(p, id, now)?;
             // Every route, including switching animals and remakes, passes here.
             let at = space::check(image, me, s, &staff, p, id, index, now);
-            if at.is_none() && index == 24 {
-                tracing::info!("home pet: no clear spot for {} in {:08x}, retry later", shoppets::name(id), p.home);
+            if index == 0 {
+                s.pet_search.refused.clear();
             }
-            at.map(|at| (i, at))
+            if let Err(why) = at {
+                s.pet_search.refused.push(why);
+                if index == 24 {
+                    tracing::info!("home pet: no clear spot for {} in {:08x}, retry later: {}", shoppets::name(id), p.home, s.pet_search.refused.join(", "));
+                }
+            }
+            at.ok().map(|at| (i, at))
         }) else { return };
         let p = &POSTS[post];
         let variant = p.variant(&slots);
@@ -722,7 +721,7 @@ pub(super) unsafe fn tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64) {
 /// Start one staff request at foot height, with a heading in degrees.
 ///
 /// # Safety
-/// On the maker thread. The caller must unpin a returned task exactly once.
+/// On the maker thread. The caller asks for a returned task with `ended`, until it says so.
 pub(super) unsafe fn ask(image: usize, maker: super::Maker, model: u64, at: [f32; 4]) -> Option<(usize, [u64; 4])> {
     if !super::spawn_allowed(image) || image + TASK_PIN == 0 || image + TASK_UNPIN == 0 {
         return None;
@@ -731,30 +730,12 @@ pub(super) unsafe fn ask(image: usize, maker: super::Maker, model: u64, at: [f32
     let q = place([at[0], at[1], at[2]]);
     // The task's heading cell takes radians (run 735).
     let cells = [model, q[0], q[1], f(at[3].to_radians()), 0, 1, 0, 0, 0, 1, 0, 0, u64::from(token)];
-    unsafe {
-        let mut holder = [0u64; 4];
-        let task = with_program(image, maker.native, || {
-            let t = call(image + CREATE_PED, &cells)[0] as usize;
-            if t != 0 {
-                let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
-                pin(holder.as_mut_ptr(), t as u64);
-            }
-            t
-        })
-        .unwrap_or(0);
-        if task == 0 || holder[0] as u32 == 0 {
-            tracing::warn!("staff: model {model:#x} not asked (task {task:#x})");
-            return None;
-        }
-        // As for bodyguards, only poll a Task<Ped> from the Native module.
-        let header = super::read_u64(task).unwrap_or(0) as usize;
-        if !(maker.native..maker.native.saturating_add(0x400_0000)).contains(&header) {
-            crate::shop::unpin(image + TASK_UNPIN, &mut holder);
-            tracing::warn!("staff: unexpected task type for model {model:#x}");
-            return None;
-        }
-        Some((task, holder))
+    // As for bodyguards, only a Task<Ped> from the Native module is polled.
+    let task = unsafe { super::start_task(image, maker.native, CREATE_PED, &cells) };
+    if task.is_none() {
+        tracing::warn!("staff: model {model:#x} not asked");
     }
+    task
 }
 
 #[cfg(test)]

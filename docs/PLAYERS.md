@@ -12,12 +12,14 @@ This is an early test version, so errors can happen. Please keep your own backup
 - Buy garages. There are 17.
 - Buy homes. There are 26. Nine of them open by their own doors. At the others you hold Triangle at the door.
 - Furnish your homes. The mod tidies a home up and puts furniture in. Open a home of yours in the menu, then "Customize", to buy more: depending on the home a fridge (hold Triangle to eat), a wardrobe to change clothes, a TV, or rugs and plants at no charge. Two garages, Domestic Timbers and 7th Avenue, sell shelves and tools. Go in by holding Triangle at the door: only then is the furniture there.
+- Hire people for your homes, on the same "Customize" page: a housekeeper, and in some homes a cook or a butler. Hold Triangle beside them for a meal.
+- Buy pets for your homes, on the Pets page: dogs and cats for every home, other animals for the larger ones. They stay calm, also the wild ones.
 - Buy businesses that earn money for every day of the game. There are 14. You can collect the money at the place by holding Triangle.
 - Buy PandaMart itself, if you have $500,000,000 of story money. It pays into BuckMe for every full day of the game.
 
 ## What has been tried
 
-On a PS5 these have worked: buying cars, garages, 24 homes, three businesses and three business upgrades at the exact price; cars, garages and homes still there after a restart; calling the bought car with the phone; the businesses' money after each night, and collecting the rest at the place; buying PandaMart itself, its daily money, and still owning it with the full balance after a restart (tried once, on a finished save); going into 24 homes and one garage; the furniture in 11 homes and one garage; buying five pieces of furniture at the exact price, still there after a restart; the menu.
+On a PS5 these have worked: buying cars, garages, 24 homes, three businesses and three business upgrades at the exact price; cars, garages and homes still there after a restart; calling the bought car with the phone; the businesses' money after each night, and collecting the rest at the place; buying PandaMart itself, its daily money, and still owning it with the full balance after a restart (tried once, on a finished save); going into 24 homes and one garage; the furniture in 11 homes and one garage; buying five pieces of furniture at the exact price, still there after a restart; a housekeeper and a cook; a dog, a cat, a bird and a coyote in two homes; the menu.
 
 Our finished save already owned Watson Bay House and Pegassi Penthouse before the mod was used. So buying them is not tried. Going into Watson Bay House by the mod's line works; the penthouse's is not tried. Also not tried: most garages, and 11 of the 14 businesses. Motorbikes and service vehicles are not tried either. The tests pressed the buttons with a program, not with a real controller.
 
@@ -31,7 +33,7 @@ On 28 December 2026, our test PS5 (system software 13.00) crashed once after the
 
 ## Not in this version
 
-The app on the game's own phone, gym equipment, snack machines, staff, pets, guards, services, boats, aircraft, building your own house and a button that sets a waypoint. The markers on the map show you the places.
+The app on the game's own phone, gym equipment, snack machines, guards, services, boats, aircraft, building your own house and a button that sets a waypoint. The markers on the map show you the places.
 
 ## What you need
 

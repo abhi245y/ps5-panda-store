@@ -70,7 +70,7 @@
 //! 0x96853611, 0x5A3D8325 and 0x32A87BF6) and the plate's 8 bytes at the
 //! vehicle's mod component +0x508: refs\vise vehicle-paints-cosmetics [C].
 
-use super::{call, dims, mm3, place, read, script_pool, token_of, u32_at, u64_at, unplace, with_program, Rooms, RESERVE_FOR_GAME, TASK_PIN, TASK_UNPIN};
+use super::{call, dims, mm3, place, read, script_pool, token_of, u32_at, u64_at, unplace, Rooms, RESERVE_FOR_GAME, TASK_PIN, TASK_UNPIN};
 use crate::modaddr::{Addr, internal, vise};
 use std::sync::Mutex;
 
@@ -438,40 +438,22 @@ pub(super) unsafe fn start_vehicle(image: usize, native: usize, key: u64, at: [f
     let token = token_of(native, VEHICLE_TASK)?;
     let q = place([at[0], at[1], at[2] + 0.5]);
     let cells: Vec<u64> = vec![key, 0, 0, 0xffff_ffff_0000_0000, q[0], q[1], f(at[3].to_radians()), 0x1_0100, 0, 1, 0xbf80_0000_0000_0000, 0, 0, u64::from(token)];
-    let mut holder = [0u64; 4];
     // SAFETY: by contract: the title's creation native with the cells its own
     // calls pass (shopphotos.rs), the task pinned until polled done.
-    let task = unsafe {
-        with_program(image, native, || {
-            let r = call(image + CREATE_VEHICLE, &cells);
-            let task = r[0] as usize;
-            if task != 0 {
-                let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
-                pin(holder.as_mut_ptr(), task as u64);
-            }
-            task
-        })
-    }
-    .unwrap_or(0);
-    let header = super::read_u64(task).unwrap_or(0) as usize;
-    let typed = (native..native + 0x400_0000).contains(&header);
-    (task != 0 && holder[0] as u32 != 0 && typed).then_some((task, holder))
+    unsafe { super::start_task(image, native, CREATE_VEHICLE, &cells) }
 }
 
 /// A task polled: None while it runs; Some(entity or zeros, status) when done.
 ///
 /// # Safety
 /// As `call`; `task` pinned by `holder`, unpinned here when done.
-pub(super) unsafe fn poll(image: usize, task: usize, holder: &mut [u64; 4], since: u64, now: u64) -> Option<([u64; 2], u8)> {
-    let b = read(task, 0x40)?;
-    let status = b.get(0x12).copied().unwrap_or(0);
-    if !(status == 5 || status == 6 || status == 7 || now > since + 30_000) {
-        return None;
-    }
+pub(super) unsafe fn poll(image: usize, task: usize, holder: &[u64; 4], since: u64, now: u64) -> Option<([u64; 2], u8)> {
+    // SAFETY: by contract.
+    let b = unsafe { super::ended(image, task, holder, now > since + 30_000) }?;
+    let status = b[0x12];
     let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
     // SAFETY: by contract.
     unsafe {
-        crate::shop::unpin(image + TASK_UNPIN, holder);
         let exists = entity[0] != 0 && call(image + DOES_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
         Some((if exists { entity } else { [0; 2] }, status))
     }

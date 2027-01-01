@@ -829,15 +829,14 @@ impl Visit {
             return;
         }
         req.cancelled |= g.leaving(self.site, reset, roster);
-        let bytes = read(req.task, 0x40);
-        let Some((ped, status)) = completion(bytes.as_deref(), now.saturating_sub(g.since)) else {
+        let age = now.saturating_sub(g.since);
+        // SAFETY: on the creating maker, which the check above made sure of.
+        let bytes = unsafe { super::ended(image, req.task, &req.holder, age >= TASK_TIMEOUT_MS) };
+        let Some((ped, status)) = bytes.and_then(|b| completion(Some(&b), age)) else {
             self.pending = Some(req);
             return;
         };
         unsafe {
-            // staff::ask checked the unpin address. The slot has been taken
-            // on the creating maker, so each completion is unpinned once.
-            crate::shop::unpin(image + super::TASK_UNPIN, &mut req.holder);
             if ped[0] == 0 || ped == me || !staff::our_ped(image, ped, g.model) {
                 self.ask_after = now + 4000;
                 tracing::warn!(

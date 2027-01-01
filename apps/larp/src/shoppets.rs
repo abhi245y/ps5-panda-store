@@ -34,6 +34,11 @@ pub(crate) fn is_ours(key: u32) -> bool {
     key & 0xffff_0000 == BASE
 }
 
+/// Whether `key` buys a pet for a home: a button of a pet's page, not the page.
+pub(crate) fn sold(key: u32) -> bool {
+    is_ours(key) && key & 0xffff_ff00 != PAGE
+}
+
 fn eligible(w: &Way, id: usize) -> bool {
     if !is_home(w) {
         return false;
@@ -300,6 +305,8 @@ pub(crate) fn live() -> (Vec<(u32, menu::Live)>, Vec<u32>) {
                 if pets.selected(id) {
                     l.disabled = true;
                     l.tag = Some("At home".into());
+                    // Said at the top too: what cannot be pressed stands below all the homes' buttons.
+                    page.lines.push(format!("At home in {}.", w.name));
                 } else if s.pending.as_ref().is_some_and(|p| p.key == key) {
                     l.disabled = true;
                     l.tag = Some("Pending".into());
