@@ -12,8 +12,8 @@ This is an early test version, so errors can happen. Please keep your own backup
 - Buy garages. There are 17.
 - Buy homes. There are 26. Nine of them open by their own doors. At the others you hold Triangle at the door.
 - Furnish your homes. The mod tidies a home up and puts furniture in. Open a home of yours in the menu, then "Customize", to buy more: depending on the home a fridge (hold Triangle to eat), a wardrobe to change clothes, a TV, or rugs and plants at no charge. Two garages, Domestic Timbers and 7th Avenue, sell shelves and tools. Go in by holding Triangle at the door: only then is the furniture there.
-- Hire people for your homes, on the same "Customize" page: a housekeeper, and in some homes a cook or a butler. Hold Triangle beside them for a meal.
-- Buy pets for your homes, on the Pets page: dogs and cats for every home, other animals for the larger ones. They stay calm, also the wild ones.
+- Hire people for your homes, on the same "Customize" page: a housekeeper, and in some homes a cook or a butler. Hold Triangle beside them for a meal. Where you have both, the cook serves it and the housekeeper tidies up.
+- Buy pets for your homes, on the Pets page: dogs and cats for the homes you enter by holding Triangle, other animals for the larger of them. They stay calm, also the wild ones.
 - Buy businesses that earn money for every day of the game. There are 14. You can collect the money at the place by holding Triangle.
 - Buy PandaMart itself, if you have $500,000,000 of story money. It pays into BuckMe for every full day of the game.
 

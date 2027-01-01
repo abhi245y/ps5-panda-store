@@ -1515,7 +1515,7 @@ fn act_on(act: u32) {
                         shop::ask(x.key);
                         let mut what = tr(&x.label);
                         // (A name keeps its capitals: a pet's buttons are the homes.)
-                        if !what.split(' ').skip(1).any(|w| w.starts_with(char::is_uppercase)) {
+                        if !what.chars().skip(1).any(char::is_uppercase) {
                             what = what.to_lowercase();
                         }
                         if let Some(v) = &x.value {

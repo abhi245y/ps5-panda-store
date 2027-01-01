@@ -813,6 +813,26 @@ unsafe fn start_task(image: usize, native: usize, make: Addr, cells: &[u64]) -> 
     unsafe { with_program(image, native, start) }.flatten()
 }
 
+/// Pins of tasks that were given up on while another script context had its turn.
+#[cfg(feature = "ps5")]
+static LATE: Mutex<Vec<[u64; 4]>> = Mutex::new(Vec::new());
+
+/// Gives back what belongs to the context `here`, whose turn it is.
+///
+/// # Safety
+/// As `call`, on a script thread of `here`.
+#[cfg(feature = "ps5")]
+unsafe fn give_back_late(image: usize, here: usize) {
+    LATE.lock().unwrap_or_else(|e| e.into_inner()).retain_mut(|h| {
+        let mine = here != 0 && h[3] == here as u64;
+        if mine && held_task(here, h[0] as u32).is_some() {
+            // SAFETY: by contract.
+            unsafe { crate::shop::unpin(image + TASK_UNPIN, h) };
+        }
+        !mine
+    });
+}
+
 /// The last look at a task of [`start_task`]: its block once it has ended (+0x12 says 5, 6 or 7), or as it is when
 /// `late`. The pin is given back with that, so do not ask again. None: ask again on a later tick.
 ///
@@ -830,13 +850,18 @@ unsafe fn ended(image: usize, task: usize, holder: &[u64; 4], late: bool) -> Opt
         let _ = task;
         crate::shop::in_one_go(|| {
             let here = script_context(image);
+            // SAFETY: by contract.
+            unsafe { give_back_late(image, here) };
             let b = (here as u64 == holder[3]).then(|| held_task(here, holder[0] as u32)).flatten()
                 .and_then(|t| read(t, 0x40).or_else(|| late.then(|| vec![0; 0x40]))).filter(over)?;
             give_back();
             Some(b)
         })
-        // (Late, and another worker's turn: the pin stays, and so does the task.)
-        .or_else(|| late.then(|| vec![0; 0x40]))
+        // (Late, and another worker's turn: the pin goes back when its own is next.)
+        .or_else(|| late.then(|| {
+            LATE.lock().unwrap_or_else(|e| e.into_inner()).push(*holder);
+            vec![0; 0x40]
+        }))
     };
     #[cfg(not(feature = "ps5"))]
     {
