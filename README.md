@@ -41,6 +41,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | People who work in your home: a housekeeper and a cook were hired at the exact price. They work, walk about and give you a meal (hold Triangle beside them). Both were still there after a restart. |
 | Pets: a dog, a cat, a bird and a coyote were bought at the exact price for two homes. They stay calm, and were still there after a restart. |
 | Bodyguards: all three kinds were hired at the exact price, and a day's wage was taken. They follow you, ride in your car and fight attackers: one guard alone won two of three fights, two guards together won both of theirs. A hired guard was still there after a restart. |
+| Bribes: "Clear wanted level" took exactly $10,000 for two stars, three times, once with real police behind the player. "Police look away" took exactly $25,000, a new wanted level did not last while it ran, and it ended with a message after five minutes. |
 | A save that does not own a home keeps its door locked. This was tried with two homes. |
 | The menu shows prices, details and photographs. It answers a button as fast as the game's own menu. The markers show on the map. |
 
@@ -61,7 +62,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | --- |
 | The app on the game's own phone. |
 | A bought car does not stand in its garage. Call it by phone. |
-| The services: clearing a wanted level, paying the police to look away. |
+| The service "Clear the road". It needs a waypoint. |
 | Exercises at gym equipment, and the snack machine. They are not on sale. |
 | Boats and aircraft. |
 | Building a house. |

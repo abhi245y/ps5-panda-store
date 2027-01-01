@@ -1977,6 +1977,8 @@ pub(crate) unsafe fn how_many(image: usize, inventory: u32, key: u32) -> Option<
         Some(crate::shoppacks::has(key))
     } else if crate::shoppets::sold(key) {
         Some(crate::shoppets::has(key))
+    } else if crate::shoprooms::bribes::is_ours(key) {
+        Some(false) // nothing stays
     } else if crate::shopentry::is_deed(key) {
         Some(crate::shopentry::owned(key))
     } else if key == med::KEY {
@@ -2327,7 +2329,7 @@ pub(crate) fn own_home(key: u32) -> bool {
 pub(crate) fn sells(key: u32) -> bool {
     road_vehicle(key) || own_garage(key) || own_home(key) || crate::business::is_business(key)
         || crate::business::upgrades::of_business(key) || crate::shoppacks::sold(key) || crate::shoppets::sold(key)
-        || crate::shoprooms::guards::fee_of(key).is_some()
+        || crate::shoprooms::guards::fee_of(key).is_some() || crate::shoprooms::bribes::sold(key)
 }
 
 /// What the PS5's menu lists at all: what it sells, the page a business's upgrades are on, a home's or garage's page
@@ -2799,7 +2801,7 @@ fn buy_now(now: u64) {
                     return;
                 }
                 if crate::shoprooms::bribes::is_ours(key) {
-                    crate::shoprooms::bribes::ask(key);
+                    crate::shoprooms::bribes::ask(key, who(image));
                     return;
                 }
                 if crate::business::upgrades::is_ours(key) {

@@ -20,7 +20,8 @@
 
 use crate::modaddr::{Addr, vise};
 use crate::shopconfig::{self as cfg, K};
-use crate::shopmoney::{Ask, money};
+use crate::shop::Charge;
+use crate::shopmoney::money;
 use crate::shopprompt::Source;
 use larp_hle::settings::shop as menu;
 use std::sync::Mutex;
@@ -39,8 +40,6 @@ const SET_MAX_WANTED: Addr = vise::PLAYER::SET_MAX_WANTED_LEVEL;
 const GET_MAX_WANTED: Addr = vise::PLAYER::GET_MAX_WANTED_LEVEL;
 /// SET_POLICE_IGNORE_PLAYER (ped 2, bool) (vise: toggles CWanted+0x10 bit 11).
 const POLICE_IGNORE: Addr = vise::PLAYER::SET_POLICE_IGNORE_PLAYER;
-/// GET_INVENTORY_ID_FROM_PED (ped 2): the money's inventory.
-const INVENTORY_ID_FROM_PED: Addr = vise::INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED;
 
 /// The rows' keys ("BR").
 pub(crate) const CLEAR: u32 = 0x4252_0001;
@@ -356,8 +355,9 @@ struct State {
     /// The wanted level and the title's objective, as last read.
     stars: i32,
     objective: bool,
-    asked: Option<u32>,
-    job: Option<(u64, Job)>,
+    /// The row, and who pressed (`shop::who`).
+    asked: Option<(u32, [u64; 3])>,
+    job: Option<(Charge, Job)>,
     /// The look-away: when it ends, and the ceiling to put back.
     look: Option<(Instant, i32)>,
     lines: Vec<String>,
@@ -445,6 +445,18 @@ impl State {
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
+/// What the PS5's menu sells of them, with the part that does it. Not the road: it needs a waypoint and makes cars of its own.
+#[cfg(feature = "ps5")]
+pub(crate) fn sold(key: u32) -> bool {
+    matches!(key, CLEAR | LOOK) && crate::shop::named("shoprooms::bribes")
+}
+
+/// A price is on its way, or its end is not looked at yet.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) fn paying() -> bool {
+    STATE.try_lock().map_or(true, |g| g.as_ref().is_some_and(|s| s.job.is_some()))
+}
+
 /// The rows for the catalogue.
 pub(crate) fn rows() -> Vec<menu::Entry> {
     vec![
@@ -528,14 +540,14 @@ pub(crate) fn live() -> Vec<(u32, menu::Live)> {
 }
 
 /// A row's button pressed (the phone): handled on the next tick.
-pub(crate) fn ask(key: u32) {
+pub(crate) fn ask(key: u32, who: [u64; 3]) {
     let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let s = g.get_or_insert_with(State::new);
     if !crate::modsave::ready() {
         menu::status("Nothing done. Wait until the game has loaded.");
         return;
     }
-    s.asked = Some(key);
+    s.asked = Some((key, who));
 }
 
 /// On the shop's hook (the title's script thread, inside a native call):
@@ -582,7 +594,7 @@ pub(crate) fn tick(image: usize, original: usize) {
         // The map marker and its distance.
         let pos = unplace(&call(image + GET_COORDS, &[me[0], me[1], 1]));
         s.airport.update(image, [me[0], me[1]], pos, stars, score, incident, s.objective);
-        s.waypoint = if call(image + IS_WAYPOINT, &[])[0] & 0xff != 0 {
+        s.waypoint = if !cfg!(feature = "ps5") && call(image + IS_WAYPOINT, &[])[0] & 0xff != 0 {
             let w = call(image + WAYPOINT_COORDS, &[]);
             let to = [w[0] as u32, (w[0] >> 32) as u32, w[1] as u32].map(f32::from_bits);
             to.iter().all(|c| c.is_finite() && c.abs() < 1.0e6).then_some(to)
@@ -635,7 +647,7 @@ pub(crate) fn tick(image: usize, original: usize) {
             let gone = s.waypoint.is_none();
             if arrived || gone || Instant::now() >= end {
                 call(image + POLICE_IGNORE, &[me[0], me[1], 0]);
-                call(image + SET_MAX_WANTED, &[ceiling as u32 as u64]);
+                put_back(image, ceiling);
                 s.road = None;
                 BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).active = false;
                 tracing::info!("bribes: the road open again ({}); {} vehicles taken away; the wanted ceiling back to {ceiling}", if arrived { "arrived" } else if gone { "the marker removed" } else { "time" }, s.removed);
@@ -704,7 +716,7 @@ pub(crate) fn tick(image: usize, original: usize) {
             if Instant::now() >= end {
                 s.grace = None;
                 if ceiling >= 0 && !other {
-                    call(image + SET_MAX_WANTED, &[ceiling as u32 as u64]);
+                    put_back(image, ceiling);
                     call(image + POLICE_IGNORE, &[me[0], me[1], 0]);
                     tracing::info!("bribes: the clear's {} s to get away over; the wanted ceiling back to {ceiling} (reads {})", grace_secs(), call(image + GET_MAX_WANTED, &[])[0] as u32 as i32);
                 }
@@ -750,7 +762,7 @@ pub(crate) fn tick(image: usize, original: usize) {
         if let Some((end, ceiling)) = s.look {
             if Instant::now() >= end {
                 call(image + POLICE_IGNORE, &[me[0], me[1], 0]);
-                call(image + SET_MAX_WANTED, &[ceiling as u32 as u64]);
+                put_back(image, ceiling);
                 s.look = None;
                 tracing::info!("bribes: the look-away ended; the wanted ceiling back to {ceiling} (reads {})", call(image + GET_MAX_WANTED, &[])[0] as u32 as i32);
                 s.say("The police are watching again.".to_owned());
@@ -765,12 +777,18 @@ pub(crate) fn tick(image: usize, original: usize) {
             }
         }
         // A charge settled.
-        if let Some((ticket, job)) = s.job {
-            let Some(o) = crate::shopmoney::take(ticket) else { return };
+        if let Some((c, job)) = s.job {
+            let Some(o) = crate::shopmoney::take(c.ticket) else { return };
             s.job = None;
             if !o.charged() {
-                tracing::warn!("bribes: {job:?} not paid: {o:?}");
-                menu::status_args("Not paid: {0}. Nothing was taken.", &[&o.why()]);
+                tracing::warn!("bribes: {job:?} not paid");
+                if let Some(left) = c.give_back(&o) {
+                    menu::status(format!("Not paid: {}. Your {} is coming back.", o.why(), money(i64::from(left))));
+                } else if cfg!(feature = "ps5") && o.code == crate::shopmoney::NOT_SEEN {
+                    menu::status("Not paid. We asked the game to return your money but could not see if it did. Please check your balance.");
+                } else {
+                    menu::status_args("Not paid: {0}. Nothing was taken.", &[&o.why()]);
+                }
                 return;
             }
             match job {
@@ -793,7 +811,7 @@ pub(crate) fn tick(image: usize, original: usize) {
             return;
         }
         // An ask.
-        let Some(key) = s.asked.take() else { return };
+        let Some((key, asker)) = s.asked.take() else { return };
         let refuse = |why: &str| {
             tracing::info!("bribes: {key:#x} refused: {why}");
             menu::status(why.to_owned());
@@ -859,9 +877,8 @@ pub(crate) fn tick(image: usize, original: usize) {
             }
             return;
         }
-        let inventory = call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32;
-        match crate::shopmoney::start(image, inventory, Ask::Charge(price), "a bribe") {
-            Ok(ticket) => s.job = Some((ticket, job)),
+        match Charge::start(image, original, key, 0, price, asker, "a bribe") {
+            Ok(c) => s.job = Some((c, job)),
             Err(why) => menu::status_args("Not paid. {0}", &[&why]),
         }
     }
@@ -2375,10 +2392,62 @@ unsafe fn start_look(image: usize, me: [u64; 2], s: &mut State) {
     }
 }
 
+/// The wanted ceiling as it was. Where it is not our 0 any more the game has set its own since, as after a load.
+///
+/// # Safety
+/// As `call`, on the hook's script thread.
+unsafe fn put_back(image: usize, ceiling: i32) {
+    // SAFETY: by contract.
+    unsafe {
+        if call(image + GET_MAX_WANTED, &[])[0] as u32 == 0 {
+            call(image + SET_MAX_WANTED, &[ceiling as u32 as u64]);
+        }
+    }
+}
+
+/// The mod ends: whatever is held is given back now. Again on the next tick if the state is in use.
+///
+/// # Safety
+/// As `call`, on the hook's script thread.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn give_back(image: usize) {
+    let Ok(mut g) = STATE.try_lock() else { return };
+    let Some(s) = g.as_mut() else { return };
+    // SAFETY: by contract.
+    unsafe {
+        let me = crate::shop::who(image);
+        if me[..2] == [0, 0] {
+            return;
+        }
+        let held = [s.look.take(), s.grace.take(), s.road.take().map(|(end, _, c)| (end, c))];
+        if held.iter().all(Option::is_none) {
+            return;
+        }
+        if let Some((_, ceiling)) = held.into_iter().flatten().find(|h| h.1 >= 0) {
+            put_back(image, ceiling);
+        }
+        call(image + POLICE_IGNORE, &[me[0], me[1], 0]);
+        call(image + ACTION_IGNORED, &[me[0], me[1], 0]);
+        IGNORED_ON.store(false, std::sync::atomic::Ordering::Relaxed);
+        tracing::info!("bribes: the mod ends: the police are as before (ceiling {})", call(image + GET_MAX_WANTED, &[])[0] as u32 as i32);
+    }
+}
+
+/// Nothing is held that [`give_back`] would have to give back.
+#[cfg(feature = "ps5")]
+pub(crate) fn none_held() -> bool {
+    STATE.try_lock().is_ok_and(|g| g.as_ref().is_none_or(|s| s.look.is_none() && s.grace.is_none() && s.road.is_none()))
+}
+
 /// A load or a new session: the look-away ends without a trace (not saved).
 pub(crate) fn reset() {
     if let Ok(mut g) = STATE.lock() {
         if let Some(s) = g.as_mut() {
+            // Another world came before the payment's end was seen.
+            s.asked = None;
+            if let Some((c, _)) = s.job.take() {
+                c.cancelled("bribe");
+            }
             if s.look.is_some() {
                 tracing::info!("bribes: a load ends the look-away");
             }
