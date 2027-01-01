@@ -1868,6 +1868,78 @@ pub(crate) fn shown_name(key: u32) -> String {
     menu::catalog().iter().find(|e| e.key == key).map_or_else(|| format!("{key:#x}"), menu::shown)
 }
 
+/// The price of something the mod itself keeps (an upgrade, a home's furniture, a pet), being taken from `who`.
+#[derive(Clone, Copy)]
+pub(crate) struct Charge {
+    pub(crate) ticket: u64,
+    pub(crate) key: u32,
+    pub(crate) price: u32,
+    pub(crate) who: [u64; 3],
+}
+
+impl Charge {
+    /// Asks the game for `price`. `asker`: whose press it was. Err: why not, nothing is charged then. On the PS5 it is on
+    /// the disk before the first dollar (shopdue.rs), so `how_many` must know `key`.
+    ///
+    /// # Safety
+    /// As `call`; `original` is PLAYER_PED_ID's handler as it was.
+    pub(crate) unsafe fn start(image: usize, original: usize, key: u32, price: u32, asker: [u64; 3], purpose: &'static str) -> Result<Charge, String> {
+        // Only the part `buy` gives money back (shopdue.rs).
+        if cfg!(feature = "ps5") && !named("buy") {
+            return Err("Buying is switched off in the settings file.".into());
+        }
+        // This may be another moment of the game than the press. What is asked from here on is asked for this player;
+        // shopmoney::start refuses if the game has changed the player since.
+        // SAFETY: by contract; reads.
+        let who = unsafe { who(image) };
+        if cfg!(feature = "ps5") && (!may_pay(Some(asker), who) || !crate::modsave::ready()) {
+            tracing::warn!("shop charge: {key:#x} not started: another player or another save than at the press");
+            return Err("The game changed the player.".into());
+        }
+        // SAFETY: by contract; a native with no argument, then one with the ped.
+        let inventory = if cfg!(feature = "ps5") { who[2] as u32 } else {
+            unsafe {
+                let me = call(original, &[]);
+                call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32
+            }
+        };
+        // SAFETY: by contract.
+        #[cfg(all(feature = "ps5", feature = "split"))]
+        unsafe { crate::modsave::due::begin(image, inventory, key, price, 0) }?;
+        // The disk took its time: still the same player, not only the same inventory's number.
+        // SAFETY: by contract; reads.
+        if cfg!(feature = "ps5") && unsafe { self::who(image) } != who {
+            return Err("The game changed the player.".into());
+        }
+        // On the PS5 what cannot be charged in full goes back by the same receipts as a vehicle's price.
+        let purpose = if cfg!(feature = "ps5") { "a shop purchase" } else { purpose };
+        // SAFETY: by contract.
+        let ticket = unsafe { crate::shopmoney::start(image, inventory, crate::shopmoney::Ask::Charge(price), purpose) }?;
+        Ok(Charge { ticket, key, price, who })
+    }
+
+    /// `o` has not taken the whole price: the player is told, and what was taken and not put back is on its way to them.
+    pub(crate) fn refused(&self, name: &str, o: &crate::shopmoney::Outcome) {
+        tracing::warn!("shop charge: {name} ({:#x}) not charged: {o:?}", self.key);
+        if cfg!(feature = "ps5") && o.charged_some() {
+            let left = (-o.delta()).min(i64::from(self.price)) as u32;
+            owe(self.key, left, self.who);
+            menu::status(format!("The {name} not bought: {}. Your {} is coming back.", o.why(), crate::shopmoney::money(i64::from(left))));
+        } else if cfg!(feature = "ps5") && o.code == crate::shopmoney::NOT_SEEN {
+            menu::status(format!("The {name} was not bought. We asked the game to return your money but could not see if it did. Please check your balance."));
+        } else {
+            menu::status_args("The {0} not bought. {1}.", &[&name, &o.why()]);
+        }
+    }
+
+    /// Another world came before the payment's end was seen.
+    pub(crate) fn cancelled(&self, name: &str) {
+        if cfg!(feature = "ps5") {
+            menu::status(cancelled_name(&format!("the {name}"), self.price));
+        }
+    }
+}
+
 /// `whole`: every place where one could be was read to its end.
 #[cfg(all(feature = "ps5", feature = "split"))]
 pub(crate) struct Count {
@@ -1887,6 +1959,10 @@ pub(crate) unsafe fn how_many(image: usize, inventory: u32, key: u32) -> Option<
         Some(crate::business::has(key)?)
     } else if crate::business::upgrades::is_ours(key) {
         Some(crate::business::upgrades::has(key))
+    } else if crate::shoppacks::sold(key) {
+        Some(crate::shoppacks::has(key))
+    } else if crate::shoppets::sold(key) {
+        Some(crate::shoppets::has(key))
     } else if crate::shopentry::is_deed(key) {
         Some(crate::shopentry::owned(key))
     } else if key == med::KEY {
@@ -2236,15 +2312,15 @@ pub(crate) fn own_home(key: u32) -> bool {
 #[cfg(feature = "ps5")]
 pub(crate) fn sells(key: u32) -> bool {
     road_vehicle(key) || own_garage(key) || own_home(key) || crate::business::is_business(key)
-        || crate::business::upgrades::of_business(key) || crate::shoppacks::sold(key)
+        || crate::business::upgrades::of_business(key) || crate::shoppacks::sold(key) || crate::shoppets::sold(key)
 }
 
 /// What the PS5's menu lists at all: what it sells, the page a business's upgrades are on, a home's or garage's page
-/// for its own (only with the parts that sell and make the pieces), and the list of parked vehicles.
+/// for its own, the pets (both only with the parts that sell and make them), and the list of parked vehicles.
 #[cfg(feature = "ps5")]
 pub(crate) fn works(key: u32) -> bool {
     sells(key) || garage_ui::only_looks(key) || crate::business::upgrades::page_of(key).is_some_and(crate::business::is_business)
-        || crate::shoppacks::page_sells(key) && named("shoprooms") && named("shoppacks")
+        || named("shoprooms") && (crate::shoppacks::page_sells(key) && named("shoppacks") || crate::shoppets::is_ours(key) && named("shoppets"))
 }
 
 fn garage_eligible(key: u32) -> Result<(), String> {
@@ -2667,11 +2743,11 @@ fn buy_now(now: u64) {
                     return;
                 }
                 if crate::shoppets::is_ours(key) {
-                    crate::shoppets::ask(key);
+                    crate::shoppets::ask(key, who(image));
                     return;
                 }
                 if crate::shoppacks::is_ours(key) {
-                    crate::shoppacks::ask(key);
+                    crate::shoppacks::ask(key, who(image));
                     return;
                 }
                 if crate::business::is_privacy(key) {

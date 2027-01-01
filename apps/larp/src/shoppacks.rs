@@ -16,13 +16,13 @@
 //! ba1ca319-domestic-timbers-garage.txt) gets the same Customize page: its
 //! packs are the garage:* groups, and its free decor is a poster.
 
-use crate::modaddr::vise;
 use std::sync::Mutex;
 
 use larp_hle::settings::shop as menu;
 
 use crate::shopconfig::K;
-use crate::shopmoney::{Ask, money};
+use crate::shop::Charge;
+use crate::shopmoney::money;
 
 /// The packs' catalogue keys: 0x5041_0000 | home's way index << 8 | the
 /// group's bit (no item of the title's database has these: the shop's own
@@ -126,6 +126,11 @@ fn lower(name: &str) -> String {
     c.next().map_or_else(String::new, |f| f.to_lowercase().collect::<String>() + c.as_str())
 }
 
+/// People are hired, things are bought.
+fn hired(group: &str) -> bool {
+    group == "staff" || group.starts_with("staff:")
+}
+
 fn pack(group: &str) -> Option<&'static Pack> {
     PACKS.iter().find(|p| p.group == group)
 }
@@ -202,10 +207,10 @@ fn parts(key: u32) -> Option<(usize, &'static crate::shopentry::Way, &'static st
     Some((i, w, group))
 }
 
-/// Whether the pack of `group` is listed here. Not on the PS5 yet: people at home, the snack machine's menu, and the
+/// Whether the pack of `group` is listed here. Not on the PS5 yet: the snack machine's menu, and the
 /// exercises, for which three of the game's functions must answer for the mod's pieces.
 fn listed(home: u32, group: &str) -> bool {
-    let later = cfg!(feature = "ps5") && (group.starts_with("staff") || group.starts_with("workout:") || group == "snacks");
+    let later = cfg!(feature = "ps5") && (group.starts_with("workout:") || group == "snacks");
     !later && pack_in(home, group).is_some()
 }
 
@@ -306,17 +311,14 @@ pub(crate) fn live() -> (Vec<(u32, menu::Live)>, Vec<u32>) {
         let l = if crate::shoprooms::gym_unavailable(group) {
             menu::Live { button: Some(p.name.to_owned()), tag: Some("Unavailable".into()), disabled: true, ..Default::default() }
         } else if crate::shoprooms::has_fixture(w.key, group) {
-            let tag = match group { "staff:butler" => "Hired", _ => "Installed" };
+            let tag = if hired(group) { "Hired" } else { "Installed" };
             menu::Live { button: Some(p.name.to_owned()), tag: Some(tag.into()), disabled: true, ..Default::default() }
         } else if let Some(why) = blocked(w.key, p) {
             menu::Live { button: Some(format!("{}: {why}", p.name)), tag: Some(money(i64::from(price(w.key, p)))), disabled: true, ..Default::default() }
         } else {
             let cost = price(w.key, p);
-            let verb = if cost == 0 { "Add" } else { "Buy" };
-            let button = match group {
-                "staff:butler" => "Hire butler".to_owned(),
-                _ => format!("{verb} {}", lower(p.name)),
-            };
+            let verb = if hired(group) { "Hire" } else if cost == 0 { "Add" } else { "Buy" };
+            let button = format!("{verb} {}", lower(p.name));
             let amount = if cost == 0 { "No charge".to_owned() } else { money(i64::from(cost)) };
             menu::Live { button: Some(button), price: Some(amount), ..Default::default() }
         };
@@ -329,15 +331,28 @@ pub(crate) fn live() -> (Vec<(u32, menu::Live)>, Vec<u32>) {
 /// one in progress (its money ticket).
 struct State {
     generation: u64,
-    asked: Option<u32>,
-    job: Option<(u64, u32, u32)>,
+    /// The pack, and who pressed Buy (`shop::who`).
+    asked: Option<(u32, [u64; 3])>,
+    job: Option<Charge>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State { generation: 0, asked: None, job: None });
 
-/// The shop's menu asked for pack `key`: checked, then charged on the next
-/// tick of the script thread.
-pub(crate) fn ask(key: u32) {
+/// A price is on its way, or its end is not looked at yet.
+#[cfg(all(feature = "ps5", feature = "split"))]
+pub(crate) fn paying() -> bool {
+    STATE.try_lock().map_or(true, |s| s.job.is_some())
+}
+
+/// Whether the home or garage of pack `key` has it.
+#[cfg(feature = "ps5")]
+pub(crate) fn has(key: u32) -> bool {
+    parts(key).is_some_and(|(_, w, group)| crate::shoprooms::has_fixture(w.key, group))
+}
+
+/// The shop's menu asked for pack `key`: checked, then `who` is charged on
+/// the next tick of the script thread.
+pub(crate) fn ask(key: u32, who: [u64; 3]) {
     // The text panel's Customize row: what the home has and what it costs.
     if let Some(w) = customize_home(key) {
         let list: Vec<String> = crate::shoprooms::fixture_groups_of(w.key)
@@ -373,14 +388,11 @@ pub(crate) fn ask(key: u32) {
         return;
     }
     s.generation = crate::modsave::generation();
-    s.asked = Some(key);
+    s.asked = Some((key, who));
     if price(w.key, p) > 0 {
         menu::status_args("Paying {0} for the {1} in {2}.", &[&money(i64::from(price(w.key, p))), &lower(p.name), &w.name]);
     }
 }
-
-/// INVENTORY_ID_FROM_PED (ped 2 cells) -> the player's inventory.
-const INVENTORY_ID_FROM_PED: crate::modaddr::Addr = vise::INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED;
 
 /// Starts an asked purchase and settles a finished one (the shop's hook, on
 /// a script thread; `original` is PLAYER_PED_ID's handler as it was).
@@ -395,46 +407,50 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
     // A delayed ticket belongs to the save that ordered the upgrade.
     if !crate::modsave::ready() || s.generation != crate::modsave::generation() {
         s.asked = None;
-        s.job = None;
+        if let Some(c) = s.job.take() && let Some(p) = parts(c.key).and_then(|(_, w, group)| pack_in(w.key, group)) {
+            c.cancelled(&lower(p.name));
+        }
         return;
     }
-    // SAFETY: by contract; a native with no argument, then one with the ped.
-    let inventory = unsafe {
-        let me = crate::shop::call(original, &[]);
-        crate::shop::call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32
-    };
-    if let (Some(key), None) = (s.asked, s.job) {
+    if let (Some((key, asker)), None) = (s.asked, s.job) {
         s.asked = None;
         let Some((_, w, group)) = parts(key) else { return };
         let Some(p) = pack_in(w.key, group) else { return };
         let cost = price(w.key, p);
         // A free pack (rugs and plants): no money moves.
-        if cost == 0 {
+        // SAFETY: by contract; reads.
+        if cost == 0 && (!cfg!(feature = "ps5") || crate::shop::may_pay(Some(asker), unsafe { crate::shop::who(image) })) {
             crate::shoprooms::set_fixture(w.key, group, true);
             menu::status(if group == "staff:butler" { "Butler hired. He waits in the gym.".to_owned() } else { format!("Added the {} to {}.", lower(p.name), w.name) });
             return;
         }
         // SAFETY: by contract.
-        match unsafe { crate::shopmoney::start(image, inventory, Ask::Charge(cost), "a home's fixture") } {
-            Ok(t) => s.job = Some((t, key, cost)),
+        match unsafe { Charge::start(image, original, key, cost, asker, "a home's fixture") } {
+            Ok(c) => s.job = Some(c),
             Err(e) => menu::status_args("The {0} not bought. {1}", &[&lower(p.name), &e]),
         }
         return;
     }
-    let Some((ticket, key, cost)) = s.job else { return };
-    let Some(o) = crate::shopmoney::take(ticket) else { return };
+    let Some(c) = s.job else { return };
+    let Some(o) = crate::shopmoney::take(c.ticket) else { return };
     s.job = None;
-    let Some((_, w, group)) = parts(key) else { return };
+    settle(&c, &o);
+}
+
+/// The payment has ended.
+fn settle(c: &Charge, o: &crate::shopmoney::Outcome) {
+    let Some((_, w, group)) = parts(c.key) else { return };
     let Some(p) = pack_in(w.key, group) else { return };
     if !o.charged() {
-        tracing::warn!("packs: {} for {} not charged: {o:?}", p.name, w.name);
-        menu::status_args("The {0} not bought. {1}.", &[&lower(p.name), &o.why()]);
-        return;
+        return c.refused(&lower(p.name), o);
     }
+    let cost = c.price;
     crate::shoprooms::set_fixture(w.key, group, true);
     tracing::info!("packs: {} bought for {} for {} (cash {} -> {})", p.name, w.name, money(i64::from(cost)), money(o.before), money(o.after));
     menu::status(if group == "staff:butler" {
         format!("Butler hired for {}. He waits in the gym.", money(i64::from(cost)))
+    } else if hired(group) {
+        format!("Hired the {} for {} for {}.", lower(p.name), w.name, money(i64::from(cost)))
     } else {
         format!("Bought the {} for {} for {}.", lower(p.name), w.name, money(i64::from(cost)))
     });
@@ -492,13 +508,30 @@ mod tests {
     #[test]
     fn the_ps5_sells_what_only_stands_there() {
         let sold: Vec<String> = rows().into_iter().filter(|e| sold(e.key)).map(|e| e.name).collect();
-        assert!(!sold.iter().any(|n| ["kettlebell", "treadmill", "bench press", "housekeeper", "room service", "cook", "butler", "snack"].iter().any(|w| n.contains(w))), "{sold:?}");
-        for n in ["Star Point House: wardrobe", "Key Lento House: fridge", "Vice Seven Condo: TV", "Domestic Timbers Garage: tool cabinet", "Bayside Apartment: rugs and plants"] {
+        assert!(!sold.iter().any(|n| ["kettlebell", "treadmill", "bench press", "snack"].iter().any(|w| n.contains(w))), "{sold:?}");
+        for n in ["Star Point House: wardrobe", "Key Lento House: fridge", "Vice Seven Condo: TV", "Domestic Timbers Garage: tool cabinet", "Bayside Apartment: rugs and plants", "Key Lento House: housekeeper", "Vice Seven Condo: cook"] {
             assert!(sold.iter().any(|s| s.trim_start().starts_with(n)), "{n}: {sold:?}");
         }
         // The trailer has nothing but the kettlebell: no empty page.
         let page = |home: u32| key(crate::shopentry::WAYS.iter().position(|w| w.key == home).unwrap(), CUSTOMIZE);
         assert!(!page_sells(page(0x3bbf_01dd)) && page_sells(page(crate::shopentry::STAR_POINT)) && !page_sells(0));
+    }
+
+    #[cfg(feature = "ps5")]
+    #[test]
+    fn a_pack_is_installed_only_for_its_whole_price() {
+        use crate::shopmoney::{Ask, Outcome};
+        let _one = crate::shop::owed_alone();
+        let fridge = rows().into_iter().find(|e| e.name.trim_start().starts_with("Key Lento House: fridge")).unwrap().key;
+        let (_, w, group) = parts(fridge).unwrap();
+        let (price, who) = (4_000, [1, 2, 3]);
+        for (after, state, installed, owed) in [(6_000, Some(5), true, None), (10_000, None, false, None), (9_000, None, false, Some(1_000)), (6_000, Some(6), false, Some(4_000))] {
+            crate::shoprooms::set_fixture(w.key, group, false);
+            settle(&Charge { ticket: 0, key: fridge, price, who }, &Outcome { ask: Ask::Charge(price), state, code: 0, before: 10_000, after });
+            assert_eq!(has(fridge), installed, "{after} {state:?}");
+            assert_eq!(crate::shop::owed_now(), owed.map(|left| (fridge, left, who)), "{after} {state:?}");
+        }
+        crate::shoprooms::set_fixture(w.key, group, false);
     }
 
     #[test]

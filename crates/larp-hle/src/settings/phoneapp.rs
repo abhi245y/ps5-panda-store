@@ -1513,7 +1513,11 @@ fn act_on(act: u32) {
                     if let Some(x) = live.get(a.item_at) {
                         let name = groups.iter().flat_map(|g| &g.items).find(|i| i.0 == a.item).map_or_else(|| title_of(a.item), |i| i.1.clone());
                         shop::ask(x.key);
-                        let mut what = tr(&x.label).to_lowercase();
+                        let mut what = tr(&x.label);
+                        // (A name keeps its capitals: a pet's buttons are the homes.)
+                        if !what.chars().skip(1).any(char::is_uppercase) {
+                            what = what.to_lowercase();
+                        }
                         if let Some(v) = &x.value {
                             what.push(' ');
                             what.push_str(&tr_args("for {0}", &[&price_word(v)]));

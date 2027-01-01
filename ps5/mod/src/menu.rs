@@ -213,12 +213,12 @@ fn value_width(row: &Row, room: f32) -> f32 {
     value.map_or(if row.more { 24.0 } else { 0.0 }, |v| (width(&v, 25, false) + 8.0).min(room * 0.6))
 }
 
-/// The lines under a row's name: one, or two when it is too long. More is cut.
+/// The lines under a row's name: one, or up to three when it is too long. More is cut.
 fn details(row: &Row) -> Vec<String> {
     let room = NOTE_W - value_width(row, NOTE_W) - 16.0;
     let mut lines = wrap(&words(row.detail.as_deref().unwrap_or_default()), NOTE, room);
-    if lines.len() > 2 {
-        let rest = lines.split_off(1).join(" ");
+    if lines.len() > 3 {
+        let rest = lines.split_off(2).join(" ");
         lines.push(cut(&rest, NOTE, false, room));
     }
     lines
@@ -1067,7 +1067,7 @@ mod tests {
         // Measured with the PS5's words, which are longer.
         let fridge = "A fridge with food in it. Hold Y at it to eat: 15 minutes pass and your health fills up.";
         assert_eq!(details(&row(fridge)).join(" "), fridge.replace("Hold Y", "Hold Triangle"));
-        assert!(details(&row(&long.repeat(4))).len() == 2 && details(&row(&long.repeat(4)))[1].ends_with("..."));
+        assert!(details(&row(&long.repeat(4))).len() == 3 && details(&row(&long.repeat(4)))[2].ends_with("..."));
     }
 
     #[test]

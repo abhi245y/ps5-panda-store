@@ -4,7 +4,7 @@
 use super::{
     CREATE_PED, DOES_ENTITY_EXIST, FREEZE_ENTITY_POSITION, GET_ENTITY_COORDS, GET_ENTITY_MODEL, GET_INTERIOR_FROM_ENTITY, LOS_PROBE,
     REQUEST_COLLISION_AT_COORD, SET_ENTITY_AS_MISSION_ENTITY, SET_ENTITY_COORDS_NO_OFFSET, SET_ENTITY_ROTATION, SHAPE_RESULT, TASK_PIN, TASK_UNPIN,
-    call, dims, lottest, mm3, place, read_u64, rides::Command, spawn_allowed, token_of, unplace, with_program,
+    call, dims, lottest, mm3, place, rides::Command, spawn_allowed, token_of, unplace,
 };
 use crate::modaddr::{Addr, vise};
 use crate::shopprompt::{self, Source};
@@ -31,21 +31,8 @@ pub(super) unsafe fn start_driver(image: usize, native: usize, model: u64, pos: 
     let token = token_of(native, PED_TASK)?;
     let q = place(pos);
     let cells = [model, q[0], q[1], u64::from(heading.to_radians().to_bits()), 0, 1, 0, 0, 0, 1, 0, 0, u64::from(token)];
-    let mut holder = [0u64; 4];
     // SAFETY: CREATE_PED returns a Task<Ped> in the current program.
-    // Pin before removing its Native frame, as in shopguards.
-    let task = unsafe {
-        with_program(image, native, || {
-            let task = call(image + CREATE_PED, &cells)[0] as usize;
-            if task != 0 {
-                let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
-                pin(holder.as_mut_ptr(), task as u64);
-            }
-            task
-        })
-    }?;
-    let header = read_u64(task)? as usize;
-    (holder[0] as u32 != 0 && (native..native + 0x400_0000).contains(&header)).then_some((task, holder))
+    unsafe { super::start_task(image, native, CREATE_PED, &cells) }
 }
 
 // These signatures are shared with the lot, guards, and photo shoots.

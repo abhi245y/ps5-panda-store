@@ -33,6 +33,8 @@ struct Attempt {
 pub(crate) struct PetSearch {
     slots: [Attempt; 5],
     next: u64,
+    /// What was in the way at each place of this round.
+    pub(super) refused: Vec<&'static str>,
 }
 
 impl PetSearch {
@@ -362,7 +364,7 @@ pub(super) unsafe fn clear_leg(
 }
 
 /// # Safety
-/// Only on the maker thread before asking for a new pet.
+/// Only on the maker thread before asking for a new pet. What is in the way, when the place is not free.
 pub(super) unsafe fn check(
     image: usize,
     me: Handle,
@@ -372,30 +374,30 @@ pub(super) unsafe fn check(
     id: usize,
     index: u8,
     now: u64,
-) -> Option<[f32; 4]> {
+) -> Result<[f32; 4], &'static str> {
     if !available(image) {
-        return None;
+        return Err("no functions");
     }
     // SAFETY: the maker owns the room's live handles. No entity is changed.
     unsafe {
-        let original = post.spawn_at(image, s)?;
+        let original = post.spawn_at(image, s).ok_or("no stand")?;
         let mut at = offset(original, index);
         if !at.iter().all(|v| v.is_finite()) {
-            return None;
+            return Err("no stand");
         }
-        let perch = post.pet_slot()? == 0;
+        let perch = post.pet_slot() == Some(0);
         let here = call(image + rooms::GET_INTERIOR_FROM_ENTITY, &me)[0] as u32;
         let mid = place([at[0], at[1], at[2] + 0.45]);
         if here == 0
             || call(image + rooms::IS_INTERIOR_READY, &[u64::from(here)])[0] & 255 == 0
             || call(image + rooms::GET_INTERIOR_AT_COORDS, &mid)[0] as u32 != here
         {
-            return None;
+            return Err("outside");
         }
         if index != 0 {
             let eye = |p: [f32; 4]| [p[0], p[1], p[2] + 0.55];
             if rooms::ray(image, eye(original), eye(at), 1).is_some() {
-                return None;
+                return Err("behind a wall");
             }
         }
         let shape = |id| Body::for_pet(id, rooms::dims(image, mm3(shoppets::model(id))));
@@ -422,10 +424,10 @@ pub(super) unsafe fn check(
         // The table's measured top is the bird's support. Other feet need
         // a real floor at the surveyed level, including near stairs.
         if !perch {
-            at[2] = foot(at[0], at[1])? + 0.03;
+            at[2] = foot(at[0], at[1]).ok_or("no floor")? + 0.03;
         }
         if !room_clear(image, me, s, staff, post, now, body, at, None) {
-            return None;
+            return Err("furniture");
         }
         // Cross-sections catch walls and built-in furniture. A missing or
         // incomplete shape result must not count as an empty volume.
@@ -433,22 +435,22 @@ pub(super) unsafe fn check(
         let r = body.radius;
         for [x, y, z] in body.centres(at) {
             if !perch {
-                foot(x, y)?;
+                foot(x, y).ok_or("no floor")?;
             }
             if !clear([x, y, z + 0.08], [x, y, z + body.height]) {
-                return None;
+                return Err("something above");
             }
             for level in [0.14, body.height * 0.72] {
                 let h = z + level;
                 if !clear([x - r, y, h], [x + r, y, h]) || !clear([x, y - r, h], [x, y + r, h]) {
-                    return None;
+                    return Err("narrow");
                 }
             }
         }
         if matches!(id, 16..=18) {
             at[2] += 0.12;
         }
-        Some(at)
+        Ok(at)
     }
 }
 

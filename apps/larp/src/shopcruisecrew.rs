@@ -4,7 +4,7 @@
 use super::super::{GET_ENTITY_MODEL, IS_MODEL_IN_CDIMAGE, Maker, guards, staff, stretch};
 use super::{
     BLOCK_EVENTS, DELETE_PED, DOES_EXIST, FREEZE, INVINCIBLE, IS_A_PLAYER, KEEP_TASK,
-    SET_COORDS_NO_OFFSET, SET_ENTITY_AS_MISSION_ENTITY, SET_HEADING, TASK_UNPIN,
+    SET_COORDS_NO_OFFSET, SET_ENTITY_AS_MISSION_ENTITY, SET_HEADING,
     call, deck, f, joaat, mm3, party, place, read, security, u64_at,
 };
 use std::sync::Mutex;
@@ -179,24 +179,16 @@ struct Request {
 static RETIRED: Mutex<Option<Request>> = Mutex::new(None);
 
 impl Request {
-    // Take the complete request out of its slot before unpinning. An
-    // unreadable task also times out, so it cannot hold the queue open.
+    // An unreadable task also times out, so it cannot hold the queue open.
     unsafe fn poll(slot: &mut Option<Self>, image: usize, now: u64) -> Option<(Post, u64, Handle)> {
         let pending = slot.as_ref()?;
-        let bytes = read(pending.task, 0x40);
-        let status = bytes.as_ref().map_or(0, |b| b[0x12]);
-        if !matches!(status, 5..=7) && now.saturating_sub(pending.since) < 30_000 {
-            return None;
-        }
-        let mut done = slot.take()?;
+        // SAFETY: staff::ask pinned this task.
+        let bytes = unsafe { super::super::ended(image, pending.task, &pending.holder, now.saturating_sub(pending.since) >= 30_000) }?;
+        let status = bytes[0x12];
+        let done = slot.take()?;
         // Never treat the result field of a timed-out, unfinished task as
         // an entity handle.
-        let entity = bytes.filter(|_| matches!(status, 5..=7))
-            .map_or([0; 2], |b| [u64_at(&b, 0x28), u64_at(&b, 0x30)]);
-        // SAFETY: staff::ask checked both entry points and pinned this task.
-        unsafe {
-            crate::shop::unpin(image + TASK_UNPIN, &mut done.holder);
-        }
+        let entity = if matches!(status, 5..=7) { [u64_at(&bytes, 0x28), u64_at(&bytes, 0x30)] } else { [0; 2] };
         Some((done.post, done.model, entity))
     }
 }

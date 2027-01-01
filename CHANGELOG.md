@@ -4,11 +4,13 @@
 
 - Homes are furnished. The mod tidies the empty and littered houses up and puts in beds, sofas, lamps, rugs and plants, as on the PC. Looked at on a PS5 in 11 homes.
 - Furniture to buy: open a home of yours in the menu, then "Customize". What a home offers depends on the home: a fridge (hold Triangle to eat), a wardrobe to change clothes, a TV, and rugs and plants at no charge. Two garages sell a steel shelf, a tool cabinet, and a vice with a grinder. Tried on a PS5: five pieces at the exact price, all still there after saving and starting the game again.
+- People who work in your home: a housekeeper, in some homes a cook or a butler, and room service in the motels. You hire them on the home's "Customize" page. Hold Triangle beside them for a meal; where you also have a cook, the cook serves it and the housekeeper tidies up. Tried on a PS5: a housekeeper and a cook, at the exact price, both still there after saving and starting the game again.
+- Pets: dogs and cats for the homes you enter by holding Triangle, and birds, reptiles and wild animals for the larger of them, on the menu's Pets page. They stay calm and harm nobody. You can change between pets you own at no charge. Tried on a PS5: a dog, a cat, a bird and a coyote in two homes.
 - Furniture stays in sight. The game files an object that touches a wall as standing outdoors, and then draws it from a few sides only.
 - Key Lento House: the furniture stands along the walls. The house is turned against the map, and everything in it stood askew.
 - Where bed and wardrobe stand close together, the nearer one has the line.
-- A long line of help in the menu goes on in a second line.
-- A settings file of an older version that you never changed is replaced by the new standard one. A file that you changed stays as it is, and then there is no furniture: delete the file once to get it. Tried on a PS5 with an unchanged one.
+- A long line of help in the menu goes on in a second and a third line.
+- A settings file of an older version that you never changed is replaced by the new standard one. A file that you changed stays as it is, and then there is no furniture, nobody to hire and no pets: delete the file once to get it. Tried on a PS5 with an unchanged one.
 - Everything that costs money asks for a second press: "Confirm purchase". Before, one press on "Buy" or "Buy another" was enough.
 - "My Homes" lists the homes and garages that are yours. The homes stand before the garages.
 - A list opens again at the entry you left it on.
