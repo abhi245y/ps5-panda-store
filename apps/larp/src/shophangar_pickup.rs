@@ -334,6 +334,46 @@ pub(in crate::shoprooms) unsafe fn tick(image: usize, native: usize, me: Entity,
     }
 }
 
+/// The mod ends: every aircraft it still holds is the game's from now on, one under way too. Again on each tick until [`none_left`].
+///
+/// # Safety
+/// As `call`, on the hook's script thread.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn give_back(image: usize, now: u64) {
+    let Ok(mut d) = DISPATCH.try_lock() else { return };
+    d.sync(modsave::generation());
+    // SAFETY: by contract; only what this module made and still holds.
+    unsafe {
+        for item in d.out.iter_mut().filter(|d| d.release_at.is_some()) {
+            item.release_at = None;
+            if matches_model(image, item.entity, item.model) {
+                tracing::info!("hangar: the mod ends: {:08x} given to the game", item.spec);
+                crate::shop::call_on(image + VEHICLE_RELEASE, &mut item.entity.clone());
+            }
+        }
+        let Some(job) = d.pending.take() else { return };
+        if let Phase::Creating { since, task, pin, .. } = &job.phase {
+            match lottest::poll(image, *task, pin, *since, now) {
+                Some((mut e, _)) if matches_model(image, e, job.model) => drop(crate::shop::call_on(image + VEHICLE_RELEASE, &mut e)),
+                Some(_) => {}
+                None => {
+                    d.pending = Some(job);
+                    return;
+                }
+            }
+        }
+        if !matches!(job.phase, Phase::Queued) {
+            call(image + MODEL_RELEASE, &[job.model]);
+        }
+    }
+}
+
+/// Nothing is held that [`give_back`] would have to give back.
+#[cfg(feature = "ps5")]
+pub(crate) fn none_left() -> bool {
+    DISPATCH.try_lock().is_ok_and(|d| d.pending.is_none() && d.out.iter().all(|o| o.release_at.is_none()))
+}
+
 // Ok(false) keeps the request pending. A completion or a refusal releases
 // the streamed model exactly once and consumes the job.
 unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut Job, out: &mut Vec<Delivery>) -> Result<bool, &'static str> {
@@ -364,7 +404,8 @@ unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut J
                 if !ready_at_field(image, me) {
                     return Err(VISIT);
                 }
-                if !rooms::spawn_allowed(image) {
+                // (On the PS5 an unread table is no permission: a full one stops the game.)
+                if !rooms::spawn_allowed(image) || cfg!(feature = "ps5") && rooms::script_pool(image).is_none() {
                     return Err(UNAVAILABLE);
                 }
                 let at = clear_pad(image, model)?;

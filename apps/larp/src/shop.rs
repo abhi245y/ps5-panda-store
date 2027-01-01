@@ -2329,14 +2329,22 @@ pub(crate) fn own_home(key: u32) -> bool {
 pub(crate) fn sells(key: u32) -> bool {
     road_vehicle(key) || own_garage(key) || own_home(key) || crate::business::is_business(key)
         || crate::business::upgrades::of_business(key) || crate::shoppacks::sold(key) || crate::shoppets::sold(key)
-        || crate::shoprooms::guards::fee_of(key).is_some() || crate::shoprooms::bribes::sold(key)
+        || crate::shoprooms::guards::fee_of(key).is_some() || crate::shoprooms::bribes::sold(key) || hangar_sells(key)
+}
+
+/// The airfield and what its hangar holds, once the part that puts an aircraft on the pad is on.
+#[cfg(feature = "ps5")]
+fn hangar_sells(key: u32) -> bool {
+    (key == hangar::AIRFIELD || hangar::supported(key)) && named("shoprooms") && named("shoprooms::hangar")
 }
 
 /// What the PS5's menu lists at all: what it sells, the page a business's upgrades are on, a home's or garage's page
-/// for its own, the pets, the bodyguards (all three only with the parts that sell and make them), and the list of parked vehicles.
+/// for its own, the pets, the bodyguards, the request for an aircraft (all four only with the parts that sell and make them),
+/// and the list of parked vehicles.
 #[cfg(feature = "ps5")]
 pub(crate) fn works(key: u32) -> bool {
-    sells(key) || garage_ui::only_looks(key) || crate::business::upgrades::page_of(key).is_some_and(crate::business::is_business)
+    sells(key) || garage_ui::only_looks(key) || garage_ui::request_spec(key).is_some_and(hangar_sells)
+        || crate::business::upgrades::page_of(key).is_some_and(crate::business::is_business)
         || named("shoprooms") && (crate::shoppacks::page_sells(key) && named("shoppacks") || crate::shoppets::is_ours(key) && named("shoppets")
             || crate::shoprooms::guards::is_ours(key) && crate::shoprooms::guards::enabled())
 }
@@ -3167,7 +3175,7 @@ unsafe fn prepay_at(image: usize, key: u32, bid: Option<crate::shopconcierge::Bi
         };
         // The player agreed to the price on the page. It is read in another place than this one.
         #[cfg(feature = "ps5")]
-        if bid.is_none() && (road_vehicle(key) || HOUSES.contains(&key) || own_home(key)) && menu::price(key) != Some(u64::from(price)) {
+        if bid.is_none() && (road_vehicle(key) || HOUSES.contains(&key) || own_home(key) || uses_hangar(key)) && menu::price(key) != Some(u64::from(price)) {
             tracing::warn!("shop pay: {name}: not bought: the page says {:?}, the shop would take {price}", menu::price(key));
             menu::status_args("{0} not bought. {1}", &[&name, &"The price is unavailable. Nothing was charged."]);
             return true;

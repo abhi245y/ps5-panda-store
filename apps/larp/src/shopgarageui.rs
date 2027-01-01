@@ -21,7 +21,7 @@ const TIMEOUT: u64 = 15_000;
 
 // Each vehicle already has a separate phone action. Route aircraft to
 // the hangar here, before the road valet or the purchase dispatcher.
-fn request_spec(key: u32) -> Option<u32> {
+pub(super) fn request_spec(key: u32) -> Option<u32> {
     crate::shopvalet::vehicle_key(key).filter(|&spec| crate::shopphone::aircraft_spec(spec))
 }
 
