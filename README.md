@@ -42,6 +42,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | Pets: a dog, a cat, a bird and a coyote were bought at the exact price for two homes. They stay calm, and were still there after a restart. |
 | Bodyguards: all three kinds were hired at the exact price, and a day's wage was taken. They follow you, ride in your car and fight attackers: one guard alone won two of three fights, two guards together won both of theirs. A hired guard was still there after a restart. |
 | Bribes: "Clear wanted level" took exactly $10,000 for two stars, three times, once with real police behind the player. "Police look away" took exactly $25,000, a new wanted level did not last while it ran, and it ended with a message after five minutes. |
+| Aircraft: the Northern Airfield and two aircraft, a plane and a helicopter, were bought at the exact price. Both came to the pad within seconds and were flown. They were still owned after a restart. With the airfield you may stand on the runway of Vice City Airport: the police left the owner alone there for 40 seconds, and came with three stars on a save without the airfield. |
 | A save that does not own a home keeps its door locked. This was tried with two homes. |
 | The menu shows prices, details and photographs. It answers a button as fast as the game's own menu. The markers show on the map. |
 
@@ -53,6 +54,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | The butler, room service in the motels, and most of the pets and homes for them. |
 | Three bodyguards at once, bodyguards during a story mission, and a bodyguard who leaves because the money is short. |
 | Motorbikes and service vehicles. |
+| The other 13 aircraft. |
 | A real controller. The tests pressed the buttons with a program. |
 | Other system software. |
 | Sessions of many hours. |
@@ -64,7 +66,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | A bought car does not stand in its garage. Call it by phone. |
 | The service "Clear the road". It needs a waypoint. |
 | Exercises at gym equipment, and the snack machine. They are not on sale. |
-| Boats and aircraft. |
+| Boats. |
 | Building a house. |
 | A waypoint button. |
 | Nine homes have no photograph. |

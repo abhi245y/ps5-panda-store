@@ -29,7 +29,7 @@ const WATER_HEIGHT: Addr = vise::WATER::GET_WATER_HEIGHT;
 const UNAVAILABLE: &str = "Aircraft pickup is unavailable. Try again later.";
 const BLOCKED: &str = "The aircraft pad is blocked. Try again when it is clear.";
 const BUSY: &str = "Another aircraft request is in progress.";
-const OUT: &str = "That aircraft is already out of the hangar.";
+const OUT: &str = "That aircraft is already out, where you left it.";
 const VISIT: &str = "Stand on foot at the Northern Airfield map icon.";
 
 pub(crate) fn available(image: usize) -> bool {
