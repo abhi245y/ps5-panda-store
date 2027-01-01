@@ -450,7 +450,8 @@ unsafe fn step(image: usize, handler: usize, now: u64) {
             crate::shopprompt::offer(Source::Home, None);
             return;
         }
-        if wardrobe::step(image, [me[0], me[1]], home, pos, now) {
+        let bed = bed_near(image, [me[0], me[1]], pos, now, home.is_some());
+        if wardrobe::step(image, [me[0], me[1]], home, pos, bed.map(|b| b.0), now) {
             return;
         }
         let spot = home.and_then(|key| {
@@ -469,8 +470,7 @@ unsafe fn step(image: usize, handler: usize, now: u64) {
         });
         // A fridge, shower or workout line yields to the game's own prompt there.
         let spot = spot.filter(|_| !game_prompt(image, now));
-        let bed = bed_near(image, [me[0], me[1]], pos, now, home.is_some())
-            .map(|(d, owned, at)| (d, Kind::Bed, owned, at));
+        let bed = bed.map(|(d, owned, at)| (d, Kind::Bed, owned, at));
         let nearest = match (spot, bed) {
             (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
             (a, b) => a.or(b),
