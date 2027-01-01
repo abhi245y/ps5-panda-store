@@ -69,7 +69,7 @@ const SPOTS: &[(u32, Kind, [f32; 3], &str)] = &[
     // Fridges the mod adds (shoprooms.txt "Kit" rooms). Its workout pieces
     // are the game's kettlebells (prop_am_weight_bell_01b and 01d since run 555), which carry the
     // game's own "(Y) KETTLEBELL SWINGS" (run 204): no line of ours there.
-    (0x2bfc_1c7d, Kind::Fridge, [-2347.95, -5567.70, 3.44], "fridge"),
+    (0x2bfc_1c7d, Kind::Fridge, [-2348.23, -5567.47, 3.44], "fridge"),
     (0x398a_64a7, Kind::Fridge, [-4575.35, -2927.20, 5.23], "fridge"),
     // (Bayside's fridge: the game's own answers his Y there (it opens, run
     // 296); our Eat line flickered against its prompt (run 512): the game's
