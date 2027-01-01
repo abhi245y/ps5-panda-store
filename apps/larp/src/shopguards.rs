@@ -276,7 +276,7 @@ pub(crate) struct Tier {
     pub(super) models: &'static [&'static str],
     /// Loadouts in order of choice (the next one if the first left him unarmed).
     loadouts: &'static [u32],
-    /// Health as a share of the model's own; armour on each of the six zones.
+    /// Health as a share of the model's own (well above it: he fights without cover); armour on each of the six zones.
     health: f32,
     armour: f32,
     accuracy: u64,
@@ -308,7 +308,7 @@ pub(crate) static TIERS: [Tier; 3] = [
         wage: crate::shopconfig::K::GUARD_DOORMAN_WAGE,
         models: &["s_m_x_aa_bouncerlow_00", "s_m_m_aa_bouncerhigh_00", "cs_delights_bouncer"],
         loadouts: &[0x8db3_5c42, 0x4bd7_8a34],
-        health: 1.0,
+        health: 2.0,
         armour: 0.0,
         accuracy: 35,
         ability: 1,
@@ -322,7 +322,7 @@ pub(crate) static TIERS: [Tier; 3] = [
         wage: crate::shopconfig::K::GUARD_DETAIL_WAGE,
         models: &["s_m_x_privatesecuritybodyguard_00", "s_m_x_aa_privatesecurityhigh_00", "s_m_x_aa_securityguard_00"],
         loadouts: &[0x6484_b32e, 0x2eb5_fe5b],
-        health: 1.5,
+        health: 3.0,
         armour: 0.0,
         accuracy: 50,
         ability: 2,
@@ -336,7 +336,7 @@ pub(crate) static TIERS: [Tier; 3] = [
         wage: crate::shopconfig::K::GUARD_CONTRACTOR_WAGE,
         models: &["s_m_x_aa_privatesecurityhighend_00", "s_m_x_di_privatesecurity_00", "s_m_x_aa_privatesecurityhigh_00"],
         loadouts: &[0x17f4_910c, 0xb718_0766],
-        health: 2.5,
+        health: 5.0,
         armour: 0.0,
         accuracy: 65,
         ability: 2,
