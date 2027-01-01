@@ -1371,6 +1371,36 @@ unsafe fn leave(image: usize, s: &mut State, thread: u32) {
     });
 }
 
+/// The mod ends: nobody stays behind. One who did would stand in the player's group for good, and the next run would take him for a
+/// mission's companion. Again on each tick until [`none_left`].
+///
+/// # Safety
+/// As `call`, on the hook's script thread.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn give_back(image: usize) {
+    let Ok(mut g) = STATE.try_lock() else { return };
+    let Some(s) = g.as_mut() else { return };
+    for i in 0..CAP {
+        let b = std::mem::replace(&mut s.bodies[i], Body::none());
+        match b.here {
+            Here::Yes => {
+                tracing::info!("guards: the mod ends: guard {} taken away", i + 1);
+                s.leaving.push(Leaving { task: 0, holder: [0; 4], thread: 0, model: 0, ped: b.ped });
+            }
+            Here::Making => s.leaving.push(b.unmade()),
+            Here::No => {}
+        }
+    }
+    // SAFETY: by contract; the thread does not count on the PS5.
+    unsafe { leave(image, s, 0) };
+}
+
+/// Nobody is there that [`give_back`] would have to take away.
+#[cfg(feature = "ps5")]
+pub(crate) fn none_left() -> bool {
+    STATE.try_lock().is_ok_and(|g| g.as_ref().is_none_or(|s| s.leaving.is_empty() && s.bodies.iter().all(|b| b.here == Here::No)))
+}
+
 /// Handed to the game, which removes him when he is out of sight.
 ///
 /// # Safety
