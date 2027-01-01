@@ -145,7 +145,7 @@ pub(crate) fn rows() -> Vec<menu::Entry> {
 pub(crate) fn detail(key: u32) -> Option<(&'static str, &'static str)> {
     match key {
         CAR if cfg!(feature = "ps5") => Some((
-            "The driver leaves the conversation to you. He takes you to any home you own, at no charge. Call from the roadside, on foot. Hold Triangle by the car to get in.",
+            "The driver leaves the conversation to you, and takes you to any home you own at no charge. Call from the roadside, on foot. Hold Triangle by the car to get in.",
             MODEL,
         )),
         CAR => Some((

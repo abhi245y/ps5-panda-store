@@ -102,7 +102,8 @@ fn words(text: &str) -> String {
     for (from, to) in [("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press Cross "), (" on your phone", ""), ("phonemod.log", "/data/pandamart/ps5-panda-store.log"), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "..."),
         // What the PS5 does not offer yet.
         ("Find the airfield under Garages. ", ""), ("Own a business to open the Drugs tab. ", ""),
-        ("Some prices depend on your wanted level or the distance to your map marker.", "The price depends on your wanted level.")] {
+        ("Some prices depend on your wanted level or the distance to your map marker.", "The price depends on your wanted level."),
+        ("See Mina Park for events and private sales. Book a ride, get PandaMed Platinum cover, call the arms dealer or visit the design office.", "Call a driver, who takes you to any home you own.")] {
         s = s.replace(from, to);
     }
     s
