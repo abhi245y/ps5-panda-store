@@ -243,6 +243,9 @@ const CA_USE_COVER: u64 = 102;
 /// Config flags [C: vise]: 7 DontInfluenceWantedLevel, 222 NeverLeavesGroup.
 const PCF_NO_WANTED: u64 = 7;
 const PCF_NEVER_LEAVES_GROUP: u64 = 222;
+/// No critical hits: without it one shot in the head killed a guard of 450
+/// health (a PS5, 2 January 2027).
+const PCF_NO_CRITICAL_HITS: u64 = 209;
 /// LAW::_SUPPRESS_WITNESSES_FOR_PED and _SUPPRESS_WITNESS_REPORTS_FOR_PED
 /// (ped 2, on) [vise's table: medium and low confidence]: a guard's shots and
 /// kills not seen or reported as crimes (the owner's play, 19:02: 2 stars 18 s
@@ -1655,6 +1658,7 @@ unsafe fn configure(image: usize, me: [u64; 2], s: &mut State, i: usize, now: u6
         call(image + ACCURACY, &[p[0], p[1], tier.accuracy]);
         call(image + CONFIG_FLAG, &[p[0], p[1], PCF_NO_WANTED, 1]);
         call(image + CONFIG_FLAG, &[p[0], p[1], PCF_NEVER_LEAVES_GROUP, 1]);
+        call(image + CONFIG_FLAG, &[p[0], p[1], PCF_NO_CRITICAL_HITS, 1]);
         if switch("LARP_GUARDS_WITNESS").as_deref() != Some("0") {
             call(image + SUPPRESS_WITNESSES, &[p[0], p[1], 1]);
             call(image + SUPPRESS_REPORTS, &[p[0], p[1], 1]);
