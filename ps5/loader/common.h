@@ -315,7 +315,11 @@ static void find_modules(void) {
 #define GAME UINT64_C(0x400000)
 /* 01.002.001: PLAYER_PED_ID calls the script lock at +0x2b. As in PandaMart's own hook, that is our tick. */
 enum { PED_ID = 0x6c7c1d0, EVENT = 0x6c7c1fb, LOCK = 0x1050 };
-static uint8_t stock[5] = {0xe8}; /* the call as the game has it */
+enum { LEONIDA = 0xe83f208 }; /* Leonida Enhanced Edition's mark, for the log (its COMPATIBILITY.md) */
+static uint8_t stock[5] = {0xe8}; /* the call as we found it: the game's, or another mod's in its place, which then stays behind ours */
+#ifdef BEHIND_OTHERS
+static uint64_t next_in_line = GAME + LOCK; /* where that call leads */
+#endif
 static bool same(uint32_t rva, const void *bytes, uint32_t n) {
     uint8_t now[32];
     return n <= sizeof(now) && read_game(GAME + rva, now, n) && !memcmp(now, bytes, n);
@@ -354,6 +358,42 @@ static bool pick_game(void) {
     }
     return (pid = game) != 0;
 }
+#ifdef BEHIND_OTHERS
+/* Whether code of the game's process lies at `at`, and when `name` is given, in the module of that name. */
+static bool code_at(uint64_t at, const char *name) {
+    uint32_t count = 0, id = (uint32_t)pid;
+    bool in = false;
+    if (!command(0xbdaa0004, &id, 4) || !status() || !transfer(&count, 4, false) || !count || count > 10000) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        Mapping m;
+        if (!transfer(&m, sizeof(m), false)) return false;
+        in |= at >= m.start && at < m.end && m.prot & 4 && (!name || !strncmp(m.name, name, sizeof(m.name)));
+    }
+    return in;
+}
+#endif
+/* What is in the place of our tick: the game's own call, or that of another mod (KEYS, Leonida Dispatch and OpenLeonidaLoader take
+ * the same one). Ours then calls on to it. An earlier run of this same build that was killed stays what it was: no second one on top. */
+static bool tick_place(void) {
+    int32_t to = LOCK - (EVENT + 5);
+    memcpy(stock + 1, &to, 4);
+    if (same(EVENT, stock, 5)) return true;
+#ifdef BEHIND_OTHERS /* ../payload/main.c, which tells its helper where to call on */
+    uint8_t now[5];
+    char file[22] = {0};
+    if (!read_game(GAME + EVENT, now, 5) || now[0] != 0xe8) return false;
+    memcpy(&to, now + 1, 4);
+    uint64_t at = GAME + EVENT + 5 + (uint64_t)(int64_t)to;
+    if (!code_at(at, 0)) return false;
+    if (read_game(at - IMAGE_script_hook + IMAGE_CONTROL + offsetof(Control, file), file, sizeof(file) - 1) && !strcmp(file, "/data/pandamart/split")) return false;
+    say("another mod has the place of our tick, at %#llx: ours calls on to it", (unsigned long long)at);
+    memcpy(stock, now, 5);
+    next_in_line = at;
+    return true;
+#else
+    return false;
+#endif
+}
 static bool game_ready(void) {
     say("step: looking for the game");
     if (!find_apps()) { tell("refused: GTA VI is not running"); return false; }
@@ -368,9 +408,9 @@ static bool game_ready(void) {
     static const uint8_t tail[] = {0x48, 0x89, 0xfb, 0x49, 0x8b, 0x07, 0x48, 0x89, 0x45, 0xe0, 0x83, 0x7f, 0x10, 0, 0x78, 0x55};
     static const uint8_t before[] = {0x3d, 0x15, 0xad, 0xa3, 7};
     if (!same(PED_ID, head, 16) || !same(PED_ID + 20, tail, 16) || !same(EVENT - 5, before, 5)) { tell(OTHER, which_game); return false; }
-    int32_t to_lock = LOCK - (EVENT + 5);
-    memcpy(stock + 1, &to_lock, 4);
-    if (!same(EVENT, stock, 5)) { tell("refused: another mod (KEYS?) already uses this place"); return false; }
+    if (!tick_place()) { tell("refused: another mod, or an earlier start of this one, holds a place we need. Close the game and start it again"); return false; }
+    uint8_t leonida[8];
+    if (read_game(GAME + LEONIDA, leonida, 8) && !memcmp(leonida, "BKLEONDA", 8)) say("Leonida Enhanced Edition is in the game");
     say("step: looking at the game's version");
     return known_version();
 }

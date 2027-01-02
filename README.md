@@ -1,6 +1,8 @@
+<img src="docs/pictures/icon.png" alt="A shopping bag with a panda's face. Its eyes are a controller's cross and buttons." width="96">
+
 # Panda Store for PS5
 
-Panda Store is an unofficial port of [PandaMart by Leering](https://github.com/Leering/PandaMart) (version 8) to the PS5, for the story mode of GTA VI. In the game its menu is called PandaMart. It is not affiliated with Rockstar Games, Take-Two or Sony. It is for story mode only, never online, and no real money is used.
+Panda Store is an unofficial port of [PandaMart by Leering](https://github.com/Leering/PandaMart) (version 8) to the PS5, for the story mode of GTA VI. It is not affiliated with Rockstar Games, Take-Two or Sony. It is for story mode only, never online, and no real money is used.
 
 You earn money in the story, buy cars, garages, homes and businesses, get income from them and buy more.
 
@@ -9,7 +11,7 @@ Test versions are under [Releases](https://github.com/abhi245y/ps5-panda-store/r
 ## Pictures
 
 <table>
-<tr><td width="50%"><img src="docs/pictures/1-menu.jpg" alt="The menu of the mod over the game"><br>The menu</td><td width="50%"><img src="docs/pictures/6-inside.jpg" alt="The player in a room of a bought house"><br>Inside a bought home (East Grace House)</td></tr>
+<tr><td width="50%"><img src="docs/pictures/1-menu.jpg" alt="The menu of the mod over the game"><br>The menu</td><td width="50%"><img src="docs/pictures/6-inside.jpg" alt="The player beside the bed of a bought home, with the button Sleep and save"><br>Inside a bought home (Gellhorn Motor Lodge)</td></tr>
 <tr><td width="50%"><img src="docs/pictures/2-cars.jpg" alt="A list of cars with prices"><br>The list of cars</td><td width="50%"><img src="docs/pictures/3-bought.jpg" alt="The page of a car after the purchase"><br>A car is bought</td></tr>
 <tr><td width="50%"><img src="docs/pictures/4-phone.jpg" alt="The phone in the game with a list of vehicles"><br>The car in the game's own phone</td><td width="50%"><img src="docs/pictures/5-delivered.jpg" alt="The player beside the delivered car"><br>The car is delivered</td></tr>
 </table>
@@ -36,7 +38,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | You can buy all 14 businesses, each at the exact price. After each night the right money comes into BuckMe. What has come in since then can be collected at the place: tried at every business. |
 | You can buy business upgrades: a business then earns more. Three were tried. |
 | A purchase needs two presses, and Circle cancels it. |
-| You can buy PandaMart itself for $500,000,000 of story money. The game took exactly that price. After one full day of the game, PandaMart paid $2,500,000 into BuckMe. We saved by hand and restarted: we still owned PandaMart and had the full balance. This was tried once, on a finished save. |
+| You can buy Panda Store itself for $500,000,000 of story money. The game took exactly that price. After one full day of the game, it paid $2,500,000 into BuckMe. We saved by hand and restarted: we still owned it and had the full balance. This was tried once, on a finished save. |
 | Homes are tidied up and furnished. In the menu, under "Customize", you can buy more: a fridge, a wardrobe, a TV, and shelves and tools for two garages. Five pieces were bought at the exact price and were still there after a restart. Furniture was looked at in 11 homes and one garage. |
 | People who work in your home: a housekeeper and a cook were hired at the exact price. They work, walk about and give you a meal (hold Triangle beside them). Both were still there after a restart. |
 | Pets: a dog, a cat, a bird and a coyote were bought at the exact price for two homes. They stay calm, and were still there after a restart. |
@@ -120,7 +122,7 @@ How to send a change: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Run it on a PS5
 
-1. Make your own backup of your saves. Use a spare save for tests. Load no other mod.
+1. Make your own backup of your saves. Use a spare save for tests.
 2. The PS5 needs an ELF loader that listens on port 9021. It also needs [ps5debug-NG](https://github.com/Pharaoh2k/ps5debug-NG) running.
 3. Start GTA VI 01.002.001 and load the story until you can walk.
 4. Send the payload:
@@ -153,7 +155,7 @@ Before its first start the mod copies your saves. Keep a backup of your own too.
 
 ### Open the menu
 
-1. Wait until the text "PandaMart is ready" appears at the left of the screen.
+1. Wait until the text "Panda Store is ready" appears at the left of the screen.
 2. While on foot, press the right stick (R3) and D-pad down together. The same buttons close the menu.
 3. Use the D-pad to move, Cross to choose and Circle to go back.
 4. Use L1 and R1 to switch tabs. In a list, L1 and R1 skip 8 rows.
@@ -172,7 +174,7 @@ The car is brought to you for a small fee or a daily Scooter Bros Premium credit
 
 1. Buy the home in the menu, with the same two presses. Its icon is on the map.
 2. Go to the icon.
-3. Nine homes open by their own doors. At the others, hold Triangle when "Hold Triangle: Enter" appears.
+3. Nine homes open by their own doors. At the others, hold Triangle when the Triangle button with "Enter" shows at the door.
 4. To leave, stand where you came in.
 
 The mod does not warn you when police guard the area around a home in the story. Look at the map before you go.
@@ -181,7 +183,7 @@ The mod does not warn you when police guard the area around a home in the story.
 
 A garage gives you spots for vehicles. A business earns money for every day of the game. To collect the money, go to the business and hold Triangle.
 
-PandaMart itself is also for sale, on the Businesses page. It has no place in the world: its money goes into BuckMe. The payment took 33 seconds in our test. Wait until the menu says that PandaMart is yours before you save or close the game.
+Panda Store itself is also for sale, on the Businesses page. It has no place in the world: its money goes into BuckMe. The payment took 33 seconds in our test. Wait until the menu says that Panda Store is yours before you save or close the game.
 
 When the game loads a save, it cuts a BuckMe balance above $400,000 to that amount. The mod puts the rest back when it starts, so send the mod before you spend, earn or save anything. Until your next payment, the number at the top right of the screen can still show the smaller amount. The BuckMe app on the phone shows the right one.
 

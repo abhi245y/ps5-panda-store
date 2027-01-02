@@ -1050,11 +1050,6 @@ pub(crate) fn named(name: &str) -> bool {
         if !on.split(',').any(|p| p.trim() == name) {
             return false;
         }
-        // Its text objects bring functions of ours that the game calls: those
-        // must lie in the helper first. docs/DESIGN.md
-        if cfg!(feature = "split") && name == "shophud" {
-            return false;
-        }
     }
     #[cfg(not(feature = "ps5"))]
     let _ = name;

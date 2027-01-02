@@ -1,6 +1,6 @@
 # Panda Store for PS5
 
-Panda Store is an unofficial port of [PandaMart by Leering](https://github.com/Leering/PandaMart), which is licensed under GPL-3.0-or-later. This port has the same licence. It is not affiliated with Rockstar Games, Take-Two or Sony. In the game its menu is called PandaMart.
+Panda Store is an unofficial port of [PandaMart by Leering](https://github.com/Leering/PandaMart), which is licensed under GPL-3.0-or-later. This port has the same licence. It is not affiliated with Rockstar Games, Take-Two or Sony.
 
 The idea is simple. You earn money in the story and buy cars, garages, homes and businesses. You get income from what you own, and then you buy more. What you buy stays yours in your save.
 
@@ -21,7 +21,7 @@ This is an early test version, so errors can happen. Please keep your own backup
 - Buy a motor yacht on the same page, the Yakuruna or the Dibnah, or both. You ask for them at the same jetty. On a yacht's page you can also hire a deckhand, a bartender and a steward, and buy furniture for the decks. Each is paid once. They come aboard the yacht you asked for last. To take the wheel, walk through the saloon to it and press Triangle there.
 - Call a chauffeur, on the Services page under "Private transport". Stand on foot beside a road and choose one of your homes. The driver stops near you; hold Triangle by the car to get in. It costs nothing. "Cancel ride" on the same page ends it.
 - Buy businesses that earn money for every day of the game. There are 14. You can collect the money at the place by holding Triangle.
-- Buy PandaMart itself, if you have $500,000,000 of story money. It pays into BuckMe for every full day of the game.
+- Buy Panda Store itself, if you have $500,000,000 of story money. It pays into BuckMe for every full day of the game.
 
 ## What has been tried
 
@@ -56,7 +56,11 @@ The app on the game's own phone, gym equipment, snack machines, "Clear the road"
 3. Send `ps5-panda-store.elf`.
 4. The console says "Panda Store: is running in the game". If something is wrong, it says so in the same place, and the table [at the end](#when-something-is-wrong) helps.
 
-Load no other GTA mod in the same start of the game.
+### Using Panda Store with other mods
+
+Panda Store works with [Leonida Enhanced Edition](https://github.com/lowbit/leonida-enhanced-edition). Load Leonida before GTA VI starts. Load your story, then send Panda Store once you can walk. We tested it on a PS5 with Leonida 3.4.0 using its standard settings and with FPS Counter, Prone, Cash Steps, Cash Keypad and More Map Markers turned on.
+
+We haven't tested other mods. If you use one, load it first and Panda Store last. Keep the other mod running while you use Panda Store.
 
 Pictures in the menu need a file `photos.bin` in `/data/pandamart/`. It is made with `ps5/tools/photos.py` from the photographs of PandaMart's release. Without it the menu has no pictures.
 
@@ -74,11 +78,11 @@ Press the right stick (R3) and the down button together to open and close the me
 - Press L1 and R1 to switch between tabs. In a list they skip 8 rows.
 - My Vehicles lists the vehicles that are yours.
 
-**Your home.** The icon on the map shows where you go in. That is not always the door you can see. Stand there until "Hold Triangle: Enter" appears. To leave, go to the front door from inside, or stand where you came in. In these homes only the place where you came in works, and the hint says so: Bayside Apartment, Key Lento Beach House, Little Cuba Upstairs, Pegassi Penthouse, Vice Seven Condo, Vice Seven Sky Loft and Watson Bay House.
+**Your home.** The icon on the map shows where you go in. That is not always the door you can see. There the Triangle button shows with the word "Enter", as at the game's own doors. Hold it until the ring is full. To leave, go to the front door from inside, or stand where you came in. In these homes only the place where you came in works, and the hint says so: Bayside Apartment, Key Lento Beach House, Little Cuba Upstairs, Pegassi Penthouse, Vice Seven Condo, Vice Seven Sky Loft and Watson Bay House.
 
 **Police areas.** Some story missions make the police guard an area of the map, and the game shows this area in red on the map. A home can lie inside such an area, as the Gellhorn Motor Lodge did in our test with a save at 43 percent of the story, where the police shot the player. The mod does not remove these areas or warn you about them, so look at the map before you go to a home.
 
-**Your bed.** Stand right beside the bed until "Hold Triangle: Sleep and save" appears. Choose the hour with left and right on the D-pad, then press Cross. Sleeping costs $1 of game money, because the payment makes the game save. It saves into the game's autosave, not into one of your own slots. Sleeping has been tried in one home.
+**Your bed.** Stand right beside the bed until the Triangle button shows "Sleep and save", and hold it. Choose the hour with left and right on the D-pad, then press Cross. Sleeping costs $1 of game money, because the payment makes the game save. It saves into the game's autosave, not into one of your own slots. Sleeping has been tried in one home.
 
 ## What it changes
 
@@ -112,12 +116,12 @@ The log is in `/data/pandamart/ps5-panda-store.log` on the PS5. The log of the s
 | "GTA VI was not found among the … apps that run" | Several apps run, and the mod could not tell which one is GTA VI. | Start the game first. Close the other apps. |
 | "ps5debug does not answer on port 744" | The mod cannot reach ps5debug. | Start ps5debug-NG. |
 | "this mod is for GTA VI 01.002.001 only" | Your game version is not supported. The message names your title ID and version. | Use the mod only with GTA VI 01.002.001. The region of the game is not checked. |
-| "functions of this game are changed" | Your game is 01.002.001, but a patch or another mod changed code that this mod needs. | Load no other mod or patch and start the game again. If it stays, please send us the log. |
-| "another mod (KEYS?) already uses this place" | Another mod or an older copy of this one is loaded. | Restart the game and load only this mod. |
+| "functions of this game are changed" | Your game is 01.002.001, but a patch or another mod changed code that this mod needs. | Start the game again without the other mod or patch. If it stays, please send us the log. |
+| "another mod, or an earlier start of this one, holds a place we need" | Panda Store was stopped halfway before, or another mod changed the game in a way we do not know. | Close the game and start it again. If it stays, leave the other mod out. |
 | "is already running" | The mod was sent twice. | You do not need to do anything. |
 | "waits for the game" | The story is not ready yet. | Load the story until you can walk. |
 | "the menu is turned off in /data/pandamart/phonemod.ini" | The settings file turns the menu off. | Delete that file and start again. |
-| "no menu" or "no controller for the menu" | Another mod uses the same part of the game, or your console is different from ours. | Restart the game with only this mod. If the message stays, send the log. |
+| "no menu" or "no controller for the menu" | Another mod changed the same part of the game, or your console is different from ours. | Restart the game without the other mod. If the message stays, send the log. |
 | "the game did not get the memory it shares with the mod" | This console does not let the game open our file. | Send the log. |
 | "no copy of your saves" | Your saves could not be copied, so the mod does not start. | Read the reason that follows the message. |
 | "the file /data/pandamart/stop is there" | A stop file is on the console. | Delete that file. |

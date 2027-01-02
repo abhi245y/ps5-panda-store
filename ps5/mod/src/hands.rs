@@ -1,6 +1,6 @@
 //! The player's controller, on the payload's side: what the helper's hook noted (../../split/pad.rs) becomes the menu's keys.
 pub use super::pad::CROSS;
-use super::pad::{DOWN, LEFT, Pad, RIGHT, STICK, UNKNOWN, UP};
+use super::pad::{DOWN, GAMES, LEFT, Pad, RIGHT, STICK, UNKNOWN, UP};
 use crate::modaddr::{Addr, vise};
 use crate::shop::call;
 use larp_hle::settings::menu as key;
@@ -89,7 +89,8 @@ impl Hands {
     }
 
     /// Whether a line at a door asks for Triangle now. A hold seen through is a press at that line, but not in a cutscene and the like.
-    pub fn at_door(&mut self, p: &Pad, asks: bool, leisure: impl FnOnce() -> bool) {
+    /// `games`: the game's own prompt takes the hold (shophud.rs), which then tells of its end itself.
+    pub fn at_door(&mut self, p: &Pad, asks: bool, games: bool, leisure: impl FnOnce() -> bool) {
         let through = p.through.load(Acquire);
         if std::mem::replace(&mut self.through, through) != through && asks {
             if leisure() {
@@ -98,7 +99,7 @@ impl Hands {
                 tracing::info!("pad: Triangle held at a door is left out: the player is needed");
             }
         }
-        p.door.store(u32::from(asks), Release);
+        p.door.store(if asks && games { GAMES } else { u32::from(asks) }, Release);
     }
 
     /// The mod asks to choose something, with buttons that are then not the game's: they go to `take`.

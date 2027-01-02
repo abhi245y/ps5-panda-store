@@ -99,7 +99,7 @@ fn wrapped(text: &str, size: u32, room: f32, most: usize) -> Vec<String> {
 /// The page's words name an Xbox controller's buttons and signs the game's font may lack.
 fn words(text: &str) -> String {
     let mut s = text.to_owned();
-    for (from, to) in [("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press Cross "), (" on your phone", ""), ("phonemod.log", "/data/pandamart/ps5-panda-store.log"), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "..."),
+    for (from, to) in [("PandaMart", "Panda Store"), ("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press Cross "), (" on your phone", ""), ("phonemod.log", "/data/pandamart/ps5-panda-store.log"), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "..."),
         // What the PS5 does not offer yet.
         ("Find the airfield under Garages. ", ""), ("Own a business to open the Drugs tab. ", ""),
         ("Some prices depend on your wanted level or the distance to your map marker.", "The price depends on your wanted level."),
@@ -163,20 +163,28 @@ impl Sheet {
         self.shape(Shape { x: cx - 6.0, y: cy - 4.5, w: 13.0, h: 9.0, rx: CHECK, line: ON_LIGHT, thick: 3.0, ..Shape::default() });
     }
 
-    /// The mod's mark, a panda's face, in a circle around (cx, cy).
+    /// The mod's mark around (cx, cy), `r` to each side: docs/pictures/icon.svg. A shopping bag with a panda's face, its eyes a
+    /// controller's cross and buttons.
     fn panda(&mut self, cx: f32, cy: f32, r: f32) {
-        const BLACK: u32 = 0xff1c_1c1e;
-        const WHITE: u32 = 0xfff8_f8f6;
-        self.oval(cx, cy, r, r, SOLID | GREEN);
+        const BLACK: u32 = 0xff14_161c;
+        const WHITE: u32 = 0xfff8_f8fb;
+        const BLUE: u32 = 0xff4d_9bff;
+        let bar = |s: &mut Sheet, x: f32, y: f32, w: f32, h: f32, round: f32, fill| s.fill([cx + (x - w) * r, cy + (y - h) * r, 2.0 * w * r, 2.0 * h * r], round * r, fill);
+        bar(self, 0.0, 0.0, 1.0, 1.0, 0.44, 0xff20_49a8);
+        self.ring([cx - 0.235 * r, cy - 0.68 * r, 0.47 * r, 0.7 * r], 0.235 * r, WHITE, 0.09 * r);
         for side in [-1.0, 1.0] {
-            self.oval(cx + side * 0.5 * r, cy - 0.45 * r, 0.24 * r, 0.24 * r, BLACK);
+            self.oval(cx + side * 0.48 * r, cy - 0.37 * r, 0.21 * r, 0.21 * r, BLACK);
         }
-        self.oval(cx, cy + 0.1 * r, 0.66 * r, 0.57 * r, WHITE);
+        bar(self, 0.0, 0.14, 0.7, 0.53, 0.2, WHITE);
         for side in [-1.0, 1.0] {
-            self.oval(cx + side * 0.25 * r, cy + 0.02 * r, 0.16 * r, 0.19 * r, BLACK);
-            self.oval(cx + side * 0.215 * r, cy - 0.02 * r, 0.05 * r, 0.05 * r, WHITE);
+            self.oval(cx + side * 0.36 * r, cy + 0.1 * r, 0.24 * r, 0.27 * r, BLACK);
         }
-        self.oval(cx, cy + 0.25 * r, 0.105 * r, 0.075 * r, BLACK);
+        bar(self, -0.36, 0.1, 0.14, 0.045, 0.0, WHITE);
+        bar(self, -0.36, 0.1, 0.045, 0.14, 0.0, WHITE);
+        for (x, y) in [(0.0, -0.11), (0.11, 0.0), (0.0, 0.11), (-0.11, 0.0)] {
+            self.oval(cx + (0.36 + x) * r, cy + (0.1 + y) * r, 0.06 * r, 0.06 * r, BLUE);
+        }
+        self.oval(cx, cy + 0.38 * r, 0.1 * r, 0.065 * r, BLACK);
     }
 
     /// What buttons of the controller do, with the buttons behind it, up to `end`; where it begins.
@@ -486,10 +494,10 @@ fn sheet(page: &Page, aside: Option<&Side>) -> Box<List> {
     }
     let mut at = x;
     if page.title_mark {
-        s.panda(x + 20.0, top + 22.0, 20.0);
-        at += 52.0;
+        s.panda(x + 25.0, top + 23.0, 25.0);
+        at += 64.0;
     } else {
-        let shop = "PandaMart  /";
+        let shop = "Panda Store  /";
         let w = width(&shop.to_uppercase(), 36, HEAD) + 14.0;
         s.text([at, top, w, 46.0], 36, DIM, LEFT, HEAD, shop);
         at += w;
@@ -750,9 +758,9 @@ fn keys(text: &str) -> Vec<(u64, u32)> {
 const FIRST: [&str; 5] = [
     "This is an early test version, so errors can happen.",
     "What you buy goes into your save when the game next saves, and the money really leaves your story balance.",
-    "Before PandaMart starts, it copies your saves to the folder /data/pandamart/saves on the console.",
+    "Before Panda Store starts, it copies your saves to the folder /data/pandamart/saves on the console.",
     "To go back, close the game and put that copy back. The README shows you how.",
-    "PandaMart is for story mode only. Never use it online.",
+    "Panda Store is for story mode only. Never use it online.",
 ];
 fn first_file() -> Option<std::path::PathBuf> {
     Some(std::path::Path::new(super::FOLDER_HERE.get()?).join("first-page-read"))
@@ -761,7 +769,7 @@ static FIRST_READ: std::sync::LazyLock<AtomicBool> = std::sync::LazyLock::new(||
 fn first_page() -> Page {
     let mut rows: Vec<Row> = FIRST.iter().map(|t| Row { detail: Some((*t).to_owned()), ..Row::of(RowKind::Note, None, "") }).collect();
     rows.push(Row::of(RowKind::Button, None, "Go to the shop"));
-    Page { kicker: Some("PandaMart".into()), title: "Before you start".into(), chosen: Some(rows.len() - 1), rows, ..Page::default() }
+    Page { kicker: Some("Panda Store".into()), title: "Before you start".into(), chosen: Some(rows.len() - 1), rows, ..Page::default() }
 }
 
 struct State {
@@ -852,7 +860,7 @@ fn by_hand(image: usize, st: &mut State, p: &super::pad::Pad, now: u64) {
     if !app::is_open() {
         if !toggled {
         } else if !leisure(st) {
-            shop::status("PandaMart opens only while you are on foot, and not during a scene.");
+            shop::status("Panda Store opens only while you are on foot, and not during a scene.");
         } else {
             tracing::info!("pad: the menu opens");
             p.pressed.store(0, Relaxed); // nothing from the last time
@@ -968,7 +976,10 @@ pub(crate) fn tick(image: usize) {
         if *hands::ON {
             by_hand(image, &mut st, p, now);
             // SAFETY: on the work thread within a tick.
-            st.hands.at_door(p, !app::is_open() && shop::door_is_hold(), || unsafe { hands::at_leisure(image) });
+            shop::note_y(p.held.load(Acquire) & super::pad::TRIANGLE != 0);
+            shop::note_y_ms(p.triangle_ms.load(Acquire));
+            // SAFETY: on the work thread within a tick.
+            st.hands.at_door(p, !app::is_open() && shop::door_is_hold(), !shop::door_takes_y(), || unsafe { hands::at_leisure(image) });
             st.hands.choose(p, !app::is_open() && shop::chooser_on(), shop::note_chooser);
         }
     }

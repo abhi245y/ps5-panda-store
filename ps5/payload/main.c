@@ -12,6 +12,7 @@
 #ifndef SECONDS
 #define SECONDS 60
 #endif
+#define BEHIND_OTHERS
 #include "../loader/common.h"
 #include <fcntl.h>
 #include <sys/file.h>
@@ -154,8 +155,8 @@ static bool saves_kept(void) {
 }
 /* What a player gets who has no settings yet: only what was tried on a PS5, until the game is closed. */
 #define SETTINGS "/data/pandamart/phonemod.ini"
-#define STANDARD(parts) \
-    "# PandaMart for the PS5. Delete this file to get the standard settings back.\n" \
+#define STANDARD(name, parts) \
+    "# " name " for the PS5. Delete this file to get the standard settings back.\n" \
     "LARP_SHOP=1\n" \
     "LARP_PARTS=" parts "\n" \
     "# How the menu opens: press the right stick (R3) and the down button together\n" \
@@ -163,15 +164,19 @@ static bool saves_kept(void) {
     "# How long it runs, in seconds from 10 to 600. 0: until the game is closed\n" \
     "PS5_SECONDS=0\n"
 #define PARTS_BEFORE "modsave,tellmoney,shopphone,shopnames,shopmoney,buy,menu,business,shopentry,shophelp,shophome,shopmap"
-static const char settings_before[] = STANDARD(PARTS_BEFORE); /* of 0.1.0-alpha.1 and 0.1.0-alpha.2 */
-static const char settings[] = STANDARD(PARTS_BEFORE ",shoprooms,shoppacks,shoppets,shoprooms::guards,shoprooms::bribes,shoprooms::hangar,shoprooms::rides,shoprooms::yacht");
+#define PARTS_MORE ",shoprooms,shoppacks,shoppets,shoprooms::guards,shoprooms::bribes,shoprooms::hangar,shoprooms::rides,shoprooms::yacht"
+static const char *const settings_before[] = {STANDARD("PandaMart", PARTS_BEFORE), /* of 0.1.0-alpha.1 and 0.1.0-alpha.2 */
+                                              STANDARD("PandaMart", PARTS_BEFORE PARTS_MORE)}; /* of builds between that and 0.1.0-alpha.3 */
+static const char settings[] = STANDARD("Panda Store", PARTS_BEFORE ",shophud" PARTS_MORE);
 /* The standard settings of an earlier version, not changed since: they would keep what is new switched off. */
 static bool settings_old(void) {
-    char now[sizeof(settings_before)];
+    char now[sizeof(settings) + 64];
     int fd = open(SETTINGS, O_RDONLY);
     ssize_t n = fd < 0 ? -1 : read(fd, now, sizeof(now));
     if (fd >= 0) close(fd);
-    return n == (ssize_t)sizeof(settings_before) - 1 && !memcmp(now, settings_before, (size_t)n);
+    for (unsigned i = 0; n > 0 && i < sizeof(settings_before) / sizeof(*settings_before); ++i)
+        if ((size_t)n == strlen(settings_before[i]) && !memcmp(now, settings_before[i], (size_t)n)) return true;
+    return false;
 }
 static bool settings_there(void) {
     if (settings_old() && unlink(SETTINGS)) return false;
@@ -279,7 +284,7 @@ static bool stop_mod(void) {
 #include "../loader/standin.h"
 int main(void) {
     alarm(SECONDS + 30); /* This process only: whatever goes wrong, it ends. */
-    begin("PandaMart, SELFTEST outside the game, build " BUILD);
+    begin("Panda Store, SELFTEST outside the game, build " BUILD);
     find_modules();
     uint64_t title = make_title();
     void *room = mmap(0, ROOM, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
@@ -311,6 +316,7 @@ enum { CODE_END = 0x936c000 }; /* of the game's first segment, which may be run 
 
 /* The place in the game's data from which it calls the function by which it takes a screen movie. Found by KEYS. */
 enum { SCREEN_SLOT = 0xa2caff0, SCREEN_TAKE = 0x1753b30 };
+static uint64_t screen_theirs = GAME + SCREEN_TAKE; /* or another mod's function that stood there: ours calls on to it */
 static bool screen_hooked;
 /* The movie's functions that ../split/paint.rs calls, and the one we stand in for: all as they are in 01.002.001. */
 static bool screen_known(void) {
@@ -327,7 +333,13 @@ static bool screen_is(uint64_t want) {
 /* After hook_in. A failure here is no reason to end the run: the menu is only not seen. */
 static void screen_in(void) {
     uint64_t ours = base + IMAGE_screen_hook;
-    if (!screen_known() || !screen_is(GAME + SCREEN_TAKE)) { tell("no menu: the game's screen functions are not the known ones, or another mod uses them"); return; }
+    uint64_t now = 0;
+    if (!screen_known() || !read_game(GAME + SCREEN_SLOT, &now, 8) || !code_at(now, 0)) { tell("no menu: the game's screen functions are not the known ones"); return; }
+    if (now != screen_theirs) {
+        say("another mod draws on the screen too, at %#llx: ours calls on to it", (unsigned long long)now);
+        if (!write_game(AT(original_screen), &now, 8)) { tell("no menu: the helper cannot be told"); return; }
+        screen_theirs = now;
+    }
     screen_hooked = true; /* also when the write fails half way */
     if (!write_game(GAME + SCREEN_SLOT, &ours, 8) || !screen_is(ours)) tell("no menu: the screen's hook did not go in");
     else say("the screen's hook is in");
@@ -345,7 +357,7 @@ static bool screen_out(void) {
         say("ERROR: the screen's hook stays in to clear it. Close the game normally, do not start this again before");
         return false;
     }
-    uint64_t theirs = GAME + SCREEN_TAKE;
+    uint64_t theirs = screen_theirs;
     bool out = false;
     for (int i = 0; i < 2 && !out; ++i) {
         if (i && !connect_debug()) break;
@@ -354,21 +366,10 @@ static bool screen_out(void) {
     say(out ? "the screen's hook is out" : "ERROR: the screen's hook is still in. Close the game normally, do not start this again before");
     return out && !s->failed;
 }
-/* The place from which the game calls the system's function by which it reads a pad. What is in it
- * differs from start to start: it must lie in the pad library's code. If not, another mod has it, or a run of ours that was killed. */
+/* The place from which the game calls the system's function by which it reads a pad. What is in it differs from start to
+ * start: a place in the pad library, or another mod's function (Leonida Enhanced Edition's Cash Steps, OpenLeonidaMenu). Ours calls it. */
 enum { PAD_SLOT = 0xa3ea780 };
 static uint64_t pad_theirs; /* 0: our hook was never put in */
-static bool in_pad_library(uint64_t at) {
-    uint32_t count = 0, id = (uint32_t)pid;
-    bool in = false;
-    if (!command(0xbdaa0004, &id, 4) || !status() || !transfer(&count, 4, false) || !count || count > 10000) return false;
-    for (uint32_t i = 0; i < count; ++i) {
-        Mapping m;
-        if (!transfer(&m, sizeof(m), false)) return false;
-        in |= at >= m.start && at < m.end && m.prot & 4 && !strncmp(m.name, "libScePad.sprx", sizeof(m.name));
-    }
-    return in;
-}
 static bool pad_is(uint64_t want) {
     uint64_t now = 0;
     return read_game(GAME + PAD_SLOT, &now, 8) && now == want;
@@ -376,7 +377,8 @@ static bool pad_is(uint64_t want) {
 /* After screen_in. A failure here is no reason to end the run either. */
 static void pad_in(void) {
     uint64_t now = 0, ours = base + IMAGE_pad_hook;
-    if (!read_game(GAME + PAD_SLOT, &now, 8) || !in_pad_library(now)) { tell("no controller for the menu: the place where the game reads it is not the system's (%#llx). Another mod, or restart the game", (unsigned long long)now); return; }
+    if (!read_game(GAME + PAD_SLOT, &now, 8) || !code_at(now, 0)) { tell("no controller for the menu: the place where the game reads it leads nowhere (%#llx). Restart the game", (unsigned long long)now); return; }
+    if (!code_at(now, "libScePad.sprx")) say("another mod reads the controller too, at %#llx: ours calls on to it", (unsigned long long)now);
     if (!write_game(AT(original_pad), &now, 8)) { tell("no controller for the menu: the helper cannot be told"); return; }
     pad_theirs = now; /* also when the write fails half way */
     if (!write_game(GAME + PAD_SLOT, &ours, 8) || !pad_is(ours)) tell("no controller for the menu: its hook did not go in");
@@ -407,7 +409,7 @@ int main(void) {
     syscall(SYS_thr_set_name, -1L, "ps5-panda-store.elf");
     alarm(600 + 180); /* This process only. Every wait below is shorter. */
     if (!alone()) { tell("is already running. Close the game first if you want to start it again."); return 1; }
-    begin("PandaMart, build " BUILD);
+    begin("Panda Store, build " BUILD);
     say("system software %x.%02x", kernel_get_fw_version() >> 24, kernel_get_fw_version() >> 16 & 0xff);
     if (!settings_there()) { tell("refused: " SETTINGS " could not be written: %s", strerror(errno)); return 1; }
     read_settings();
@@ -420,7 +422,7 @@ int main(void) {
     unsigned char *image = prepare_near(&size);
     if (!image || !share() || !start_mod(GAME, CODE_END)) leave(false, "START");
     Control *c = (void *)(image + IMAGE_CONTROL);
-    c->original = GAME + LOCK;
+    c->original = next_in_line;
     c->original_screen = GAME + SCREEN_TAKE;
     c->shared = (uint64_t)shared;
     memcpy(c->file, shared_file, sizeof(c->file));

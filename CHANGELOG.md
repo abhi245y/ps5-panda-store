@@ -2,6 +2,9 @@
 
 ## 0.1.0-alpha.3 (2 January 2027)
 
+- The mod is now called Panda Store in the game too, and it has its own icon.
+- At doors, beds, businesses and anywhere else you saw "Hold Triangle" on the left of the screen, you'll now see the game's own button. It shows Triangle in a circle, a ring that fills as you hold it and a short word like "Enter". Beside vehicles, the old message stays so you can still press Triangle to get in.
+- Panda Store now works with Leonida Enhanced Edition. Load Leonida before the game starts and Panda Store after your story loads. Panda Store used to refuse to start if another mod used the same parts of the game. We tested it on a PS5 with Leonida 3.4.0. We haven't tested other mods.
 - Homes are furnished. The mod tidies the empty and littered houses up and puts in beds, sofas, lamps, rugs and plants, as on the PC. Looked at on a PS5 in 11 homes.
 - Furniture to buy: open a home of yours in the menu, then "Customize". What a home offers depends on the home: a fridge (hold Triangle to eat), a wardrobe to change clothes, a TV, and rugs and plants at no charge. Two garages sell a steel shelf, a tool cabinet, and a vice with a grinder. Tried on a PS5: five pieces at the exact price, all still there after saving and starting the game again.
 - People who work in your home: a housekeeper, in some homes a cook or a butler, and room service in the motels. You hire them on the home's "Customize" page. Hold Triangle beside them for a meal (in a motel room, a step away from the door, where "Leave" comes first); where you also have a cook, the cook serves it and the housekeeper tidies up. Tried on a PS5: a housekeeper and a cook, at the exact price, both still there after saving and starting the game again.

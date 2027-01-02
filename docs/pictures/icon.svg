@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c62d6"/><stop offset="1" stop-color="#0b1a4a"/></linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.62" r="0.55"><stop offset="0" stop-color="#7db4ff" stop-opacity="0.55"/><stop offset="1" stop-color="#7db4ff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="bag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dfe6f2"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#ground)"/>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+  <!-- the handle of the bag, lit -->
+  <path d="M196 176 V142 a60 60 0 0 1 120 0 V176" fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round"/>
+  <!-- ears -->
+  <circle cx="132" cy="160" r="52" fill="#14161c"/><circle cx="380" cy="160" r="52" fill="#14161c"/>
+  <!-- the bag is the face -->
+  <path d="M138 158 H374 C408 158 424 176 428 206 L446 356 C451 400 424 428 384 428 H128 C88 428 61 400 66 356 L84 206 C88 176 104 158 138 158 Z" fill="url(#bag)"/>
+  <!-- eyes: the cross and the four buttons of a controller -->
+  <g transform="rotate(14 164 284)"><ellipse cx="164" cy="284" rx="58" ry="66" fill="#14161c"/></g>
+  <g transform="rotate(-14 348 284)"><ellipse cx="348" cy="284" rx="58" ry="66" fill="#14161c"/></g>
+  <path d="M154 250 h20 v24 h24 v20 h-24 v24 h-20 v-24 h-24 v-20 h24 z" fill="#ffffff"/>
+  <g fill="#4d9bff"><path d="M348 242 l15 26 h-30 z" stroke="#4d9bff" stroke-width="3" stroke-linejoin="round"/><circle cx="375" cy="284" r="12"/><circle cx="348" cy="311" r="12"/><circle cx="321" cy="284" r="12"/></g>
+  <!-- nose and mouth -->
+  <path d="M238 336 h36 c8 0 11 7 6 13 l-16 17 c-5 5 -11 5 -16 0 l-16 -17 c-5 -6 -2 -13 6 -13 z" fill="#14161c"/>
+  <path d="M256 368 v10 M256 378 c-6 14 -26 14 -32 2 M256 378 c6 14 26 14 32 2" fill="none" stroke="#14161c" stroke-width="8" stroke-linecap="round"/>
+</svg>

@@ -36,7 +36,7 @@ pub struct Pad {
     pub others: AtomicU32,
     pub thread: AtomicU64,
     /// Written by the payload: 1, a line at a door asks for Triangle held. The game then gets no Triangle until it is let go: the
-    /// first moment of a hold would start its own way with a door. A tap is given to it afterwards.
+    /// first moment of a hold would start its own way with a door. A tap is given to it afterwards. Or GAMES.
     pub door: AtomicU32,
     /// How often Triangle was held long enough at such a line.
     pub through: AtomicU32,
@@ -45,6 +45,8 @@ pub struct Pad {
     pub choose: AtomicU32,
     /// Those that went down meanwhile. The hook only adds; the payload swaps it for 0.
     pub chosen: AtomicU32,
+    /// How long the last press of Triangle has been down, or was, in ms: by the same readings the game gets.
+    pub triangle_ms: AtomicU32,
 }
 
 /// What stays hidden from the game on one pad, although the menu is closed: each button, stick and trigger until it was let
@@ -82,9 +84,11 @@ pub struct Keep {
     tap: u64,
     /// Of CHOICE: went down for a choice and is still down.
     choice: u32,
+    /// When Triangle last went down.
+    triangle_at: u64,
 }
 impl Keep {
-    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, taken_at: 0, shown: 0, shown_at: 0, beat_at: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4], door_at: 0, done: false, left: false, tap: 0, choice: 0 };
+    pub const NEW: Keep = Keep { handle: -1, gone: true, down: 0, taken: false, taken_at: 0, shown: 0, shown_at: 0, beat_at: 0, hide: [Hide { handle: -1, buttons: 0, away: 0, until: 0 }; 4], door_at: 0, done: false, left: false, tap: 0, choice: 0, triangle_at: 0 };
 }
 
 /// "The system has taken the buttons": the game knows it and has its own way for it.
@@ -98,7 +102,9 @@ const NUDGE_NS: u64 = 20_000_000_000;
 /// Two readings at least: the game reads 30 times a second.
 const NUDGE_LONG_NS: u64 = 70_000_000;
 pub const CROSS: u32 = 0x4000;
-const TRIANGLE: u32 = 0x1000;
+pub const TRIANGLE: u32 = 0x1000;
+/// In `door`: the game's own prompt has the line and takes the hold, so a press that begins now is the game's.
+pub const GAMES: u32 = 2;
 /// As on the PC (settings/menu.rs, DOOR_HOLD and TAP_GIVEN).
 const HOLD_NS: u64 = 600_000_000;
 const TAP_NS: u64 = 150_000_000;
@@ -159,8 +165,9 @@ fn give_back(k: &mut Keep, handle: i32, now: u64) {
 
 /// What the game gets for these buttons of the player's pad, the menu not up. `new`: those that just went down.
 fn at_door(p: &Pad, k: &mut Keep, raw: u32, new: u32, now: u64) -> u32 {
-    let asked = p.door.load(Acquire) != 0 && now.saturating_sub(k.beat_at) < SILENT_NS;
-    if asked && new & TRIANGLE != 0 {
+    let door = p.door.load(Acquire);
+    let asked = door != 0 && now.saturating_sub(k.beat_at) < SILENT_NS;
+    if asked && door != GAMES && new & TRIANGLE != 0 {
         (k.door_at, k.done, k.left, k.tap) = (now, false, false, 0);
     }
     if k.door_at != 0 {
@@ -241,6 +248,12 @@ pub fn after(p: &Pad, k: &mut Keep, handle: i32, result: i32, data: &mut Data, s
         let menu = raw & BUTTONS | cross(data, k.down >> STICK) << STICK;
         let new = menu & !k.down;
         k.down = menu;
+        if new & TRIANGLE != 0 {
+            k.triangle_at = now;
+        }
+        if menu & TRIANGLE != 0 {
+            p.triangle_ms.store((now.saturating_sub(k.triangle_at) / 1_000_000) as u32, Release);
+        }
         p.held.store(menu, Release);
         if taken {
             if new & CROSS != 0 {
@@ -364,7 +377,7 @@ pub fn reading(p: &Pad, turn: u32, handle: i32, result: i32, data: &mut Data, lo
                 KEPT => data[1] &= !(TRIANGLE >> 8) as u8,
                 TAPPED => data[1] |= (TRIANGLE >> 8) as u8,
                 // The first moment of a hold, not seen in its order yet: the next reading says whose it is.
-                _ if p.door.load(Acquire) != 0 && p.held.load(Acquire) & TRIANGLE == 0 && now.saturating_sub(life(beat, now)) < SILENT_NS => {
+                _ if p.door.load(Acquire) == 1 && p.held.load(Acquire) & TRIANGLE == 0 && now.saturating_sub(life(beat, now)) < SILENT_NS => {
                     data[1] &= !(TRIANGLE >> 8) as u8;
                 }
                 _ => {}
@@ -896,6 +909,23 @@ mod tests {
         // The clock's 32 bits run over in the middle of a tap.
         let edge = (1u64 << 32) * MS;
         assert_eq!(door_for(door_word(TAPPED, 7, edge + 100 * MS), 7, edge - 50 * MS), TAPPED);
+    }
+
+    #[test]
+    fn a_hold_at_the_games_own_prompt_is_the_games() {
+        let mut s = at_a_door();
+        s.p.door.store(GAMES, Relaxed);
+        for _ in 0..7 {
+            assert_eq!(street(&mut s, 100, TRIANGLE, true), TRIANGLE);
+        }
+        assert_eq!(s.p.triangle_ms.load(Relaxed), 600);
+        s.p.door.store(1, Relaxed); // the prompt went dim: the rest of this press stays the game's
+        assert_eq!([street(&mut s, 900, TRIANGLE, true), street(&mut s, 10, 0, true), street(&mut s, 10, 0, true)], [TRIANGLE, 0, 0]);
+        assert_eq!(s.p.triangle_ms.load(Relaxed), 1_500, "it stays when it is let go");
+        // And one that began as ours is not handed over in the middle.
+        street(&mut s, 10, TRIANGLE, true);
+        s.p.door.store(GAMES, Relaxed);
+        assert_eq!([street(&mut s, 700, TRIANGLE, true), s.p.through.load(Relaxed)], [0, 1]);
     }
 
     #[test]

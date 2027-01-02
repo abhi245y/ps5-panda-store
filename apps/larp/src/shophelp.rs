@@ -93,7 +93,7 @@ impl Line {
 
 /// "Left/Right  Change   A  Sleep   B  Back": the PC's names of the buttons.
 fn buttons(s: &str) -> String {
-    let s = s.replace(" on your phone", "").replace("Hold Y", "Hold Triangle");
+    let s = s.replace("PandaMart", "Panda Store").replace(" on your phone", "").replace("Hold Y", "Hold Triangle");
     s.replace("Left/Right  ", "Left/Right: ").replace("   A  ", "   Cross: ").replace("   B  ", "   Circle: ")
 }
 
@@ -125,7 +125,7 @@ impl Say {
 static SAY: Mutex<Say> = Mutex::new(Say { seen: 0, text: None, until: 0, began: false });
 /// A line at a door comes first; so long a message waits for its turn.
 const SAY_MS: u64 = 60_000;
-const HELLO: &str = "PandaMart is ready. To open it, press the right stick (R3) and the down button together.";
+const HELLO: &str = "Panda Store is ready. To open it, press the right stick (R3) and the down button together.";
 
 #[derive(Debug, PartialEq)]
 enum Do {
@@ -268,7 +268,9 @@ pub(crate) fn tick(image: usize, handler: usize) {
         let over = s.status == OVER;
         let here = unsaid(&mut s.said, larp_hle::settings::shop::door().as_deref(), last.as_ref(), over)
             // As menu.rs asks for the button: not while the menu is over it.
-            .filter(|_| !larp_hle::settings::ps5::is_open());
+            .filter(|_| !larp_hle::settings::ps5::is_open())
+            // The game's own button shows that one (shophud.rs).
+            .filter(|l| !(crate::shop::named("shophud") && larp_hle::settings::shop::door_native() && matches!(l, Line::Here(t) if t.starts_with("Hold Y"))));
         let mut say = SAY.lock().unwrap_or_else(|e| e.into_inner());
         if s.status == OVER && matches!(last, Some(Line::Say(_))) {
             say.text = None;
@@ -408,7 +410,7 @@ mod tests {
         let t = Line::Here("8:36 am   Sleep until 4:00 pm   Left/Right  Change   A  Sleep   B  Back".into()).text();
         assert_eq!(t, "8:36 am   Sleep until 4:00 pm   Left/Right: Change   Cross: Sleep   Circle: Back");
         assert_eq!(Line::Here("2/9  Suit   Left/Right  Browse   A  Wear   B  Back".into()).text(), "2/9  Suit   Left/Right: Browse   Cross: Wear   Circle: Back");
-        assert_eq!(Line::Say("PandaMart is yours".into()).text(), "PandaMart is yours");
+        assert_eq!(Line::Say("PandaMart is yours".into()).text(), "Panda Store is yours");
     }
 
     #[test]

@@ -413,7 +413,7 @@ pub(crate) fn line(pos: [f32; 3]) -> Option<(f32, String, Option<usize>)> {
         }
     }
     let staff = STAFF.lock().unwrap_or_else(|e| e.into_inner());
-    staff
+    let found = staff
         .iter()
         .filter_map(|s| {
             let at = s.at?;
@@ -424,8 +424,16 @@ pub(crate) fn line(pos: [f32; 3]) -> Option<(f32, String, Option<usize>)> {
             let d = ((at[0] - pos[0]).powi(2) + (at[1] - pos[1]).powi(2)).sqrt();
             (d < NEAR && (at[2] - pos[2]).abs() < 2.0).then(|| (d, text.to_owned(), Some(s.post)))
         })
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .or_else(|| life::greeting(&staff))
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    *PROMPT_AT.lock().unwrap_or_else(|e| e.into_inner()) = found.as_ref().and_then(|f| f.2).and_then(|post| staff.iter().find(|s| s.post == post)?.at);
+    found.or_else(|| life::greeting(&staff))
+}
+
+/// Where the one stands whose line `line` gave last, for the button the HUD puts there.
+static PROMPT_AT: Mutex<Option<[f32; 3]>> = Mutex::new(None);
+#[cfg_attr(not(feature = "ps5"), allow(dead_code))]
+pub(crate) fn prompt_at() -> Option<[f32; 3]> {
+    *PROMPT_AT.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Whether `e` is one of the staff made now (a private room's people

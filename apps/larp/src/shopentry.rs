@@ -598,10 +598,15 @@ const NEAR: f32 = 2.5;
 /// Inside, near the way out, while the game offers an action of its own there.
 /// The front door only where it leads into the room itself (`way_out`), not to a lobby or a stair.
 pub(crate) fn stand_closer(w: &Way) -> String {
+    // Where he came in works there too, but the game's own buttons come first at that place.
+    format!("To leave {}, stand {}.", w.name, if by_the_front(w) { "at the front door" } else { "right where you came in" })
+}
+
+/// Whether the front door is a way out from within.
+/// The ways into Watson Bay House and Key Lento Beach House are 11 m and 8 m from the room, far from the door seen in it.
+fn by_the_front(w: &Way) -> bool {
     let ([x, y, z, _], door) = (w.inside(), w.door());
-    // The ways into Watson Bay House and Key Lento Beach House are 11 m and 8 m from the room, far from the door seen in it.
-    let front = w.key != CUBA_UPSTAIRS && flat([x, y, z], door) < 7.0 && (z - door[2]).abs() < 3.0;
-    format!("To leave {}, stand {}where you came in.", w.name, if front { "at the front door or " } else { "right " })
+    w.key != CUBA_UPSTAIRS && flat([x, y, z], door) < 7.0 && (z - door[2]).abs() < 3.0
 }
 
 /// The homes whose way in was told, and since when.
@@ -710,7 +715,9 @@ fn way_out(w: &Way, pos: [f32; 3], in_room: bool, prompt: bool) -> Option<f32> {
         let off = flat(pos, p);
         (off < reach && (pos[2] - p[2]).abs() < vertical).then_some(off)
     };
-    let reach = if prompt { 1.0 } else if upstairs { 1.65 } else { NEAR };
+    // PS5: where the front door is a way out too, the game's own button comes first at the place where he came in (the motel's
+    // sofa: "Leave" took the hold meant for "Sit").
+    let reach = if cfg!(feature = "ps5") && prompt && in_room && by_the_front(w) { 0.0 } else if prompt { 1.0 } else if upstairs { 1.65 } else { NEAR };
     at(w.inside(), reach, if upstairs { 1.4 } else { 3.0 })
         // `door` is up to 1.6 m outside. In two homes a kettlebell stands close to the door: not for a hold meant for that.
         .or_else(|| (in_room && !upstairs).then(|| at(w.door(), if prompt && matches!(w.key, TRAILER | LENTO_HOUSE) { 1.5 } else { 3.0 }, 3.0))?)
@@ -1557,6 +1564,10 @@ mod resume_tests {
         assert!(flat(door, lodge.inside()) > NEAR);
         assert!(way_out(lodge, door, true, false).is_some());
         assert!(way_out(lodge, door, true, true).is_some());
+        // Beside the sofa, where he came in: the game's "Sit" comes first, the door is the way out.
+        let [x, y, z, _] = lodge.inside();
+        assert!(way_out(lodge, [x, y, z], true, false).is_some());
+        assert_eq!(way_out(lodge, [x, y, z], true, true).is_none(), cfg!(feature = "ps5"));
         // At doors where the game offers its snap gun: a step inside of the door, beyond the short reach of the place he came in.
         for (key, at) in [(0x16aa_abe0, [-5367.45, 3488.70, 66.6]), (BELVILLE, [-1444.20, 2988.75, 15.3]), (EAST_GRACE, [-1419.24, 2990.20, 14.4])] {
             assert!(flat(at, of(key).inside()) > 1.0);
@@ -1590,7 +1601,7 @@ mod resume_tests {
         let condo = of(VICE_SEVEN_CONDO);
         assert!(way_out(condo, [1361.30, 1382.95, 12.50], true, false).is_some());
         assert_eq!(way_out(condo, [1361.30, 1387.0, 12.50], true, false), None);
-        assert_eq!(stand_closer(lodge), "To leave Gellhorn Motor Lodge, stand at the front door or where you came in.");
+        assert_eq!(stand_closer(lodge), "To leave Gellhorn Motor Lodge, stand at the front door.");
         assert_eq!(stand_closer(condo), "To leave Vice Seven Condo, stand right where you came in.");
         assert_eq!(stand_closer(of(0xcb30_8c9e)), "To leave Key Lento Beach House, stand right where you came in.");
         assert_eq!(stand_closer(of(WATSON)), "To leave Watson Bay House, stand right where you came in.");
