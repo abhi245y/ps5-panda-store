@@ -15,6 +15,8 @@
 //! Which yacht is his: the one the mod took to a berth after a delivery, or a
 //! yacht of a model he owns whose driver's seat he is in.
 
+#[cfg(feature = "ps5")]
+use super::PropState;
 use super::{Rooms, call, mm3, place, token_of, u64_at, unplace};
 use crate::modaddr::{Addr, internal, vise};
 use larp_hle::settings::shop as menu;
@@ -302,6 +304,12 @@ pub(crate) fn works(key: u32) -> bool {
     enabled() && parts(key).is_some()
 }
 
+/// Whether a payment of ours is not settled yet.
+#[cfg(feature = "ps5")]
+pub(crate) fn paying() -> bool {
+    BUYING.try_lock().map_or(true, |b| b.job.is_some())
+}
+
 /// Whether the crew member or the pack `key` is there already.
 #[cfg(feature = "ps5")]
 pub(crate) fn has(key: u32) -> bool {
@@ -586,7 +594,9 @@ struct Mate {
     since: u64,
     entity: [u64; 2],
     thread: u32,
+    /// Aboard, and of which yacht.
     set_up: bool,
+    boat: [u64; 2],
 }
 
 /// A deck prop asked of the rooms' maker (a test prop of theirs, kept until
@@ -599,7 +609,8 @@ struct Decor {
     off: [f32; 3],
     heading: f32,
     attached: bool,
-    entity: [u64; 2],
+    /// The yacht it is for.
+    boat: [u64; 2],
 }
 
 #[derive(Default)]
@@ -658,7 +669,8 @@ pub(super) fn delivered(spec: u32, boat: [u64; 2]) {
 /// As `call`, on the hook's script thread.
 #[cfg(feature = "ps5")]
 pub(crate) unsafe fn give_back(image: usize) {
-    let Ok(mut w) = WORLD.try_lock() else { return };
+    // (The rooms first, as their maker does. They hold the furniture.)
+    let (Ok(mut rooms), Ok(mut w)) = (super::STATE.try_lock(), WORLD.try_lock()) else { return };
     w.for_save(crate::modsave::generation());
     // SAFETY: by contract; only what this module made.
     unsafe {
@@ -675,12 +687,25 @@ pub(crate) unsafe fn give_back(image: usize) {
             }
             false
         });
-        for d in std::mem::take(&mut w.decor) {
-            if exists(d.entity) && call(image + super::GET_ENTITY_MODEL, &d.entity)[0] == d.model {
-                call(image + SET_MISSION_ENTITY, &[d.entity[0], d.entity[1], 1, 1]);
-                crate::shop::call_on(image + super::DELETE_OBJECT, &mut d.entity.clone());
+        let Some(rooms) = rooms.as_mut() else { return w.decor.clear() };
+        w.decor.retain(|d| {
+            let Some(p) = rooms.props.iter_mut().find(|p| p.model == d.model && p.at == d.at && p.room.is_none()) else { return false };
+            match p.state {
+                PropState::Asked => p.state = PropState::Deleted,
+                PropState::Making | PropState::Late => {
+                    p.holder[3] = p.context as u64;
+                    let Some(b) = super::ended(image, p.task, &p.holder, false) else { return true };
+                    (p.state, p.entity) = (PropState::Made, [u64_at(&b, 0x28), u64_at(&b, 0x30)]);
+                }
+                _ => {}
             }
-        }
+            if p.state == PropState::Made && exists(p.entity) && call(image + super::GET_ENTITY_MODEL, &p.entity)[0] == p.model {
+                call(image + SET_MISSION_ENTITY, &[p.entity[0], p.entity[1], 1, 1]);
+                crate::shop::call_on(image + super::DELETE_OBJECT, &mut p.entity.clone());
+                return exists(p.entity);
+            }
+            false
+        });
     }
 }
 
@@ -1198,7 +1223,8 @@ unsafe fn crew(image: usize, pos: [f32; 3], maker: super::Maker, w: &mut World, 
         // Let go: far, gone, or no longer hired.
         let mut kept = Vec::new();
         for mut m in std::mem::take(&mut w.crew) {
-            if wanted.contains(&m.role) || m.task != 0 {
+            // (Not those of another yacht of his: this one gets its own.)
+            if wanted.contains(&m.role) && (!m.set_up || yacht.is_some_and(|(h, _)| h == m.boat)) || m.task != 0 {
                 kept.push(m);
                 continue;
             }
@@ -1213,7 +1239,7 @@ unsafe fn crew(image: usize, pos: [f32; 3], maker: super::Maker, w: &mut World, 
         let o = at.unwrap_or(pos);
         let hd = f32::from_bits(call(image + GET_HEADING, &[v[0], v[1]])[0] as u32);
         for m in w.crew.iter_mut().filter(|m| m.entity != [0; 2] && !m.set_up) {
-            m.set_up = true;
+            (m.set_up, m.boat) = (true, v);
             let sp = YACHTS[y].spots[m.role];
             // (The table's height: a ray from above would meet the roof over
             // a covered deck.)
@@ -1253,7 +1279,7 @@ unsafe fn crew(image: usize, pos: [f32; 3], maker: super::Maker, w: &mut World, 
             w.next_scan = now + 1000;
             return;
         };
-        w.crew.push(Mate { role: r, task, holder, since: now, entity: [0; 2], thread, set_up: false });
+        w.crew.push(Mate { role: r, task, holder, since: now, entity: [0; 2], thread, set_up: false, boat: [0; 2] });
         tracing::info!("yacht: crew {} asked ({}) at ({:.1} {:.1} {:.1})", ROLES[r].name, ROLES[r].model, spot[0], spot[1], spot[2]);
     }
 }
@@ -1276,7 +1302,7 @@ unsafe fn decor(image: usize, pos: [f32; 3], s: &mut Rooms, w: &mut World, now: 
         // Let go: packs no longer wanted (far, gone, or taken out).
         let mut kept = Vec::new();
         for d in std::mem::take(&mut w.decor) {
-            if keep.is_some_and(|(_, y)| bought(y, d.pack)) {
+            if keep.is_some_and(|(h, y)| h == d.boat && bought(y, d.pack)) {
                 kept.push(d);
                 continue;
             }
@@ -1296,7 +1322,7 @@ unsafe fn decor(image: usize, pos: [f32; 3], s: &mut Rooms, w: &mut World, now: 
             }
             let place_at = on_boat(o, hd, [off[1], off[0], off[2]]);
             s.props.push(super::Prop::new(key, place_at, (hd.to_degrees() + heading).rem_euclid(360.0), true, None, u64::MAX, now));
-            w.decor.push(Decor { pack, model: key, at: place_at, off, heading, attached: false, entity: [0; 2] });
+            w.decor.push(Decor { pack, model: key, at: place_at, off, heading, attached: false, boat: v });
             tracing::info!("yacht: deck {} asked ({model} at x {:.2} y {:.2} z {:.2})", PACKS[pack].name, off[0], off[1], off[2]);
         }
         // Attach the ones made.
@@ -1310,7 +1336,6 @@ unsafe fn decor(image: usize, pos: [f32; 3], s: &mut Rooms, w: &mut World, now: 
             // "you walk through the deck furniture" (run 810 tries it).
             call(image + ATTACH, &[e[0], e[1], v[0], v[1], 0, oq[0], oq[1], rot[0], rot[1], 0, 0, 1, 0, 2]);
             d.attached = true;
-            d.entity = e;
             tracing::info!("yacht: deck {} attached to the {} at x {:.2} y {:.2} z {:.2}, attached {}", PACKS[d.pack].name, YACHTS[y].name, d.off[0], d.off[1], d.off[2], call(image + IS_ATTACHED, &[e[0], e[1]])[0] & 0xff);
         }
     }
