@@ -397,7 +397,7 @@ prop prop_am_drawers_unit_01b          -8.90 -928.65 183.33 180  # bedside, as i
 prop prop_am_light_globe_lamp_01b      -8.90 -928.65 184.03 0 nosnap  # the shell's own lamp model; unit top 0.70
 prop veg_pot_floral_lrg_02             -8.20 -928.55 183.43 0 group decor  # beyond the bedside; 1.2 m from the column
 # Fixture groups (shoprooms.rs FIXTURE_GROUPS): made only while the home has them; beds always.
-prop prop_am_gym_vending_machine_01a   -11.00 -959.00 183.38 180 group snacks  # the game's WORK BAR menu
+prop prop_am_gym_vending_machine_01a   -11.00 -959.00 183.38 0 group snacks  # the game's WORK BAR menu; front to the room (at 180 a PS5 showed its back)
 # Run 170 recorded the shell's power rack but no bench press. The north-west corner of
 # pent_map_gymwest (run 194) clears the cash at -11,-965.8 and the butler at -9.65,-963.02.
 prop prop_am_weight_bench_01a           -13.30 -963.72 183.38 0 group workout:bench

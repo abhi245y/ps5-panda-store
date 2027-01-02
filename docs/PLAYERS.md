@@ -39,7 +39,7 @@ On 28 December 2026, our test PS5 (system software 13.00) crashed once after the
 
 ## Not in this version
 
-The app on the game's own phone, gym equipment, snack machines, "Clear the road", building your own house and a button that sets a waypoint. The markers on the map show you the places.
+The app on the game's own phone, "Clear the road", building your own house and a button that sets a waypoint. The markers on the map show you the places.
 
 ## What you need
 

@@ -70,7 +70,6 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | The app on the game's own phone. |
 | Some garages have a car of the game's own in the only spot (seen in Port Gellhorn Station Garage). Then your car is not to be seen there. Call it by phone. |
 | The service "Clear the road". It needs a waypoint. |
-| Exercises at gym equipment, and the snack machine. They are not on sale. |
 | Building a house. |
 | A waypoint button. |
 | Nine homes have no photograph. |

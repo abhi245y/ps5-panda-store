@@ -55,6 +55,9 @@ lets the game go on.
   while the player is indoors. The helper calls these natives as if no script were running, so any script's call can give the screen back.
 - **The second hook** (part `menu` only): on the game's call that takes a screen movie. It draws the list in the shared memory (`paint.rs`)
   and leaves only after the helper has said that nothing shows any more.
+- **The gym's hooks** (part `shoppacks::gym` only): at the start of the three functions by which the game's gym script gets a piece of the map.
+  They call the game's own function first. Only where it has nothing, they offer the mod's piece of that kind nearest to the place, from a list in
+  the shared memory (`gym.rs`). The list counts for two seconds: if the payload stops, the game gets its own answers again.
 - **The menu's look** (`menu.rs`, `drawlist.rs`): the game's drawing calls that we use know one colour for each shape. A fade is a row of
   plain strips, at most `STRIPS` on one page. A shape with a negative corner radius is one of the special kinds: cross, fade, slant, tick.
   The texts use the game's own fonts 1 (plain), 16 (headings) and 3 (prices).

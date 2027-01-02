@@ -1,5 +1,11 @@
 # Changelog
 
+## Not released yet
+
+- Gym equipment for your homes, on the "Customize" page: a kettlebell, a treadmill and, in the larger homes, a bench press and a heavier kettlebell. You train on it with the game's own exercises.
+- The snack machine of Pegassi Penthouse is on the "Customize" page.
+- When you stop the mod without closing the game, its markers on the map go away. Before, they stayed, and a second start put each marker there twice.
+
 ## 0.1.0-alpha.3 (2 January 2027)
 
 - The mod is now called Panda Store in the game too, and it has its own icon.
