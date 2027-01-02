@@ -1356,9 +1356,10 @@ fn gym_shared() -> Option<&'static crate::ps5::gym::Gym> {
 
 fn gym_ready() -> bool {
     #[cfg(feature = "ps5")]
-    return gym_shared().is_some();
+    let ready = gym_shared().is_some();
     #[cfg(not(feature = "ps5"))]
-    !crate::modaddr::is_off() && GYM_READY.get() == Some(&true)
+    let ready = !crate::modaddr::is_off() && GYM_READY.get() == Some(&true);
+    ready
 }
 
 pub(crate) fn gym_unavailable(group: &str) -> bool {
