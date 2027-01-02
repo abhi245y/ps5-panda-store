@@ -9,6 +9,7 @@
 - Bodyguards: hire up to three on the menu's Guards page, at $5,000, $20,000 or $75,000. They follow you, ride in your car and fight whoever attacks you. Each costs a daily wage, taken at midnight in the game. They stay away during missions. On the PS5 they fight without taking cover, have twice the health of the PC version, and no longer die from one shot in the head. Tried on a PS5: hiring at the exact price, a day's wage, fights, riding in the car, waiting, dismissing, and still hired after starting the game again.
 - Bribes, on the menu's Bribes page: "Clear wanted level" ($5,000 for one star, twice as much for each star more) and "Police look away" ($25,000: for five minutes the police ignore you and you cannot become wanted). Neither is for sale during a mission. Tried on a PS5: the exact price each time, and the police gave up.
 - Aircraft: buy the Northern Airfield ($1,500,000) and planes and helicopters for it. Stand at the airfield's marker and ask for one in the menu: it comes to the pad. The airfield also lets you onto the runways of Vice City Airport. Tried on a PS5: the exact price, a plane and a helicopter flown, both still owned after a restart, and no police on the runway.
+- Boats: four of them on the menu's Boats page. Stand at the marker of Peacock Bay Marina and ask for one: it comes to the water beside the jetty. Tried on a PS5: all four, the exact price, each of them driven, and all still owned after a restart.
 - A chauffeur, on the menu's Services page: he takes you to any home you own, at no charge. On the PC he drives to the map marker; the PS5 version does not read it, so you choose a home. Tried on a PS5: one whole ride, and calling him off.
 - The menu has a new look, like the car workshops in the game: the list on the left over a dark fade, the chosen row in white, its description at the bottom, the photograph on the right. More of each description fits.
 - Furniture stays in sight. The game files an object that touches a wall as standing outdoors, and then draws it from a few sides only.
@@ -17,6 +18,7 @@
 - A long line of help in the menu goes on in a second and a third line.
 - A settings file of an older version that you never changed is replaced by the new standard one. A file that you changed stays as it is, and then there is no furniture, nobody to hire and no pets: delete the file once to get it. Tried on a PS5 with an unchanged one.
 - Everything that costs money asks for a second press: "Confirm purchase". Before, one press on "Buy" or "Buy another" was enough.
+- "My Vehicles" also lists the aircraft and boats that are yours.
 - "My Homes" lists the homes and garages that are yours. The homes stand before the garages.
 - A list opens again at the entry you left it on.
 - After sleeping a few times, the menu could show far too little money, and businesses stopped paying. A few dollars in other accounts made the mod unsure which accounts are yours. It now tells them apart.

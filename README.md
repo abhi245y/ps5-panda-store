@@ -44,6 +44,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | Bribes: "Clear wanted level" took exactly $10,000 for two stars, three times, once with real police behind the player. "Police look away" took exactly $25,000, a new wanted level did not last while it ran, and it ended with a message after five minutes. |
 | Aircraft: the Northern Airfield and two aircraft, a plane and a helicopter, were bought at the exact price. Both came to the pad within seconds and were flown. They were still owned after a restart. With the airfield you may stand on the runway of Vice City Airport: the police left the owner alone there for 40 seconds, and came with three stars on a save without the airfield. |
 | Chauffeur: on the Services page you choose one of your homes, and a car with a driver comes. One ride of five and a half minutes ended at the right home. Calling him off and calling again works. It costs nothing. |
+| Boats: all four (Como, Hydroblast, Marquis and Squalo) were bought at the exact price. Each came to the water beside the jetty of Peacock Bay Marina within seconds and was driven. All four were still owned after a restart. |
 | A save that does not own a home keeps its door locked. This was tried with two homes. |
 | The menu shows prices, details and photographs. It answers a button as fast as the game's own menu. The markers show on the map. |
 
@@ -68,7 +69,6 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | A bought car does not stand in its garage. Call it by phone. |
 | The service "Clear the road". It needs a waypoint. |
 | Exercises at gym equipment, and the snack machine. They are not on sale. |
-| Boats. |
 | Building a house. |
 | A waypoint button. |
 | Nine homes have no photograph. |
