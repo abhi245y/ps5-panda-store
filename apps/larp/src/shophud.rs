@@ -1048,7 +1048,8 @@ unsafe fn step(h: &mut Hud) {
             }
             Some((_, (false, text))) => {
                 remove(h);
-                native = tell(h, text);
+                // PS5: as with no line at all, or the help box shows the next "Hold" line for a moment before its prompt is there.
+                native = tell(h, text) || cfg!(feature = "ps5");
             }
             None => {
                 remove(h);
