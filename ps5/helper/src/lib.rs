@@ -8,6 +8,8 @@ use core::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::*};
 mod channel;
 #[path = "../../split/drawlist.rs"]
 mod drawlist;
+#[path = "../../split/gym.rs"]
+mod gym;
 #[path = "../../split/helper.rs"]
 mod helper;
 #[path = "../../split/pad.rs"]
@@ -171,4 +173,89 @@ pub extern "C" fn pad_hook(handle: c_int, data: *mut pad::Data) -> c_int {
     }
     CONTROL.inside.fetch_sub(1, AcqRel);
     result
+}
+
+// The three functions that the gym script calls (split/gym.rs) begin with a jump to our hooks. This is what stood there,
+// the same on each start; then it goes on behind it, where ../../payload/main.c has written the place.
+core::arch::global_asm!(
+    "gym_pin_game: push rbp", "mov rbp, rsp", "push r14", "jmp qword ptr [rip + GYM_GO]",
+    "gym_there_game: push rbp", "mov rbp, rsp", "push r15", "jmp qword ptr [rip + GYM_GO + 8]",
+    "gym_get_game: push rbp", "mov rbp, rsp", "push r15", "jmp qword ptr [rip + GYM_GO + 16]",
+);
+#[unsafe(no_mangle)]
+pub static GYM_GO: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+unsafe extern "C" {
+    fn gym_pin_game(c: *mut helper::Context);
+    fn gym_there_game(c: *mut helper::Context);
+    fn gym_get_game(c: *mut helper::Context);
+}
+static PINS: gym::Pins = gym::Pins::new();
+
+/// The game's own function, then `ours` with the first cells it was given and the cells for its answer. `cells`: as many as it must have been given.
+///
+/// # Safety
+/// `c` is what the game's script calls a native with.
+unsafe fn gym_hook(c: *mut helper::Context, game: unsafe extern "C" fn(*mut helper::Context), cells: i32, ours: impl FnOnce(&gym::Gym, [u64; 3], *mut u64, u64)) {
+    CONTROL.inside.fetch_add(1, AcqRel);
+    // SAFETY: by contract; read before, as the answer may go to the same cells.
+    unsafe {
+        let mut given = None;
+        if CONTROL.state.load(Acquire) == READY && CONTROL.stop.load(Acquire) == 0 && !(*c).args.is_null() && !(*c).results.is_null() && (*c).argc >= cells {
+            let at = (*c).args;
+            given = Some(if cells == 1 { [*at, 0, 0] } else { [*at, *at.add(1), *at.add(2)] });
+        }
+        let results = (*c).results;
+        game(c);
+        if let Some(given) = given {
+            // Mapped by `join` for good, atomics only.
+            let gym = &*((CONTROL.shared.load(Relaxed) as usize + channel::GYM_AT) as *const gym::Gym);
+            if gym.on.load(Acquire) == 1 {
+                ours(gym, given, results, helper::now());
+            }
+        }
+    }
+    CONTROL.inside.fetch_sub(1, AcqRel);
+}
+
+/// PIN_CLOSEST_MAP_ENTITY (model, place in two cells, flags): a number.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gym_pin_hook(c: *mut helper::Context) {
+    // SAFETY: called in place of that native.
+    unsafe {
+        gym_hook(c, gym_pin_game, 3, |gym, [model, xy, z], results, now| {
+            let at = [f32::from_bits(xy as u32), f32::from_bits((xy >> 32) as u32), f32::from_bits(z as u32)];
+            PINS.request(gym.list(now), *results as u32, model, at, now);
+        });
+    }
+}
+
+/// IS_MAP_ENTITY_PINNED (number): 0 or 1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gym_there_hook(c: *mut helper::Context) {
+    // SAFETY: as above.
+    unsafe {
+        gym_hook(c, gym_there_game, 1, |gym, [id, ..], results, now| {
+            if *results & 0xff != 0 {
+                PINS.drop(id as u32);
+            } else if PINS.offer(gym.list(now), id as u32, now) {
+                *results = 1;
+            }
+        });
+    }
+}
+
+/// _GET_PINNED_MAP_ENTITY (number): an entity in two cells, or 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gym_get_hook(c: *mut helper::Context) {
+    // SAFETY: as above.
+    unsafe {
+        gym_hook(c, gym_get_game, 1, |gym, [id, ..], results, now| {
+            if *results == 0 && *results.add(1) == 0
+                && let Some([a, b]) = PINS.take(gym, id as u32, now)
+            {
+                *results = a;
+                *results.add(1) = b;
+            }
+        });
+    }
 }

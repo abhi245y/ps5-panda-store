@@ -207,9 +207,9 @@ fn parts(key: u32) -> Option<(usize, &'static crate::shopentry::Way, &'static st
     Some((i, w, group))
 }
 
-/// Whether the pack of `group` is listed here. Not on the PS5 yet: the exercises, for which three of the game's functions must answer for the mod's pieces.
+/// Whether the pack of `group` is listed here. On the PS5 the exercises are a part of their own: three of the game's functions must answer for the mod's pieces.
 fn listed(home: u32, group: &str) -> bool {
-    let later = cfg!(feature = "ps5") && group.starts_with("workout:");
+    let later = group.starts_with("workout:") && !crate::shop::named("shoppacks::gym");
     !later && pack_in(home, group).is_some()
 }
 

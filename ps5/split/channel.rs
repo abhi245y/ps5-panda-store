@@ -68,4 +68,6 @@ pub const SCREEN_AT: usize = CHANNEL_BYTES + KEPT_BYTES + STACK_BYTES;
 pub const SHARED_BYTES: usize = SCREEN_AT + super::drawlist::SCREEN_BYTES;
 /// The controller's words (pad.rs), behind the channel.
 pub const PAD_AT: usize = 0x7000;
-const _: () = assert!(size_of::<Channel>() <= PAD_AT && PAD_AT + size_of::<super::pad::Pad>() <= CHANNEL_BYTES);
+/// The equipment in the homes (gym.rs).
+pub const GYM_AT: usize = 0x6000;
+const _: () = assert!(size_of::<Channel>() <= GYM_AT && GYM_AT + size_of::<super::gym::Gym>() <= PAD_AT && PAD_AT + size_of::<super::pad::Pad>() <= CHANNEL_BYTES);

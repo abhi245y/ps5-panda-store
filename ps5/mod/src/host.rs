@@ -321,6 +321,9 @@ pub mod paint;
 #[path = "../../split/pad.rs"]
 #[allow(dead_code)] // the hook's half runs in the helper
 pub mod pad;
+#[path = "../../split/gym.rs"]
+#[allow(dead_code)] // the hooks' half runs in the helper
+pub mod gym;
 #[cfg(feature = "split")]
 #[path = "hands.rs"]
 pub mod hands;

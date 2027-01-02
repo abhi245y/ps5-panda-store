@@ -1342,7 +1342,22 @@ fn gym_piece(model: u64) -> bool {
 // A partial install must never tell the gym script that a handle is ready.
 static GYM_READY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
+/// The PS5's hooks are in the game and ask the shared memory (../../../ps5/split/gym.rs). None: they are not in, or the part is off.
+#[cfg(feature = "ps5")]
+fn gym_shared() -> Option<&'static crate::ps5::gym::Gym> {
+    #[cfg(feature = "split")]
+    if crate::shop::named("shoppacks::gym") {
+        // SAFETY: mapped for as long as the payload runs; atomics only.
+        let gym: &crate::ps5::gym::Gym = unsafe { &*crate::ps5::outside::base()?.add(crate::ps5::channel::GYM_AT).cast() };
+        return (gym.on.load(Ordering::Acquire) == 1).then_some(gym);
+    }
+    None
+}
+
 fn gym_ready() -> bool {
+    #[cfg(feature = "ps5")]
+    return gym_shared().is_some();
+    #[cfg(not(feature = "ps5"))]
     !crate::modaddr::is_off() && GYM_READY.get() == Some(&true)
 }
 
@@ -1353,6 +1368,9 @@ pub(crate) fn gym_unavailable(group: &str) -> bool {
 
 // Both loaders call shop::install. The DLL does not run the room diagnostics.
 pub(crate) fn install_gym(image: usize) {
+    if cfg!(feature = "ps5") {
+        return; // ps5/payload/main.c puts them in
+    }
     let ready = GYM_READY.get_or_init(|| {
         if switch("LARP_GYM_PIN").as_deref() == Some("0") {
             return false;
@@ -1406,6 +1424,8 @@ struct Gym {
     active: Option<GymPiece>,
     started: u64,
     saw_lift: bool,
+    #[cfg(feature = "ps5")]
+    taken: u32,
 }
 
 static GYM: std::sync::LazyLock<Mutex<Gym>> = std::sync::LazyLock::new(Default::default);
@@ -1468,11 +1488,23 @@ impl Gym {
         if native != [0; 2] || !p.offered || now >= p.expires { return None; }
         // A pin check alone is not a workout. Run 835 also shows the game
         // unpins immediately after this handoff, before the first swing.
+        self.start(p.piece, now);
+        Some(p.piece.entity)
+    }
+
+    fn start(&mut self, piece: GymPiece, now: u64) {
         self.saw_lift = false;
         self.started = now;
-        self.active = Some(p.piece);
-        tracing::info!("gym handoff: model {:#018x} at {:.2?}", p.piece.model, p.piece.at);
-        Some(p.piece.entity)
+        self.active = Some(piece);
+        tracing::info!("gym handoff: model {:#018x} at {:.2?}", piece.model, piece.at);
+    }
+
+    /// Whether the helper's hooks have handed over one of our pieces since the last look.
+    #[cfg(feature = "ps5")]
+    fn look(&mut self, shared: &crate::ps5::gym::Gym, now: u64) -> bool {
+        let Some(entity) = shared.taken(&mut self.taken) else { return false };
+        let piece = self.made.iter().find(|p| p.entity == entity).copied();
+        piece.map(|p| self.start(p, now)).is_some()
     }
 }
 
@@ -1481,11 +1513,11 @@ impl Gym {
 pub(crate) fn gym_set_live() -> Option<&'static str> {
     let used = GYM.lock().unwrap_or_else(|e| e.into_inner()).active?;
     Some(if used.model == mm3("prop_am_gym_treadmill_01a") {
-        "Get off the treadmill first (hold B)."
+        if cfg!(feature = "ps5") { "Get off the treadmill first (hold Circle)." } else { "Get off the treadmill first (hold B)." }
     } else if used.model == mm3("prop_am_weight_bench_01a") {
-        "Get up first (hold B)."
+        if cfg!(feature = "ps5") { "Get up first (hold Circle)." } else { "Get up first (hold B)." }
     } else {
-        "Put the weight down first (hold B)."
+        if cfg!(feature = "ps5") { "Put the weight down first (hold Circle)." } else { "Put the weight down first (hold B)." }
     })
 }
 
@@ -5451,7 +5483,15 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
             if !pieces.is_empty() && call(image + vise::PED::IS_PED_DEAD_OR_DYING, &[me[0], me[1], 1])[0] & 0xff != 0 {
                 pieces.clear();
             }
-            GYM.lock().unwrap_or_else(|e| e.into_inner()).refresh(me, pos, pieces, now);
+            let mut gym = GYM.lock().unwrap_or_else(|e| e.into_inner());
+            #[cfg(feature = "ps5")]
+            if let Some(shared) = gym_shared() {
+                if gym.look(shared, now) {
+                    gymmotion::wake();
+                }
+                shared.say(pieces.iter().map(|p| crate::ps5::gym::One { model: p.model, at: p.at, entity: p.entity }), crate::ps5::outside::now());
+            }
+            gym.refresh(me, pos, pieces, now);
         }
         pending
     }

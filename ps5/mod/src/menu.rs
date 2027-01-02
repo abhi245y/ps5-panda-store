@@ -99,7 +99,7 @@ fn wrapped(text: &str, size: u32, room: f32, most: usize) -> Vec<String> {
 /// The page's words name an Xbox controller's buttons and signs the game's font may lack.
 fn words(text: &str) -> String {
     let mut s = text.to_owned();
-    for (from, to) in [("PandaMart", "Panda Store"), ("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press Cross "), (" on your phone", ""), ("phonemod.log", "/data/pandamart/ps5-panda-store.log"), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "..."),
+    for (from, to) in [("PandaMart", "Panda Store"), ("Hold Y", "Hold Triangle"), ("hold Y", "hold Triangle"), ("Press A ", "Press Cross "), ("Press Y ", "Press Triangle "), (" on your phone", ""), ("phonemod.log", "/data/pandamart/ps5-panda-store.log"), ("\u{b7}", "-"), ("\u{2019}", "'"), ("\u{2026}", "..."),
         // What the PS5 does not offer yet.
         ("Find the airfield under Garages. ", ""), ("Own a business to open the Drugs tab. ", ""),
         ("Some prices depend on your wanted level or the distance to your map marker.", "The price depends on your wanted level."),

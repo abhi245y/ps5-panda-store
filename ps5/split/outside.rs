@@ -249,6 +249,17 @@ pub fn base() -> Option<*mut u8> {
     (!c.is_null()).then_some(c.cast())
 }
 
+/// The time as the helper sees it, in ns.
+pub fn now() -> u64 {
+    unsafe extern "C" {
+        fn clock_gettime(clock: c_int, t: *mut [i64; 2]) -> c_int;
+    }
+    let mut t = [0; 2];
+    // SAFETY: an output of ours. CLOCK_MONOTONIC.
+    unsafe { clock_gettime(if cfg!(target_os = "linux") { 1 } else { 4 }, &mut t) };
+    t[0] as u64 * 1_000_000_000 + t[1] as u64
+}
+
 /// Memory of `n` cells the game may keep using, for as long as the payload runs.
 pub fn kept(n: usize) -> &'static mut [u64] {
     static USED: AtomicUsize = AtomicUsize::new(0);

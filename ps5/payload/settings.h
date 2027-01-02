@@ -6,9 +6,9 @@
 #include <string.h>
 #include <unistd.h>
 /* One more with every change to PARTS: an older file then gets the new list, once. What a player switches off after that stays off. */
-#define PARTS_MARK "# Parts list 3."
+#define PARTS_MARK "# Parts list 4."
 #define PARTS "LARP_PARTS=modsave,tellmoney,shopphone,shopnames,shopmoney,buy,menu,business,shopentry,shophelp,shophome,shopmap,shophud," \
-    "shoprooms,shoppacks,shoppets,shoprooms::guards,shoprooms::bribes,shoprooms::hangar,shoprooms::rides,shoprooms::yacht\n"
+    "shoprooms,shoppacks,shoppacks::gym,shoppets,shoprooms::guards,shoprooms::bribes,shoprooms::hangar,shoprooms::rides,shoprooms::yacht\n"
 #define SETTINGS_HEAD \
     "# Panda Store for the PS5. Delete this file to get the standard settings back.\n" \
     PARTS_MARK " A newer version with new parts replaces this list and keeps your old file as phonemod-before.ini.\n" \
