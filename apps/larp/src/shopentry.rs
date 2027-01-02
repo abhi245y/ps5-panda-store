@@ -871,6 +871,12 @@ pub(crate) fn owned(key: u32) -> bool {
 
 /// The door of the way with this property key (where a save made inside
 /// its furnished room resumes, shoprooms.rs).
+/// Whether he stands at the front door of the home `key`, where its "Leave" line belongs: a housekeeper's post in the motel
+/// rooms is right there, and her meal would take the button.
+pub(crate) fn at_front_door(key: u32, pos: [f32; 3]) -> bool {
+    key != CUBA_UPSTAIRS && door_of(key).is_some_and(|d| flat(pos, d) < NEAR && (pos[2] - d[2]).abs() < 3.0)
+}
+
 pub(crate) fn door_of(key: u32) -> Option<[f32; 4]> {
     WAYS.iter().find(|w| w.key == key).map(Way::door)
 }
