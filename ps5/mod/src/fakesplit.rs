@@ -672,7 +672,7 @@ fn the_mod_runs_beside_the_game() {
     std::thread::sleep(Duration::from_secs_f32(seconds));
     // As main.c's stop_mod.
     assert!((0..4900).any(|_| super::stop() || { std::thread::sleep(Duration::from_millis(20)); false }), "the mod did not stop");
-    assert!(crate::shophelp::is_clear(), "a text of ours stays on the screen");
+    assert!(crate::shophelp::is_clear() && crate::shophud::is_clear(), "a text of ours stays on the screen");
     let mut status = -1;
     // SAFETY: our child.
     assert_eq!(unsafe { waitpid(game, &mut status, 0) }, game);

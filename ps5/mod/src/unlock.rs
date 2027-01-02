@@ -109,7 +109,7 @@ pub fn over(key: u32) {
 pub fn end() -> bool {
     END.store(true, Release);
     // Never waits: the work thread may have been stopped for good while it held the lock.
-    OURS.try_lock().is_ok_and(|o| o.is_empty()) && crate::shop::costs_are_back() && crate::shophelp::is_clear() && crate::shoprooms::doors::own::none_open() && crate::shoprooms::bribes::none_held() && crate::shoprooms::guards::none_left() && crate::shoprooms::hangar::none_left() && crate::shoprooms::rides::none_left() && crate::shoprooms::yacht::none_left()
+    OURS.try_lock().is_ok_and(|o| o.is_empty()) && crate::shop::costs_are_back() && crate::shophelp::is_clear() && crate::shophud::is_clear() && crate::shoprooms::doors::own::none_open() && crate::shoprooms::bribes::none_held() && crate::shoprooms::guards::none_left() && crate::shoprooms::hangar::none_left() && crate::shoprooms::rides::none_left() && crate::shoprooms::yacht::none_left()
 }
 
 /// Whether the mod ends.
@@ -145,6 +145,7 @@ pub fn tick(image: usize) -> bool {
         unsafe {
             crate::shop::costs_back(image);
             crate::shophelp::clear(image);
+            crate::shophud::clear(image);
             crate::shoprooms::doors::own::give_back(image);
             crate::shoprooms::bribes::give_back(image);
             crate::shoprooms::guards::give_back(image);

@@ -74,10 +74,13 @@ first = 0x6b700
 patched = bytearray(tables); patched[0x5000] ^= 1; patched[0xA00000] ^= 1
 half = bytearray(tables); half[SIZE // 2:] = tables[SIZE // 2 - 8:-8]  # eight bytes more in the middle
 changed = bytearray(code); changed[first + 40] ^= 1
+many = bytearray(code)
+for a in [int(a, 16) for a in re.findall(r"\{(0x[0-9a-f]+), 64, ", TABLE.read_text())][:40]:
+    many[a] ^= 1
 moved = bytearray(code); moved[0x1000000:] = code[0x1000000 - 8:-8]
 elsewhere = bytearray(code); elsewhere[0x5000000 + 7] ^= 1
 cases = [("ours", code, tables, True), ("two patched bytes", code, bytes(patched), True), ("eight bytes more in the middle", code, bytes(half), False),
-         ("patched, and a function changed", bytes(changed), bytes(patched), False), ("nothing there", code, bytes(SIZE), False),
+         ("patched, and another mod in one function", bytes(changed), bytes(patched), True), ("patched, and 40 functions changed", bytes(many), bytes(patched), False), ("nothing there", code, bytes(SIZE), False),
          ("patched, and the code moved", bytes(moved), bytes(patched), False), ("patched, also in code the mod does not use", bytes(elsewhere), bytes(patched), True)]
 if "--other" in sys.argv:
     cases.append(("the other version", *copy(Path(sys.argv[sys.argv.index("--other") + 1]).expanduser()), False))

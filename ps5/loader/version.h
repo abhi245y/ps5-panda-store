@@ -50,6 +50,7 @@ static bool patched_version(const bool other[PAGES]) {
     if (!mostly_ours("data", TABLES, TABLES_SIZE, PAGE, other, PAGES)) { tell(OTHER, which_game); return false; }
     if (!look_at(0, TABLES, BLOCK, code_sums, other_code, 0)) return false;
     if (!mostly_ours("code", 0, TABLES, BLOCK, other_code, BLOCKS)) { tell(OTHER, which_game); return false; }
+    /* A mod that came before us changes the inside of a function here and there, or takes its first bytes and calls on. */
     int changed = 0, count = sizeof(places) / sizeof(*places);
     for (int i = 0; i < count; ++i) {
         unsigned char now[64];
@@ -57,8 +58,8 @@ static bool patched_version(const bool other[PAGES]) {
         if ((uint32_t)sum_of(SUM_BEGIN, now, places[i].n) == places[i].sum) continue;
         if (changed++ < 40) say("  another function at %#x", places[i].rva);
     }
-    if (changed) { tell("refused: %d functions of this game (%s) are changed. Please send us the log", changed, which_game); return false; }
-    say("all %d functions the mod uses are as in our 01.002.001: a patched game, the mod goes on", count);
+    if (changed > count / 20) { tell("refused: %d functions of this game (%s) are changed. Please send us the log", changed, which_game); return false; }
+    say("%d of the %d functions the mod uses are as in our 01.002.001: a patched game, the mod goes on", count - changed, count);
     return true;
 }
 static bool known_version(void) {

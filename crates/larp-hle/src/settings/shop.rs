@@ -405,8 +405,19 @@ pub fn y_down() -> bool {
     Y_DOWN.load(Ordering::Relaxed)
 }
 
-pub(super) fn note_y(down: bool) {
+pub fn note_y(down: bool) {
     Y_DOWN.store(down, Ordering::Relaxed);
+}
+
+/// PS5: how long the last press of Triangle has been down, or was, in ms.
+static Y_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn y_ms() -> u32 {
+    Y_MS.load(Ordering::Relaxed)
+}
+
+pub fn note_y_ms(ms: u32) {
+    Y_MS.store(ms, Ordering::Relaxed);
 }
 
 /// Whether B is down at the last poll of the input (the bed's lie-down gets

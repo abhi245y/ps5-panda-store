@@ -136,7 +136,7 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
                     tracing::info!("hud test: prompt {prompt:#x}; its action");
                     let action = call(image + GET_ACTION, &[u64::from(prompt), hex(parts[2])])[0] as u32;
                     tracing::info!("hud test: action {action:#x}; its text");
-                    with_text(&text, |v| call(image + SET_ACTION_TEXT, &[u64::from(action), v]));
+                    with_text(image, &text, |v| call(image + SET_ACTION_TEXT, &[u64::from(action), v]));
                     if game {
                         for f in RENTAL_ACTION_FLAGS {
                             call(image + ADD_ACTION_FLAG, &[u64::from(action), f]);
@@ -200,7 +200,7 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
                 }
                 "mission" => {
                     // A stand-in for a mission's objective: shown until cleared.
-                    with_text("Meet Pete at the docks.", |v| call(image + SHOW_OBJECTIVE, &[v]));
+                    with_text(image, "Meet Pete at the docks.", |v| call(image + SHOW_OBJECTIVE, &[v]));
                     call(image + PRINT_OBJECTIVE, &[u64::from(u32::MAX)]);
                     tracing::info!("hud test: a mission's objective stands in, shown until cleared");
                 }
@@ -236,16 +236,16 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
                     tracing::info!("hud test: {named} blips carry a string");
                 }
                 "objective" => {
-                    with_text(&text, |v| call(image + SHOW_OBJECTIVE, &[v]));
+                    with_text(image, &text, |v| call(image + SHOW_OBJECTIVE, &[v]));
                     call(image + PRINT_OBJECTIVE, &[6000]);
                     tracing::info!("hud test: objective line asked for ({text})");
                 }
                 "t330" => {
-                    with_text(&format!("{text} (330)"), |v| call(image + TEXT_330, &[v]));
+                    with_text(image, &format!("{text} (330)"), |v| call(image + TEXT_330, &[v]));
                     tracing::info!("hud test: {TEXT_330:#x} given the text");
                 }
                 "tde0" => {
-                    with_text(&format!("{text} (DE0)"), |v| call(image + TEXT_DE0, &[v]));
+                    with_text(image, &format!("{text} (DE0)"), |v| call(image + TEXT_DE0, &[v]));
                     tracing::info!("hud test: {TEXT_DE0:#x} given the text");
                 }
                 other => tracing::warn!("hud test: unknown step {other}"),

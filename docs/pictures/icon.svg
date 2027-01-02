@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <circle cx="256" cy="256" r="256" fill="#35c65d"/>
+  <!-- the panda of PandaMart -->
+  <g fill="#1c1c1e"><circle cx="172" cy="124" r="48"/><circle cx="340" cy="124" r="48"/></g>
+  <path d="M144 264 A126 122 0 1 1 368 264 Z" fill="#fff"/>
+  <g fill="#1c1c1e">
+    <ellipse cx="200" cy="198" rx="28" ry="36" transform="rotate(28 200 198)"/>
+    <ellipse cx="312" cy="198" rx="28" ry="36" transform="rotate(-28 312 198)"/>
+    <ellipse cx="256" cy="234" rx="21" ry="14"/>
+  </g>
+  <g fill="#fff"><circle cx="208" cy="194" r="9"/><circle cx="304" cy="194" r="9"/></g>
+  <!-- it leans on a PS5 controller -->
+  <path d="M166 288 H346 C378 288 398 304 406 332 L424 400 C432 434 418 456 396 456 C380 456 368 448 360 434 L344 406 C338 396 330 392 318 392 H194 C182 392 174 396 168 406 L152 434 C144 448 132 456 116 456 C94 456 80 434 88 400 L106 332 C114 304 134 288 166 288 Z" fill="#1c1c1e"/>
+  <path d="M206 288 H306 L297 338 C295 348 289 353 280 353 H232 C223 353 217 348 215 338 Z" fill="#fff"/>
+  <path d="M202 300 L209 340 C211 353 219 361 232 361 H280 C293 361 301 353 303 340 L310 300" fill="none" stroke="#3b8cff" stroke-width="8" stroke-linecap="round"/>
+  <g fill="#fff">
+    <path d="M147 331 h14 v14 h14 v14 h-14 v14 h-14 v-14 h-14 v-14 h14 z"/>
+    <circle cx="358" cy="331" r="8.5"/><circle cx="379" cy="352" r="8.5"/><circle cx="358" cy="373" r="8.5"/><circle cx="337" cy="352" r="8.5"/>
+    <!-- paws -->
+    <rect x="130" y="274" width="70" height="38" rx="17"/><rect x="312" y="274" width="70" height="38" rx="17"/>
+  </g>
+</svg>

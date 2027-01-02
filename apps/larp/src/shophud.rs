@@ -19,6 +19,10 @@
 //! (SET_INTERACTION_ACTION_TEXT -> FUN_1420f48d0, _SHOW_OBJECTIVE_TEXT ->
 //! FUN_141504870), so the value lives on the stack for the call.
 //!
+//! On the PS5 only the prompts: Triangle is the button, lines that only tell
+//! stay in the game's help box (shophelp.rs), and so does a line that has no
+//! prompt now. Nothing of ours can be called there (see `with_text`).
+//!
 //! Off with `LARP_SHOP_HUD=0`, and by itself when this is not build
 //! 1794606036 or a native is not where it was: then larp's overlay panel
 //! shows every line, as before.
@@ -128,18 +132,21 @@ struct TextObject {
 
 type TextFn = extern "C" fn(*const TextObject, u32) -> *const u8;
 
+#[cfg(not(feature = "ps5"))]
 extern "C" fn text_of(object: *const TextObject, _flag: u32) -> *const u8 {
     // SAFETY: only ever called on a TextObject made by `with_text`, while
     // it lives (the title copies the string inside the native call).
     unsafe { (*object).text.as_ptr() }
 }
 
+#[cfg(not(feature = "ps5"))]
 extern "C" fn no_text(_object: *const TextObject, _flag: u32) -> *const u8 {
     std::ptr::null()
 }
 
 /// Slot 3 gives the text; the others are never called by the paths used
 /// (FUN_142055010 calls slot 3 only) and give nothing if they were.
+#[cfg(not(feature = "ps5"))]
 static VTABLE: [TextFn; 8] = [no_text, no_text, no_text, text_of, no_text, no_text, no_text, no_text];
 
 /// The script value: +0x18 holds the text object.
@@ -151,8 +158,23 @@ struct TextValue {
 
 /// Calls `f` with a script value holding `text` (at most 511 bytes; cut at
 /// a character boundary).
-pub(crate) fn with_text<R>(text: &str, f: impl FnOnce(u64) -> R) -> R {
+#[cfg(not(feature = "ps5"))]
+pub(crate) fn with_text<R>(_image: usize, text: &str, f: impl FnOnce(u64) -> R) -> R {
     with_text_of(VTABLE.as_ptr(), text, f)
+}
+
+/// In the PS5's 01.002.001: `lea rax, [rdi + 8]; ret`.
+#[cfg(feature = "ps5")]
+const TEXT_AT_8: usize = 0x5f_bdb0;
+
+/// The PS5's text natives ask slot 8 for the text (0x3878af0) and copy it. Nothing of ours can be called in the game: the slot
+/// holds a function of the game's that gives the place 8 bytes into the object, and there our text begins. All of it lies
+/// on this stack, which the game sees. Seen on a PS5: a blip's name and a prompt's words.
+#[cfg(feature = "ps5")]
+pub(crate) fn with_text<R>(image: usize, text: &str, f: impl FnOnce(u64) -> R) -> R {
+    const _: () = assert!(std::mem::offset_of!(TextObject, text) == 8);
+    let slots = [image + TEXT_AT_8; 9];
+    with_text_of(slots.as_ptr().cast(), text, f)
 }
 
 fn with_text_of<R>(vtable: *const TextFn, text: &str, f: impl FnOnce(u64) -> R) -> R {
@@ -174,6 +196,9 @@ fn with_text_of<R>(vtable: *const TextFn, text: &str, f: impl FnOnce(u64) -> R) 
 
 /// The prompt the title shows for the mod now.
 struct Shown {
+    /// Whose line, and the point in the world (None: on the player).
+    src: Source,
+    at: Option<[f32; 3]>,
     prompt: u32,
     action: u32,
     text: String,
@@ -452,12 +477,33 @@ fn tick_once(image: usize, original: usize) {
     }
     let mut g = HUD.lock().unwrap_or_else(|e| e.into_inner());
     let Some(h) = g.as_mut() else { return };
+    // PS5: each look at the player is a question to the game.
+    #[cfg(feature = "ps5")]
+    {
+        // With the lock held, as `is_clear` asks: no prompt comes after the mod has found none.
+        if crate::ps5::unlock::ending() {
+            return;
+        }
+        if h.want.is_none() && h.shown.is_none() {
+            (h.last_pos, h.step) = (None, Instant::now());
+            menu::set_door_title_y(false);
+            // A line that comes is ours to begin with: else the help box has it for a moment.
+            menu::set_door_native(true);
+            return;
+        }
+        if h.step.elapsed() < EVERY {
+            return;
+        }
+    }
     // SAFETY: on the hook's script thread inside a native call; the
     // natives were checked to be where this build has them.
-    unsafe { step(h) };
+    crate::shop::in_one_go(|| if crate::shop::same_script() { unsafe { step(h) } });
     drop(g);
+    #[cfg(not(feature = "ps5"))]
     // SAFETY: as above.
-    unsafe { crate::shophudprobe::tick(image, original) };
+    unsafe {
+        crate::shophudprobe::tick(image, original)
+    };
 }
 
 /// The prompt definition and action of the title's car-rental prompts (run
@@ -487,14 +533,21 @@ const JUMP: f32 = 15.0;
 /// drawn (run 304), one made 4 s after a teleport, past the blank, is (run
 /// 305). Run 308's frames: the blank lasted 2 s, from 1.5 s after the move.
 const SETTLE: Duration = Duration::from_millis(1500);
-/// A jump with no blank this long after it had none (a short move).
-const NO_BLANK: Duration = Duration::from_secs(5);
+/// A jump with no blank this long after it had none (a short move). The PS5's
+/// blanks are not known: there it is the time for the picture to be back.
+const NO_BLANK: Duration = if cfg!(feature = "ps5") { Duration::from_millis(2500) } else { Duration::from_secs(5) };
+/// The PS5 looks at a prompt so often: the game's ring takes 0.6 s.
+const EVERY: Duration = Duration::from_millis(30);
+/// The thread that makes our prompts comes by in every frame.
+const NO_HOST: Duration = Duration::from_secs(1);
+/// A hold of so many ms went round the whole ring: 0.6 s less one reading, of which there are 30 a second.
+const WHOLE_MS: u32 = 560;
 
 // (GET_CLOSEST_VEHICLE 0x4a824c0 was used here until run 554; the vehicle
 // check reads the title's vehicle pool now: shoprooms::vehicle_within.)
 /// A vehicle this near the player keeps the title's prompt away (see
 /// `vehicle_near`).
-const VEHICLE_REACH: f32 = 8.0;
+const VEHICLE_REACH: f32 = if cfg!(feature = "ps5") { 2.5 } else { 8.0 };
 /// How often the vehicle check runs while a "Hold Y" line shows.
 const VEHICLE_EVERY: Duration = Duration::from_millis(500);
 
@@ -593,18 +646,35 @@ fn place(src: Source, pos: [f32; 3]) -> Option<[f32; 3]> {
             let d = w.door();
             // Leaving: the way out is where the player is put inside.
             let i = w.inside();
-            let door = if w.made.is_some() { [d[0], d[1], d[2] - 0.5] } else { w.mark };
+            let door = match w.made {
+                // He stands there with his back to the door: the button belongs on the door.
+                Some(_) if cfg!(feature = "ps5") => {
+                    let way = d[3].to_radians();
+                    [d[0] + 0.9 * way.sin(), d[1] - 0.9 * way.cos(), d[2] - 0.5]
+                }
+                Some(_) => [d[0], d[1], d[2] - 0.5],
+                None => w.mark,
+            };
             [door, [i[0], i[1], i[2] - 0.5]].into_iter()
                 .chain(w.gate().map(|[x, y, z, _]| [x, y, z - 0.5]))
         })),
         Source::IslandSafe => Some(crate::shoprooms::islandcouriers::SAFE),
+        #[cfg(feature = "ps5")]
+        Source::Home => near(&mut crate::shophome::prompt_at().into_iter()),
+        #[cfg(feature = "ps5")]
+        Source::Stash => near(&mut crate::shopstash::prompt_at().into_iter()),
+        // The people who work in a home use the yacht's line.
+        #[cfg(feature = "ps5")]
+        Source::Yacht => near(&mut crate::shoprooms::staff::prompt_at().into_iter()),
         Source::Business => near(&mut crate::business::BUSINESSES.iter().map(|b| [b.spot[0], b.spot[1], b.spot[2]])),
         Source::Empire => near(&mut crate::shopempire::OPS.iter().map(|o| [o.spot[0], o.spot[1], o.spot[2]]).chain(crate::shopempire::SELL_POINTS.iter().map(|p| p.spot))),
         // A source added in another branch (a room's furniture): on the player.
         #[allow(unreachable_patterns)]
         _ => None,
     }?;
-    Some([ground[0], ground[1], ground[2].max(pos[2] - 1.0) + PLACE_UP])
+    // PS5: from the floor he stands on. A garage's map point lies half a metre above it.
+    let floor = if cfg!(feature = "ps5") { pos[2] - 1.0 } else { ground[2].max(pos[2] - 1.0) };
+    Some([ground[0], ground[1], floor + PLACE_UP])
 }
 
 /// The objective's text now, and whether it shows.
@@ -702,7 +772,20 @@ fn beside(src: Source, text: &str) -> bool {
 /// The words on the button for a line of `src`. What the player gives away is
 /// there and not only on the objective line, without the remark in brackets.
 fn label(src: Source, text: &str) -> String {
+    // PS5: no line beside the button, so it has the amount; the place is where he stands.
+    if cfg!(feature = "ps5") && !text.starts_with("Enter ") && !text.starts_with("Leave ") {
+        return text.split(" (").next().and_then(|t| t.split(" from ").next()).unwrap_or(text).to_owned();
+    }
     if priced(src, text) { text.split(" (").next().unwrap_or(text).to_owned() } else { short(text) }
+}
+
+/// Whether a prompt of the line `is` stands where no line of `now` belongs: another thing, or one somewhere else.
+fn elsewhere(is: (Source, Option<[f32; 3]>), now: (Source, Option<[f32; 3]>)) -> bool {
+    is.0 != now.0
+        || match (is.1, now.1) {
+            (Some(a), Some(b)) => a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f32>() > 1.0,
+            (a, b) => a.is_some() != b.is_some(),
+        }
 }
 
 // A point prompt cannot be moved by changing its caption. Doors on
@@ -721,6 +804,32 @@ unsafe fn remove(h: &mut Hud) {
     }
 }
 
+/// Whether no prompt of ours is there. Never waits.
+#[cfg(feature = "ps5")]
+pub(crate) fn is_clear() -> bool {
+    HUD.try_lock().is_ok_and(|h| h.as_ref().is_none_or(|h| h.shown.is_none()))
+}
+
+/// The mod ends: its prompt goes with it. Asked again until [`is_clear`].
+///
+/// # Safety
+/// On a script thread of the game.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn clear(image: usize) {
+    static SINCE: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let Ok(mut g) = HUD.try_lock() else { return };
+    let Some(h) = g.as_mut().filter(|h| h.shown.is_some()) else { return };
+    let long = SINCE.get_or_init(Instant::now).elapsed() > Duration::from_secs(2);
+    crate::shop::in_one_go(|| {
+        // SAFETY: by contract. Its own thread takes it away, or any when that one has ended.
+        unsafe {
+            if long || crate::shopmap::host() == Some(call(image + THIS_THREAD, &[])[0] as u32) {
+                remove(h);
+            }
+        }
+    });
+}
+
 /// # Safety
 /// As `shop::call`.
 unsafe fn step(h: &mut Hud) {
@@ -730,6 +839,13 @@ unsafe fn step(h: &mut Hud) {
     // SAFETY: by contract; a native with no argument.
     let thread = unsafe { call(image + THIS_THREAD, &[]) }[0] as u32;
     if crate::shopmap::host() != Some(thread) {
+        // PS5: no such thread has come by for long. The help box has the line, and our own hold counts.
+        if cfg!(feature = "ps5") && h.step.elapsed() > NO_HOST {
+            menu::set_door_title_y(false);
+            menu::set_door_native(false);
+            let line = h.want.as_ref().map(|(src, line)| (*src, split(line))).filter(|l| l.1.0).map(|(src, (_, text))| (src, text));
+            READ.lock().unwrap_or_else(|e| e.into_inner()).show(line, Instant::now());
+        }
         return;
     }
     let want = h.want.clone();
@@ -752,8 +868,14 @@ unsafe fn step(h: &mut Hud) {
             remove(h);
         }
         h.last_pos = Some(pos);
+        // Nobody looked at the player while there was no line: the doors tell of their own jumps.
+        if cfg!(feature = "ps5") {
+            h.settle = h.settle.max(*LAST_JUMP.lock().unwrap_or_else(|e| e.into_inner()));
+        }
         let hold_line = want.as_ref().is_some_and(|(_, line)| split(line).0);
         let near = hold_line && vehicle_near(h, pos);
+        // PS5: a car that comes past does not take away the prompt whose hold runs.
+        let near = near && !(cfg!(feature = "ps5") && h.shown.is_some() && menu::y_down());
         match want.as_ref().map(|(src, line)| (*src, split(line))) {
             // A vehicle within reach: the title gives a tap of Y to a prompt
             // it has taken up (run 505: a 150 ms tap ran the hold ring to
@@ -789,7 +911,7 @@ unsafe fn step(h: &mut Hud) {
                     tracing::info!("hud: prompt {:#x} is gone; made again", h.shown.as_ref().map_or(0, |s| s.prompt));
                     h.shown = None;
                 }
-                if h.shown.as_ref().is_some_and(|s| reanchor_door(src, &s.text, text)) {
+                if h.shown.as_ref().is_some_and(|s| reanchor_door(src, &s.text, text) || cfg!(feature = "ps5") && elsewhere((s.src, s.at), (src, place(src, pos)))) {
                     remove(h);
                 }
                 // After a jump the title's blank comes ~2 s later and lasts
@@ -806,7 +928,7 @@ unsafe fn step(h: &mut Hud) {
                     });
                 // A new exit must not consume the trailing hold that opened
                 // the entrance. The next press starts with a fresh action.
-                let settled = settled && !(matches!(src, Source::Door | Source::Architect) && menu::y_down());
+                let settled = settled && !((cfg!(feature = "ps5") || matches!(src, Source::Door | Source::Architect)) && menu::y_down());
                 if h.shown.is_none() && settled {
                     // At the place (the door, the counter, the buyer: the spot
                     // the source's table gives, at chest height): a point
@@ -822,7 +944,7 @@ unsafe fn step(h: &mut Hud) {
                         call(image + ADD_PROMPT_FLAG.0, &[u64::from(prompt), PROMPT_FLAG]);
                         let action = call(image + GET_ACTION.0, &[u64::from(prompt), ACTION])[0] as u32;
                         let label = label(src, text);
-                        with_text(&larp_i18n::tr(&label), |v| call(image + SET_ACTION_TEXT.0, &[u64::from(action), v]));
+                        with_text(image, &larp_i18n::tr(&label), |v| call(image + SET_ACTION_TEXT.0, &[u64::from(action), v]));
                         for f in ACTION_FLAGS {
                             call(image + ADD_ACTION_FLAG.0, &[u64::from(action), f]);
                         }
@@ -830,9 +952,12 @@ unsafe fn step(h: &mut Hud) {
                             Some(p) => tracing::info!("hud: prompt {prompt:#x} action {action:#x} at the place ({:.2} {:.2} {:.2}), the player at ({:.2} {:.2} {:.2}): {label}", p[0], p[1], p[2], pos[0], pos[1], pos[2]),
                             None => tracing::info!("hud: prompt {prompt:#x} action {action:#x} on the player at ({:.2} {:.2} {:.2}): {label}", pos[0], pos[1], pos[2]),
                         }
-                        h.shown = Some(Shown { prompt, action, text: text.to_owned(), label, made: Instant::now(), held: false, seen: (0, 0), last: 0.0, y_seen: None, light: Light { bright: false, since: Instant::now() }, hidden: false });
+                        h.shown = Some(Shown { src, at, prompt, action, text: text.to_owned(), label, made: Instant::now(), held: false, seen: (0, 0), last: 0.0, y_seen: None, light: Light { bright: false, since: Instant::now() }, hidden: false });
                     } else {
                         tracing::warn!("hud: the title made no prompt for {text}");
+                        if cfg!(feature = "ps5") {
+                            h.watch.lost = RENEWALS + 1; // the help box has it then
+                        }
                     }
                 }
                 // While the world settles no prompt is drawn and none of
@@ -845,7 +970,7 @@ unsafe fn step(h: &mut Hud) {
                     if s.text != text {
                         let label = label(src, text);
                         if s.label != label {
-                            with_text(&larp_i18n::tr(&label), |v| call(image + SET_ACTION_TEXT.0, &[u64::from(s.action), v]));
+                            with_text(image, &larp_i18n::tr(&label), |v| call(image + SET_ACTION_TEXT.0, &[u64::from(s.action), v]));
                             s.label = label;
                         }
                         s.text = text.to_owned();
@@ -883,7 +1008,10 @@ unsafe fn step(h: &mut Hud) {
                     // then 0.00 with Y still down). A fall from 0.75 or more
                     // to under 0.2 while Y is still down (or was a moment ago)
                     // is the end; a let-go before the end is Y up.
-                    let ended = progress >= 0.999 || (s.last >= 0.75 && progress < 0.2 && (menu::y_down() || s.y_seen.is_some_and(|t| t.elapsed() < Duration::from_millis(60))));
+                    // PS5: let go just before the end looks the same, so the time it was down tells, by the game's own readings.
+                    let fell = s.last >= 0.75 && progress < 0.2;
+                    let ended = progress >= 0.999
+                        || fell && if cfg!(feature = "ps5") { menu::y_ms() >= WHOLE_MS } else { menu::y_down() || s.y_seen.is_some_and(|t| t.elapsed() < Duration::from_millis(60)) };
                     if menu::y_down() {
                         s.y_seen = Some(Instant::now());
                     }
@@ -920,7 +1048,8 @@ unsafe fn step(h: &mut Hud) {
             }
             Some((_, (false, text))) => {
                 remove(h);
-                native = tell(h, text);
+                // PS5: as with no line at all, or the help box shows the next "Hold" line for a moment before its prompt is there.
+                native = tell(h, text) || cfg!(feature = "ps5");
             }
             None => {
                 remove(h);
@@ -993,6 +1122,9 @@ fn refresh_due(src: Source, line: &str, age: Duration) -> bool {
 /// # Safety
 /// As `shop::call`.
 unsafe fn tell(h: &mut Hud, text: &str) -> bool {
+    if cfg!(feature = "ps5") {
+        return false; // shophelp.rs has it
+    }
     let image = h.image;
     let translated = shown(text);
     if h.told.as_ref().is_some_and(|(previous, since)| {
@@ -1014,7 +1146,7 @@ unsafe fn tell(h: &mut Hud, text: &str) -> bool {
     h.refused = None;
     // SAFETY: by contract.
     unsafe {
-        with_text(text, |v| call(image + SHOW_OBJECTIVE.0, &[v]));
+        with_text(image, text, |v| call(image + SHOW_OBJECTIVE.0, &[v]));
         call(image + PRINT_OBJECTIVE.0, &[TOLD_MS]);
     }
     // The title's cached objective (a mission's) is put back when ours is done.
@@ -1065,7 +1197,7 @@ unsafe fn untell(h: &mut Hud, now: bool) {
         unsafe {
             match h.saved.take() {
                 // Put back while ours no longer shows, so it is not printed.
-                Some(saved) if !shows => with_text(&saved, |v| call(image + SHOW_OBJECTIVE.0, &[v])),
+                Some(saved) if !shows => with_text(image, &saved, |v| call(image + SHOW_OBJECTIVE.0, &[v])),
                 Some(saved) => {
                     h.saved = Some(saved);
                     return;
@@ -1089,25 +1221,11 @@ pub(crate) fn home_name(key: u32) -> Option<&'static str> {
 /// _SET_BLIP_LABEL_KEY fills].
 const NAME_BLIP: (Addr, u64) = (vise::MAP::_BLIP_SET_TEXT, vise::MAP::_BLIP_SET_TEXT.id());
 
-/// In the PS5's 01.002.001: `lea rax, [rdi + 8]; ret`.
-#[cfg(feature = "ps5")]
-const TEXT_AT_8: usize = 0x5f_bdb0;
-
 /// Gives blip `handle` the name `name` (on the script thread that made it).
 ///
 /// # Safety
 /// As `shop::call`; `handle` a blip this thread made.
 pub(crate) unsafe fn name_blip(image: usize, handle: u32, name: &str) {
-    #[cfg(feature = "ps5")]
-    {
-        // The PS5's native asks slot 8 for the text (0x3878af0) and copies it. Nothing of ours can be called in the game: the slot
-        // holds a function of the game's that gives the place 8 bytes into the object, and there our text begins. All of it lies
-        // on this stack, which the game sees. Tried on a copy of the game: the name is queued for this blip.
-        const _: () = assert!(std::mem::offset_of!(TextObject, text) == 8);
-        let slots = [image + TEXT_AT_8; 9];
-        // SAFETY: by contract; the build was checked at the start.
-        with_text_of(slots.as_ptr().cast(), name, |v| unsafe { call(image + NAME_BLIP.0, &[u64::from(handle), v]) });
-    }
     #[cfg(not(feature = "ps5"))]
     {
         static CHECKED: AtomicU8 = AtomicU8::new(0);
@@ -1121,9 +1239,9 @@ pub(crate) unsafe fn name_blip(image: usize, handle: u32, name: &str) {
         if CHECKED.load(Ordering::Relaxed) != 1 {
             return;
         }
-        // SAFETY: by contract; the handler was checked.
-        with_text(name, |v| unsafe { call(image + NAME_BLIP.0, &[u64::from(handle), v]) });
     }
+    // SAFETY: by contract; the handler was checked, on the PS5 with the game's version.
+    with_text(image, name, |v| unsafe { call(image + NAME_BLIP.0, &[u64::from(handle), v]) });
     tracing::info!("hud: blip {handle:#x} named {name}");
 }
 
@@ -1132,6 +1250,13 @@ mod tests {
     use super::*;
 
     const PRICE: &str = "Change home for $2,695,000";
+
+    #[test]
+    fn a_prompt_goes_with_the_thing_it_stands_at() {
+        let (door, bed) = ((Source::Door, Some([1.0, 2.0, 3.0])), (Source::Home, Some([1.0, 2.0, 3.0])));
+        assert!(elsewhere(door, bed) && elsewhere(bed, (Source::Home, Some([1.0, 4.0, 3.0]))) && elsewhere(bed, (Source::Home, None)));
+        assert!(!elsewhere(door, door) && !elsewhere(bed, (Source::Home, Some([1.0, 2.0, 3.9]))) && !elsewhere((Source::Yacht, None), (Source::Yacht, None)));
+    }
 
     #[test]
     fn the_price_of_a_house_is_on_the_button_and_nowhere_else() {
@@ -1148,7 +1273,8 @@ mod tests {
             assert!(!refresh_due(Source::Plot, line, Duration::from_millis(TOLD_MS)), "{line}");
         }
         assert_eq!(label(Source::Plot, "Preview changes"), "Preview changes");
-        assert_eq!(label(Source::Business, "Collect $8,336 from The Vault"), "Collect takings");
+        assert_eq!(label(Source::Business, "Collect $8,336 from The Vault"), if cfg!(feature = "ps5") { "Collect $8,336" } else { "Collect takings" });
+        assert_eq!(label(Source::Door, "Enter Gellhorn Motor Lodge"), "Enter");
     }
 
     #[test]
@@ -1158,7 +1284,7 @@ mod tests {
             (Source::Stash, "Take $1,000,000", "Take $1,000,000"),
             (Source::Empire, "Sell the 24 pills here for $3,600 (a buyer pays up to $8,485)", "Sell the 24 pills here for $3,600"),
             (Source::Empire, "Sell your load for $1,808 (3 pills and 1 kilo of cocaine)", "Sell your load for $1,808"),
-            (Source::Empire, "Load 10 pills (up to $3,535 at a buyer)", "Load pills"),
+            (Source::Empire, "Load 10 pills (up to $3,535 at a buyer)", if cfg!(feature = "ps5") { "Load 10 pills" } else { "Load pills" }),
         ] {
             assert_eq!(label(src, line), words);
         }
@@ -1305,7 +1431,8 @@ mod tests {
         assert_eq!(prompt_cells(None, me), [DEFINITION, 0, 0, me[0], me[1], 0, bits(0.9), 1, 0, 0, 0, 0]);
         // A door's prompt is a point in the world and has nothing of OFFSET.
         let way = &crate::shopentry::WAYS[0];
-        let door = place(Source::Door, way.mark).expect("a door has a place");
+        let [x, y, z] = way.mark;
+        let door = place(Source::Door, [x, y, z + 1.0]).expect("a door has a place"); // his middle is 1 m above the floor
         assert_eq!(prompt_cells(Some(door), me), [DEFINITION, bits(door[0]) | bits(door[1]) << 32, bits(door[2]), 0, 0, 0, 0, 1, 0, 0, 0, 0]);
         assert!((door[2] - way.mark[2] - PLACE_UP).abs() < 0.6, "{door:?}");
         for src in [Source::Plot, Source::Stash] {
@@ -1400,7 +1527,9 @@ mod tests {
         assert!(reanchor_door(Source::Door, leave, enter));
         assert!(!reanchor_door(Source::Door, leave, leave));
         assert!(!reanchor_door(Source::Business, "Collect $5", "Collect $6"));
-        assert_eq!(place(Source::Door, front).unwrap()[1], front[1]);
+        // On the PS5 it is on the door, 0.9 m from where he stands.
+        let on_the_door = if cfg!(feature = "ps5") { 0.9 } else { 0.0 };
+        assert!((place(Source::Door, front).unwrap()[1] - front[1] - on_the_door).abs() < 0.01);
         assert_eq!(place(Source::Door, inside).unwrap()[1], inside[1]);
     }
 
