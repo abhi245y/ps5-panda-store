@@ -146,6 +146,7 @@ pub fn tick(image: usize) -> bool {
             crate::shop::costs_back(image);
             crate::shophelp::clear(image);
             crate::shophud::clear(image);
+            crate::shopmap::tick(image);
             crate::shoprooms::doors::own::give_back(image);
             crate::shoprooms::bribes::give_back(image);
             crate::shoprooms::guards::give_back(image);

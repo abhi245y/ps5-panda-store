@@ -465,6 +465,9 @@ pub(crate) fn tick(image: usize) {
         return;
     }
     let now = STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64;
+    // While the mod ends every tick counts: only the script that made a marker can take it away.
+    #[cfg(feature = "ps5")]
+    let now = if crate::ps5::unlock::ending() { now.max(NEXT_MS.load(Ordering::Relaxed)) } else { now };
     if now < NEXT_MS.load(Ordering::Relaxed) || BUSY.swap(true, Ordering::Acquire) {
         return;
     }
