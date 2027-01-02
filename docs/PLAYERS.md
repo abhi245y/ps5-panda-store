@@ -74,7 +74,7 @@ Press the right stick (R3) and the down button together to open and close the me
 - Press L1 and R1 to switch between tabs. In a list they skip 8 rows.
 - My Vehicles lists the vehicles that are yours.
 
-**Your home.** The icon on the map shows where you go in. That is not always the door you can see: at the Leonida Keys Trailer it is the end of the trailer away from the road. Stand there until "Hold Triangle: Enter" appears. To leave, stand where you came in.
+**Your home.** The icon on the map shows where you go in. That is not always the door you can see. Stand there until "Hold Triangle: Enter" appears. To leave, go to the front door from inside, or stand where you came in. In a flat high up in a tower, only the place where you came in works.
 
 **Police areas.** Some story missions make the police guard an area of the map, and the game shows this area in red on the map. A home can lie inside such an area, as the Gellhorn Motor Lodge did in our test with a save at 43 percent of the story, where the police shot the player. The mod does not remove these areas or warn you about them, so look at the map before you go to a home.
 

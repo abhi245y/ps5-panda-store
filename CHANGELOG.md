@@ -23,6 +23,8 @@
 - A boat that is out stays where it is as long as you are within 300 metres. Before, the game could clear it away after a minute. Tried on a PS5 for eight minutes.
 - A boat finds another place when the game's own boats lie at the jetty: along its sides, or a little farther out. Before, the marina could refuse you by day.
 - Helicopters, planes, the tank and the police van have prices of their own. Before, each of them cost $5,400, less than many cars. Now a small plane costs $35,000 to $60,000, a helicopter $110,000 to $380,000, a business jet $200,000 or $300,000, the tank $300,000 and the fighter jet $650,000. You can still set your own numbers in `pandamart.ini`.
+- You can leave a home at its front door, not only at the spot where you came in. In the Gellhorn Motor Lodge the hint went away at the door, and nothing showed where to stand. (Reported by paperrolla666.)
+- Leonida Keys Trailer: you go in and out by its real door on the porch. Before, it was at the other end, and you left from a spot between the bathroom and the bed. (Reported by paperrolla666.)
 - "My Vehicles" also lists the aircraft and boats that are yours.
 - "My Homes" lists the homes and garages that are yours. The homes stand before the garages.
 - A list opens again at the entry you left it on.
