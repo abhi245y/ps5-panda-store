@@ -2300,13 +2300,13 @@ pub(crate) mod med;
 use crate::shoprooms::hangar;
 
 fn uses_hangar(key: u32) -> bool {
-    key == hangar::AIRFIELD || crate::shopphone::aircraft_spec(key)
+    key == hangar::AIRFIELD || crate::shopphone::aircraft_spec(key) || hangar::moored(key)
 }
 
 /// Whether `key` is a vehicle for a road garage: neither flies nor swims.
 #[cfg(feature = "ps5")]
 pub(crate) fn road_vehicle(key: u32) -> bool {
-    crate::shopvalet::vehicle_model(key).is_some() && garage_eligible(key).is_ok() && !crate::shoprooms::yacht::water::boat_spec(key)
+    crate::shopvalet::vehicle_model(key).is_some() && !uses_hangar(key) && !crate::shoprooms::yacht::water::boat_spec(key)
 }
 
 /// Whether `key` is one of the game's own garages, with a door the game itself opens. The homes and four garages need the
@@ -2332,14 +2332,14 @@ pub(crate) fn sells(key: u32) -> bool {
         || crate::shoprooms::guards::fee_of(key).is_some() || crate::shoprooms::bribes::sold(key) || hangar_sells(key)
 }
 
-/// The airfield and what its hangar holds, once the part that puts an aircraft on the pad is on.
+/// The airfield, what its hangar holds and the boats, once the part that hands them over is on.
 #[cfg(feature = "ps5")]
 fn hangar_sells(key: u32) -> bool {
-    (key == hangar::AIRFIELD || hangar::supported(key)) && ["buy", "shoprooms", "shoprooms::hangar"].iter().all(|p| named(p))
+    (key == hangar::AIRFIELD || hangar::supported(key) || hangar::moored(key)) && ["buy", "shoprooms", "shoprooms::hangar"].iter().all(|p| named(p))
 }
 
 /// What the PS5's menu lists at all: what it sells, the page a business's upgrades are on, a home's or garage's page
-/// for its own, the pets, the bodyguards, the request for an aircraft (all four only with the parts that sell and make them),
+/// for its own, the pets, the bodyguards, the request for an aircraft or a boat (all four only with the parts that sell and make them),
 /// and the list of parked vehicles.
 #[cfg(feature = "ps5")]
 pub(crate) fn works(key: u32) -> bool {
@@ -2735,7 +2735,7 @@ fn buy_now(now: u64) {
                         tracing::info!("hangar: refused {key:08x} {why}");
                         menu::status(why);
                     } else if !hangar::available(image) {
-                        menu::status("Aircraft delivery is unavailable. Nothing was charged.");
+                        menu::status(if hangar::moored(key) { "Boat delivery is unavailable. Nothing was charged." } else { "Aircraft delivery is unavailable. Nothing was charged." });
                     } else if menu::free() || price_of(image, key) == Some(0) {
                         finish_hangar(image, key, 0, crate::modsave::generation());
                     } else if !prepay_start(image, key) {
@@ -3242,6 +3242,8 @@ unsafe fn finish_hangar(image: usize, key: u32, price: u32, save: u64) {
             tracing::info!("hangar: paid {key:08x} price {price}");
             if key == hangar::AIRFIELD {
                 menu::status("Northern Airfield is yours. You can now buy aircraft.");
+            } else if hangar::moored(key) {
+                menu::status(format!("{name} is yours. Request it at the Peacock Bay Marina map icon."));
             } else {
                 menu::status(format!("{name} is yours. Request it at Northern Airfield."));
             }

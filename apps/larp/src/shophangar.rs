@@ -1,6 +1,8 @@
 //! One airfield deed and one example of each purchased aircraft per story
 //! save. Only catalogue specs persist. The game's inventory, personal
 //! vehicles, garage records and parking lot are independent of the hangar.
+//! On the PS5 the small boats are kept here too: its phone cannot bring one,
+//! so the mod puts it into the water beside a public jetty. They need no deed.
 
 use crate::modsave;
 use crate::shopphone::aircraft_spec;
@@ -19,6 +21,13 @@ pub(crate) const PAD: [f32; 3] = [-4220.5, 5564., 108.15];
 pub(crate) const PICKUP: [f32; 3] = [PAD[0] - 26., PAD[1] - 15., PAD[2]];
 pub(crate) const HEADING: f32 = 270.;
 
+/// The marina's map icon and the jetty it stands on, where the player asks for a boat.
+pub(crate) const MARINA: u32 = 0xfac1_0002;
+pub(crate) const QUAY: [f32; 3] = [-1104.19, -2297.34, 2.4];
+/// North along the jetty to the middle of a boat's place, which lies east of it. 11.9 m out is the yachts' surveyed berth.
+const BERTH_NORTH: f32 = 4.5;
+const BERTH_FAR: f32 = 11.9;
+
 pub(super) fn ground_sites() -> [[f32; 3]; 6] {
     [PAD, PICKUP, [-4301.,5535.,108.], [-4260.,5535.,108.], [-4200.,5536.,108.], [-4140.,5537.,108.]]
 }
@@ -32,18 +41,27 @@ pub(crate) fn supported(spec: u32) -> bool {
     spec != AIRLINER && aircraft_spec(spec)
 }
 
+/// Whether the mod itself keeps and hands over boat `spec`: on the PS5 the four small ones.
+pub(crate) fn moored(spec: u32) -> bool {
+    cfg!(feature = "ps5") && matches!(spec, 0x4100_255f | 0x3699_e536 | 0x1499_747f | 0x090e_2137)
+}
+
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Hangar {
     owned: bool,
     aircraft: Vec<u32>,
+    boats: Vec<u32>,
 }
 
-static HANGAR: Mutex<Hangar> = Mutex::new(Hangar { owned: false, aircraft: Vec::new() });
+static HANGAR: Mutex<Hangar> = Mutex::new(Hangar { owned: false, aircraft: Vec::new(), boats: Vec::new() });
 
 impl Hangar {
     fn check(&self, key: u32) -> Result<(), &'static str> {
         if key == AIRFIELD {
             return if self.owned { Err("You already own the airfield.") } else { Ok(()) };
+        }
+        if moored(key) {
+            return if self.boats.contains(&key) { Err("You already own this boat.") } else { Ok(()) };
         }
         if !supported(key) {
             return Err("This aircraft cannot use the hangar.");
@@ -61,6 +79,8 @@ impl Hangar {
         self.check(key)?;
         if key == AIRFIELD {
             self.owned = true;
+        } else if moored(key) {
+            self.boats.push(key);
         } else {
             self.aircraft.push(key);
         }
@@ -69,40 +89,61 @@ impl Hangar {
 
     // A single counted record keeps the deed and its aircraft together
     // in every cash snapshot. Missing records mean an unowned airfield.
+    // The boats have a record of their own, as they need no deed.
     pub(crate) fn parse(lines: &[String]) -> Result<Self, &'static str> {
-        let mut records = modsave::tagged(lines, "a");
-        let Some(record) = records.next() else { return Ok(Self::default()) };
-        let [key, count, specs @ ..] = record.as_slice() else { return Err(BAD_RECORD) };
         let id = |word: &str| {
             if word.len() != 8 || !word.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return Err(BAD_RECORD);
             }
             u32::from_str_radix(word, 16).map_err(|_| BAD_RECORD)
         };
-        if records.next().is_some() || id(key)? != AIRFIELD || count.parse::<usize>() != Ok(specs.len()) {
-            return Err(BAD_RECORD);
+        let mut h = Self::default();
+        let mut records = modsave::tagged(lines, "a");
+        if let Some(record) = records.next() {
+            let [key, count, specs @ ..] = record.as_slice() else { return Err(BAD_RECORD) };
+            if records.next().is_some() || id(key)? != AIRFIELD || count.parse::<usize>() != Ok(specs.len()) {
+                return Err(BAD_RECORD);
+            }
+            h.owned = true;
+            for spec in specs {
+                h.add(id(spec)?).map_err(|_| BAD_RECORD)?;
+            }
+            if !h.boats.is_empty() {
+                return Err(BAD_RECORD);
+            }
         }
-        let mut h = Self { owned: true, aircraft: Vec::new() };
-        for spec in specs {
-            h.add(id(spec)?).map_err(|_| BAD_RECORD)?;
+        let mut records = modsave::tagged(lines, "moor");
+        if let Some(record) = records.next() {
+            let [count, specs @ ..] = record.as_slice() else { return Err(BAD_RECORD) };
+            if records.next().is_some() || specs.is_empty() || count.parse::<usize>() != Ok(specs.len()) {
+                return Err(BAD_RECORD);
+            }
+            for spec in specs {
+                let spec = id(spec)?;
+                if !moored(spec) {
+                    return Err(BAD_RECORD);
+                }
+                h.add(spec).map_err(|_| BAD_RECORD)?;
+            }
         }
         Ok(h)
     }
 
     fn lines(&self) -> Vec<String> {
-        if !self.owned {
-            return Vec::new();
+        let line = |head: String, specs: &[u32]| specs.iter().fold(head, |line, spec| format!("{line} {spec:08x}"));
+        let mut lines = Vec::new();
+        if self.owned {
+            lines.push(line(format!("a {AIRFIELD:08x} {}", self.aircraft.len()), &self.aircraft));
         }
-        let mut line = format!("a {AIRFIELD:08x} {}", self.aircraft.len());
-        for spec in &self.aircraft {
-            line.push_str(&format!(" {spec:08x}"));
+        if !self.boats.is_empty() {
+            lines.push(line(format!("moor {}", self.boats.len()), &self.boats));
         }
-        vec![line]
+        lines
     }
 }
 
 pub(crate) fn restore(h: Hangar) {
-    tracing::info!("hangar: restored airfield {}, {} aircraft", h.owned, h.aircraft.len());
+    tracing::info!("hangar: restored airfield {}, {} aircraft, {} boats", h.owned, h.aircraft.len(), h.boats.len());
     *HANGAR.lock().unwrap_or_else(|e| e.into_inner()) = h;
     crate::shopmap::refresh();
 }
@@ -116,7 +157,12 @@ pub(crate) fn owned() -> bool {
 }
 
 pub(crate) fn contains(spec: u32) -> bool {
-    HANGAR.lock().unwrap_or_else(|e| e.into_inner()).aircraft.contains(&spec)
+    let h = HANGAR.lock().unwrap_or_else(|e| e.into_inner());
+    h.aircraft.contains(&spec) || h.boats.contains(&spec)
+}
+
+pub(crate) fn has_boat() -> bool {
+    !HANGAR.lock().unwrap_or_else(|e| e.into_inner()).boats.is_empty()
 }
 
 pub(crate) fn aircraft() -> Vec<u32> {
@@ -138,7 +184,7 @@ pub(crate) fn grant(key: u32, generation: u64) -> Result<(), &'static str> {
         return Err("Your save changed during the purchase.");
     }
     h.add(key)?;
-    tracing::info!("hangar: granted {key:08x}, {} aircraft", h.aircraft.len());
+    tracing::info!("hangar: granted {key:08x}, {} aircraft, {} boats", h.aircraft.len(), h.boats.len());
     drop(h);
     crate::shopmap::refresh();
     Ok(())
@@ -177,6 +223,31 @@ mod tests {
         owned.push("a fac10001 1 cb7d618d".into());
         assert_eq!(Hangar::parse(&owned).unwrap().aircraft, [MAMMATUS]);
         assert!(Hangar::parse(&[]).unwrap().lines().is_empty());
+    }
+
+    #[cfg(feature = "ps5")]
+    #[test]
+    fn a_boat_needs_no_airfield_and_has_a_record_of_its_own() {
+        const DINGHY: u32 = 0x4100_255f;
+        const SQUALO: u32 = 0x090e_2137;
+        let mut h = Hangar::default();
+        h.add(DINGHY).unwrap();
+        assert!(h.add(DINGHY).is_err());
+        assert_eq!(h.lines(), ["moor 1 4100255f"]);
+        assert_eq!(Hangar::parse(&h.lines()).unwrap(), h);
+        h.add(AIRFIELD).unwrap();
+        h.add(MAMMATUS).unwrap();
+        h.add(SQUALO).unwrap();
+        assert_eq!(h.lines(), ["a fac10001 1 cb7d618d", "moor 2 4100255f 090e2137"]);
+        assert_eq!(Hangar::parse(&h.lines()).unwrap(), h);
+        // Neither yacht, nor the submersible, nor the marina's own icon.
+        for other in [0xd7be_a08e, 0x20be_ddd0, 0xaa1f_d368, MARINA] {
+            assert!(!moored(other) && h.add(other).is_err());
+        }
+        for record in ["moor", "moor 0", "moor 2 4100255f", "moor 2 4100255f 4100255f", "moor 1 cb7d618d", "moor 1 fac10001", "a fac10001 1 4100255f"] {
+            assert_eq!(Hangar::parse(&[record.into()]), Err(BAD_RECORD), "{record}");
+        }
+        assert!(Hangar::parse(&["moor 1 4100255f".into(), "moor 1 090e2137".into()]).is_err());
     }
 
     #[test]

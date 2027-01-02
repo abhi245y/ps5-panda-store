@@ -24,6 +24,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | --- |
 | You can buy cars at the exact price. Four models were tried, and all that were looked at after a restart were still there. |
 | You can call a bought car with the game's own phone (Scooter Bros, My Vehicles, Request) and get in. Three cars were tried. |
+| A bought car stands in its garage: go in (hold Triangle at the door), get in and drive it out. This was seen with two cars in two garages, Shore Court and Thompson Court, and one of them was driven out. |
 | You can buy a garage. It is still owned after a restart. |
 | You can go in and out of McClane Garage. |
 | The shop refuses a car if you have no free garage spot. It takes no money then. |
@@ -44,6 +45,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | Bribes: "Clear wanted level" took exactly $10,000 for two stars, three times, once with real police behind the player. "Police look away" took exactly $25,000, a new wanted level did not last while it ran, and it ended with a message after five minutes. |
 | Aircraft: the Northern Airfield and two aircraft, a plane and a helicopter, were bought at the exact price. Both came to the pad within seconds and were flown. They were still owned after a restart. With the airfield you may stand on the runway of Vice City Airport: the police left the owner alone there for 40 seconds, and came with three stars on a save without the airfield. |
 | Chauffeur: on the Services page you choose one of your homes, and a car with a driver comes. One ride of five and a half minutes ended at the right home. Calling him off and calling again works. It costs nothing. |
+| Boats: all four (Como, Hydroblast, Marquis and Squalo) were bought at the exact price. Each came to the water beside the jetty of Peacock Bay Marina within seconds and was driven. All four were still owned after a restart. |
 | A save that does not own a home keeps its door locked. This was tried with two homes. |
 | The menu shows prices, details and photographs. It answers a button as fast as the game's own menu. The markers show on the map. |
 
@@ -65,10 +67,9 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | Does not work or is missing |
 | --- |
 | The app on the game's own phone. |
-| A bought car does not stand in its garage. Call it by phone. |
+| Some garages have a car of the game's own in the only spot (seen in Port Gellhorn Station Garage). Then your car is not to be seen there. Call it by phone. |
 | The service "Clear the road". It needs a waypoint. |
 | Exercises at gym equipment, and the snack machine. They are not on sale. |
-| Boats. |
 | Building a house. |
 | A waypoint button. |
 | Nine homes have no photograph. |
@@ -165,7 +166,7 @@ Before its first start the mod copies your saves. Keep a backup of your own too.
 2. Choose the car and press Cross on Buy. Nothing is bought yet. Press Cross again on "Confirm purchase", or Circle to cancel. The money is taken from your character's story money after the second press.
 3. On the game's own phone, open Scooter Bros, then My Vehicles, then Request.
 
-The car is brought to you for a small fee or a daily Scooter Bros Premium credit. A bought car does not stand in the garage room.
+The car is brought to you for a small fee or a daily Scooter Bros Premium credit. Or go to its garage and drive it out: the car stood there in two of the three garages we looked at.
 
 ### Homes
 

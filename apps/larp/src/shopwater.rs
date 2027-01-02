@@ -542,6 +542,37 @@ fn footprint(center: Point, yaw: f32, size: Hull, mut sound: impl FnMut(Point) -
         .all(|(f, r)| sound(on_boat(center, yaw, [f, r, 0.])).is_some_and(|top| (top - surface).abs() <= 0.8))
 }
 
+/// The water's surface at (x, y), if an ordinary boat of `spec` can lie there with this heading: deep enough from bow to stern,
+/// and nothing in its place or over it. A probe that did not finish is no free water.
+///
+/// # Safety
+/// As `call`, on the maker thread; the place is near the player.
+pub(in crate::shoprooms) unsafe fn free_berth(image: usize, spec: u32, x: f32, y: f32, yaw: f32) -> Option<f32> {
+    // Map, vehicles, people and objects, but not the water itself.
+    const SOLID: u64 = 1 | 2 | 4 | 8 | 16;
+    let size = hull(spec);
+    // SAFETY: by contract.
+    let hit = |a: Point, b: Point| unsafe { crate::shoprooms::air::probe_against(image, a, b, [0; 2], SOLID, 0) }.ok();
+    let sound = |[x, y, _]: Point| {
+        // SAFETY: by contract.
+        let top = unsafe { water(image, x, y, 20.) }?;
+        let floor = hit([x, y, top + size.height], [x, y, top - 50.])??;
+        (floor[2] <= top - size.depth).then_some(top)
+    };
+    let top = sound([x, y, 0.])?;
+    let (l, w) = (size.length, half_width(spec));
+    let beside = |f: f32, r: f32| on_boat([x, y, top], yaw, [f, r, 0.8]);
+    (footprint([x, y, top], yaw, Hull { width: w, ..size }, sound)
+        && [((l, 0.), (-l, 0.)), ((l, w), (-l, w)), ((l, -w), (-l, -w)), ((l, w), (-l, -w))]
+            .into_iter().all(|(a, b)| hit(beside(a.0, a.1), beside(b.0, b.1)) == Some(None)))
+        .then_some(top)
+}
+
+/// Half a boat's width with little clearance, as the player steps over from the jetty.
+pub(in crate::shoprooms) fn half_width(spec: u32) -> f32 {
+    hull(spec).width * 0.7
+}
+
 fn landing(
     player: Point,
     size: Hull,

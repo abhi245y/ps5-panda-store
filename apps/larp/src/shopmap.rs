@@ -239,6 +239,13 @@ fn airfield_marker(owned: bool) -> Marker {
     Marker::new(pin, "Northern Airfield & Hangar", if owned { Status::Owned } else { Status::ForSale })
 }
 
+/// Where owned boats are asked for (PS5).
+fn marina_marker() -> Option<Marker> {
+    use crate::shoprooms::hangar::{MARINA, QUAY, has_boat};
+    let pin = Want { key: MARINA, at: QUAY, sprite: crate::shop::joaat(b"blip_boat"), label: 0 };
+    has_boat().then(|| Marker::new(pin, "Peacock Bay Marina", Status::Destination))
+}
+
 // Keep the island pin distinct from the pilot's waypoint. Only read the deed
 // when it is listed, so no door lock is needed while holding map state.
 fn island_marker(owned: impl FnOnce(u32) -> bool) -> Option<Marker> {
@@ -590,6 +597,7 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
             wanted.extend(island_marker(crate::shopentry::owned));
             wanted.extend(plot_markers(crate::shoprooms::house::pins()));
             wanted.push(airfield_marker(crate::shoprooms::hangar::owned()));
+            wanted.extend(marina_marker());
             {
                 use crate::shoprooms::gallery::{KEY, ENTRANCE, NAME};
                 let pin = Want { key: KEY, at: ENTRANCE, sprite: 0x79b2_3f08, label: 0 };
