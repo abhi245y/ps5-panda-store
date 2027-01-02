@@ -132,6 +132,11 @@ impl Way {
         if self.key == PEGASSI_GARAGE {
             return [3.0, -1002.50, 4.50, 270.0];
         }
+        // Its map point is the pillar between two gates, and a car parks behind the one: 1.5 m in he stood on its roof,
+        // nearer he fell through the map. The bay behind the other gate is free (stood there on a PS5).
+        if self.key == THOMPSON_COURT {
+            return [1656.85, 439.31, 3.0, 258.0];
+        }
         // A home the mod furnishes (shoprooms.rs table: `room ... home <key>
         // enter ...`) leads into its own room.
         if let Some(enter) = crate::shoprooms::home_inside(self.key) {
@@ -141,9 +146,7 @@ impl Way {
             return inside;
         }
         let (dx, dy) = self.inward();
-        // Thompson Court: a car parks right behind the gate, and he stood on its roof (PS5).
-        let m = if self.key == THOMPSON_COURT { 0.65 } else { 1.5 };
-        [self.mark[0] + dx * m, self.mark[1] + dy * m, self.mark[2] + 0.5, heading(dx, dy)]
+        [self.mark[0] + dx * 1.5, self.mark[1] + dy * 1.5, self.mark[2] + 0.5, heading(dx, dy)]
     }
 }
 
