@@ -24,11 +24,17 @@ pub(crate) const HEADING: f32 = 270.;
 /// The marina's map icon and the jetty it stands on, where the player asks for a boat.
 pub(crate) const MARINA: u32 = 0xfac1_0002;
 pub(crate) const QUAY: [f32; 3] = [-1104.19, -2297.34, 2.4];
-/// North along the jetty to the middle of a boat's place, which lies east of it. 11.9 m out is the yachts' surveyed berth.
+/// North of the jetty's middle line, the middle of a boat that lies across the open east end.
 const BERTH_NORTH: f32 = 4.5;
-const BERTH_FAR: f32 = 11.9;
-/// South from the icon, the farthest a boat may lie across the jetty's end.
-const END_FAR: f32 = 30.;
+
+/// Where a boat of this half width may lie, [x, y, heading], the best first: across the jetty's open east end, 11.9 m out
+/// at most (the yachts' surveyed berth), along its north or south side, and farther out. The game moors its own yachts on both sides.
+fn berths(half: f32) -> impl Iterator<Item = [f32; 3]> {
+    let out = |from: f32, to: f32| (0..).map(move |i| from + 0.5 * i as f32).take_while(move |d| *d <= to);
+    let end = move |from, to| out(from, to).map(|d| [QUAY[0] + d, QUAY[1] + BERTH_NORTH, 0.]);
+    let side = move |s: f32| out(half + 2.5, half + 5.).flat_map(move |d| [-4., -8., -12.].map(|x| [QUAY[0] + x, QUAY[1] + s * d, 270.]));
+    end(half + 1.5, 11.9).chain([[QUAY[0] + 11.9, QUAY[1] + BERTH_NORTH, 0.]]).chain(side(1.)).chain(side(-1.)).chain(end(12.5, 24.))
+}
 
 pub(super) fn ground_sites() -> [[f32; 3]; 6] {
     [PAD, PICKUP, [-4301.,5535.,108.], [-4260.,5535.,108.], [-4200.,5536.,108.], [-4140.,5537.,108.]]
@@ -198,6 +204,19 @@ mod tests {
 
     const MAMMATUS: u32 = 0xcb7d_618d;
     const SWIFT: u32 = 0x1573_4375;
+
+    #[test]
+    fn a_boat_lies_at_the_end_of_the_jetty_or_beside_it() {
+        for half in [1.05, 2.1, 2.8, 3.5] {
+            let all: Vec<_> = berths(half).collect();
+            assert!(all.len() < 120, "{}", all.len());
+            assert_eq!(all[0], [QUAY[0] + half + 1.5, QUAY[1] + BERTH_NORTH, 0.]);
+            for side in [1., -1.] {
+                assert!(all.iter().any(|b| b[2] == 270. && (b[1] - QUAY[1]) * side > half + 2.));
+            }
+            assert!(all.iter().all(|b| (b[0] - QUAY[0]).hypot(b[1] - QUAY[1]) < 30.));
+        }
+    }
 
     #[test]
     fn airfield_precedes_aircraft_and_only_unique_specs_can_be_bought() {

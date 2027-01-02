@@ -1,7 +1,7 @@
 //! The phone queues a request. Only the maker can stream a model and
 //! create a vehicle. A pickup never transfers or clears an existing vehicle.
 
-use super::{BERTH_FAR, BERTH_NORTH, END_FAR, HEADING, PAD, QUAY, contains, moored};
+use super::{HEADING, PAD, QUAY, berths, contains, moored};
 use crate::modaddr::{Addr, vise};
 use crate::shop::registration::Tracker;
 use crate::{modsave, shoprooms as rooms, shopvalet};
@@ -237,14 +237,9 @@ unsafe fn clear_pad(image: usize, model: u64) -> Result<[f32; 4], &'static str> 
     }
 }
 
-/// A boat's place: along the jetty, as near to it as the water is free. By day the game
-/// moors its own yachts on both sides, then it lies across the jetty's open south end.
+/// A boat's place: the first free one of `berths`, tried in their order.
 unsafe fn clear_berth(image: usize, spec: u32) -> Result<[f32; 4], &'static str> {
-    let near = rooms::yacht::water::half_width(spec) + 1.5;
-    let beside = (0..).map(|i| near + 0.5 * i as f32).take_while(|d| *d < BERTH_FAR).chain([BERTH_FAR])
-        .map(|d| [QUAY[0] + d, QUAY[1] + BERTH_NORTH, 0.]);
-    let across = (0..).map(|i| near + 0.5 * i as f32).take_while(|d| *d < END_FAR).map(|d| [QUAY[0], QUAY[1] - d, 90.]);
-    beside.chain(across).find_map(|[x, y, heading]: [f32; 3]| {
+    berths(rooms::yacht::water::half_width(spec)).find_map(|[x, y, heading]| {
         // SAFETY: by contract, as `clear_pad`.
         let top = unsafe { rooms::yacht::water::free_berth(image, spec, x, y, heading.to_radians()) }?;
         tracing::info!("hangar: berth at {x:.2} {y:.2}, heading {heading}, water at {top:.2}");
@@ -471,10 +466,14 @@ unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut J
                 }
                 let delivered = deliver(image, spec, e, *at);
                 out.push(Delivery {
-                    spec, model, entity: e, release_at: Some(now + 60_000),
+                    spec, model, entity: e, release_at: delivered.is_ok().then_some(now + 60_000),
                     // Not on the PS5: the game's removal does not look whether the aircraft has such parts at all.
                     tracker: (delivered.is_ok() && !cfg!(feature = "ps5")).then(|| (now, Tracker::default())),
                 });
+                if delivered.is_err() {
+                    // Not where it belongs: the game's at once.
+                    crate::shop::call_on(image + VEHICLE_RELEASE, &mut e.clone());
+                }
                 delivered?;
                 rooms::yacht::delivered(spec, e);
                 let kind = if moored(spec) { crate::shopmap::Collection::Boat } else { crate::shopmap::Collection::Aircraft };

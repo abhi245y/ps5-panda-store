@@ -688,6 +688,14 @@ pub(crate) unsafe fn give_back(image: usize) {
             false
         });
         let Some(rooms) = rooms.as_mut() else { return w.decor.clear() };
+        // Also what was let go a moment ago and the rooms' maker did not take away yet.
+        for p in rooms.props.iter().filter(|p| p.room.is_none() && p.state != PropState::Deleted) {
+            if let Some(&(pack, _, off, heading)) = DECKS.iter().flat_map(|d| d.iter()).find(|x| mm3(x.1) == p.model)
+                && !w.decor.iter().any(|d| d.model == p.model && d.at == p.at)
+            {
+                w.decor.push(Decor { pack, model: p.model, at: p.at, off, heading, attached: false, boat: [0; 2] });
+            }
+        }
         w.decor.retain(|d| {
             let Some(p) = rooms.props.iter_mut().find(|p| p.model == d.model && p.at == d.at && p.room.is_none()) else { return false };
             match p.state {
@@ -1222,14 +1230,19 @@ unsafe fn crew(image: usize, pos: [f32; 3], maker: super::Maker, w: &mut World, 
         };
         // Let go: far, gone, or no longer hired.
         let mut kept = Vec::new();
-        for mut m in std::mem::take(&mut w.crew) {
+        for m in std::mem::take(&mut w.crew) {
             // (Not those of another yacht of his: this one gets its own.)
             if wanted.contains(&m.role) && (!m.set_up || yacht.is_some_and(|(h, _)| h == m.boat)) || m.task != 0 {
                 kept.push(m);
                 continue;
             }
             if m.entity != [0; 2] {
-                crate::shop::call_on(image + DELETE_PED, &mut m.entity);
+                crate::shop::call_on(image + DELETE_PED, &mut m.entity.clone());
+                if call(image + DOES_EXIST, &m.entity)[0] & 0xff != 0 {
+                    // Still there: again on the next tick.
+                    kept.push(m);
+                    continue;
+                }
                 tracing::info!("yacht: crew {} let go", ROLES[m.role].name);
             }
         }
