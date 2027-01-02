@@ -153,7 +153,7 @@ pub(crate) fn request(spec: u32) {
     match dispatch.queue(spec, model) {
         Ok(()) => {
             tracing::info!("hangar: requested {spec:08x}");
-            menu::status(if moored(spec) { "Looking for free water at the jetty." } else { "Checking the aircraft pad." });
+            menu::status(if moored(spec) { "Finding a free berth at the jetty." } else { "Checking the aircraft pad." });
         }
         Err(why) => menu::status(words(spec, why)),
     }
