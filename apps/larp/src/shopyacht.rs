@@ -15,12 +15,15 @@
 //! Which yacht is his: the one the mod took to a berth after a delivery, or a
 //! yacht of a model he owns whose driver's seat he is in.
 
-use super::{Rooms, call, mm3, place, read, token_of, u64_at, unplace, with_program, TASK_PIN, TASK_UNPIN};
+#[cfg(feature = "ps5")]
+use super::PropState;
+use super::{Rooms, call, mm3, place, token_of, u64_at, unplace};
 use crate::modaddr::{Addr, internal, vise};
 use larp_hle::settings::shop as menu;
 use std::sync::Mutex;
 
-use crate::shopmoney::{Ask, money};
+use crate::shop::Charge;
+use crate::shopmoney::money;
 
 #[path = "shopwater.rs"]
 pub(crate) mod water;
@@ -284,6 +287,39 @@ pub(crate) fn names() -> Vec<(u32, String)> {
     YACHTS.iter().map(|y| (y.key, y.name.to_owned())).collect()
 }
 
+/// Whether the crew and the deck are on: always on the PC.
+fn enabled() -> bool {
+    !cfg!(feature = "ps5") || ["buy", "shoprooms", "shoprooms::hangar", "shoprooms::yacht"].iter().all(|p| crate::shop::named(p))
+}
+
+/// Whether `key` is a crew member or a deck pack, which cost money.
+#[cfg(feature = "ps5")]
+pub(crate) fn sold(key: u32) -> bool {
+    enabled() && parts(key).is_some_and(|(_, item)| matches!(item, Item::Role(_) | Item::Pack(_)))
+}
+
+/// Whether `key` is a row of ours that the menu lists.
+#[cfg(feature = "ps5")]
+pub(crate) fn works(key: u32) -> bool {
+    enabled() && parts(key).is_some()
+}
+
+/// Whether a payment of ours is not settled yet.
+#[cfg(feature = "ps5")]
+pub(crate) fn paying() -> bool {
+    BUYING.try_lock().map_or(true, |b| b.job.is_some())
+}
+
+/// Whether the crew member or the pack `key` is there already.
+#[cfg(feature = "ps5")]
+pub(crate) fn has(key: u32) -> bool {
+    parts(key).is_some_and(|(y, item)| match item {
+        Item::Role(r) => hired(y, r),
+        Item::Pack(p) => bought(y, p),
+        _ => false,
+    })
+}
+
 /// The rows for the catalogue: each yacht's Crew page and roles, its Deck
 /// page and packs.
 pub(crate) fn rows() -> Vec<menu::Entry> {
@@ -377,14 +413,16 @@ pub(crate) fn restore(lines: &[String]) {
 /// The rows' live state and the keys to hide (yachts not owned); `owned`
 /// are the catalogue keys the player owns now.
 pub(crate) fn live(owned: &[u32]) -> (Vec<(u32, menu::Live)>, Vec<u32>) {
-    HIRED.lock().unwrap_or_else(|e| e.into_inner()).owned = owned.to_vec();
+    // (A yacht kept at the marina is not among the game's own vehicles.)
+    let owned: Vec<u32> = owned.iter().copied().chain(YACHTS.iter().map(|y| y.key).filter(|k| super::hangar::moored(*k) && super::hangar::contains(*k))).collect();
+    HIRED.lock().unwrap_or_else(|e| e.into_inner()).owned = owned.clone();
     let mut live = Vec::new();
     let mut hidden = Vec::new();
     // A crew or deck row being paid for shows so, and takes no second press
     // (the owner's first play: three presses on one lounge table).
     let paying: Vec<u32> = {
         let b = BUYING.lock().unwrap_or_else(|e| e.into_inner());
-        b.asked.into_iter().chain(b.job.map(|j| j.1)).collect()
+        b.asked.map(|a| a.0).into_iter().chain(b.job.map(|c| c.key)).collect()
     };
     let busy = |k: u32| paying.contains(&k).then(|| menu::Live { button: Some("Paying".into()), disabled: true, ..Default::default() });
     for (y, yacht) in YACHTS.iter().enumerate() {
@@ -423,13 +461,14 @@ pub(crate) fn live(owned: &[u32]) -> (Vec<(u32, menu::Live)>, Vec<u32>) {
     (live, hidden)
 }
 
-/// A purchase asked for and not yet started, and one being paid (its ticket).
+/// A purchase asked for and not yet started, with who asked, and one being paid; of which save.
 struct Buying {
-    asked: Option<u32>,
-    job: Option<(u64, u32)>,
+    asked: Option<(u32, [u64; 3])>,
+    job: Option<Charge>,
+    generation: u64,
 }
 
-static BUYING: Mutex<Buying> = Mutex::new(Buying { asked: None, job: None });
+static BUYING: Mutex<Buying> = Mutex::new(Buying { asked: None, job: None, generation: 0 });
 
 fn price_of(item: Item) -> u32 {
     match item {
@@ -449,7 +488,7 @@ fn name_of(item: Item) -> String {
 
 /// The shop's menu asked for row `key`: checked, then charged on the next
 /// tick of the script thread.
-pub(crate) fn ask(key: u32) {
+pub(crate) fn ask(key: u32, who: [u64; 3]) {
     let Some((y, item)) = parts(key) else { return };
     let yacht = &YACHTS[y];
     let text = match item {
@@ -477,11 +516,9 @@ pub(crate) fn ask(key: u32) {
         menu::status("Another purchase is in progress. Try again in a moment.");
         return;
     }
-    b.asked = Some(key);
+    (b.asked, b.generation) = (Some((key, who)), crate::modsave::generation());
     menu::status_args("Paying {0} for the {1} on your {2}.", &[&money(i64::from(price_of(item))), &name_of(item), &yacht.name]);
 }
-
-const INVENTORY_ID_FROM_PED: Addr = vise::INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED;
 
 /// Starts an asked purchase and settles a paid one (the shop's hook, a
 /// script thread; `original` is PLAYER_PED_ID's handler as it was).
@@ -493,17 +530,20 @@ pub(crate) unsafe fn buy_tick(image: usize, original: usize) {
     if b.asked.is_none() && b.job.is_none() {
         return;
     }
-    // SAFETY: by contract.
-    let inventory = unsafe {
-        let me = crate::shop::call(original, &[]);
-        crate::shop::call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32
-    };
-    if let (Some(key), None) = (b.asked, b.job) {
+    // A late ticket belongs to the save that asked.
+    if !crate::modsave::ready() || b.generation != crate::modsave::generation() {
+        b.asked = None;
+        if let Some(c) = b.job.take() && let Some((_, item)) = parts(c.key) {
+            c.cancelled(&name_of(item));
+        }
+        return;
+    }
+    if let (Some((key, asker)), None) = (b.asked, b.job) {
         b.asked = None;
         let Some((_, item)) = parts(key) else { return };
         // SAFETY: by contract.
-        match unsafe { crate::shopmoney::start(image, inventory, Ask::Charge(price_of(item)), "a yacht's crew or deck") } {
-            Ok(t) => b.job = Some((t, key)),
+        match unsafe { Charge::start(image, original, key, 0, price_of(item), asker, "a yacht's crew or deck") } {
+            Ok(c) => b.job = Some(c),
             Err(e) => {
                 tracing::info!("yacht: the {} not bought: {e}", name_of(item));
                 menu::status_args("The {0} not bought. {1}", &[&name_of(item), &e]);
@@ -511,14 +551,17 @@ pub(crate) unsafe fn buy_tick(image: usize, original: usize) {
         }
         return;
     }
-    let Some((ticket, key)) = b.job else { return };
-    let Some(o) = crate::shopmoney::take(ticket) else { return };
+    let Some(c) = b.job else { return };
+    let Some(o) = crate::shopmoney::take(c.ticket) else { return };
     b.job = None;
-    let Some((y, item)) = parts(key) else { return };
+    settle(&c, &o);
+}
+
+/// The payment has ended.
+fn settle(c: &Charge, o: &crate::shopmoney::Outcome) {
+    let Some((y, item)) = parts(c.key) else { return };
     if !o.charged() {
-        tracing::warn!("yacht: the {} for the {} not charged: {o:?}", name_of(item), YACHTS[y].name);
-        menu::status_args("The {0} not bought. {1}.", &[&name_of(item), &o.why()]);
-        return;
+        return c.refused(&name_of(item), if matches!(item, Item::Role(_)) { "hired" } else { "bought" }, o);
     }
     let mut gone = String::new();
     {
@@ -535,9 +578,9 @@ pub(crate) unsafe fn buy_tick(image: usize, original: usize) {
             _ => {}
         }
     }
-    tracing::info!("yacht: {} bought for the {} for {} (cash {} -> {})", name_of(item), YACHTS[y].name, money(i64::from(price_of(item))), money(o.before), money(o.after));
+    tracing::info!("yacht: {} bought for the {} for {} (cash {} -> {})", name_of(item), YACHTS[y].name, money(i64::from(c.price)), money(o.before), money(o.after));
     let what = if matches!(item, Item::Role(_)) { "Hired a" } else { "Bought the" };
-    menu::status_args("{0} {1} for your {2} for {3}.{4}", &[&what, &name_of(item), &YACHTS[y].name, &money(i64::from(price_of(item))), &gone]);
+    menu::status_args("{0} {1} for your {2} for {3}.{4}", &[&what, &name_of(item), &YACHTS[y].name, &money(i64::from(c.price)), &gone]);
 }
 
 // ---------------------------------------------------------------------------
@@ -551,7 +594,9 @@ struct Mate {
     since: u64,
     entity: [u64; 2],
     thread: u32,
+    /// Aboard, and of which yacht.
     set_up: bool,
+    boat: [u64; 2],
 }
 
 /// A deck prop asked of the rooms' maker (a test prop of theirs, kept until
@@ -564,6 +609,8 @@ struct Decor {
     off: [f32; 3],
     heading: f32,
     attached: bool,
+    /// The yacht it is for.
+    boat: [u64; 2],
 }
 
 #[derive(Default)]
@@ -606,6 +653,74 @@ impl World {
 /// while he is aboard it; guard engineer, 2026-12-12).
 pub(crate) fn his_yacht() -> Option<[u64; 2]> {
     WORLD.lock().unwrap_or_else(|e| e.into_inner()).his.map(|h| h.0)
+}
+
+/// Boat `spec` was just handed over at the marina as `boat`: if it is a yacht, its crew and deck go there.
+pub(super) fn delivered(spec: u32, boat: [u64; 2]) {
+    let Some(y) = YACHTS.iter().position(|y| y.key == spec) else { return };
+    let mut w = WORLD.lock().unwrap_or_else(|e| e.into_inner());
+    w.for_save(crate::modsave::generation());
+    w.his = Some((boat, y));
+}
+
+/// The mod ends: crew and deck furniture go. Again on each tick until [`none_left`].
+///
+/// # Safety
+/// As `call`, on the hook's script thread.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn give_back(image: usize) {
+    // (The rooms first, as their maker does. They hold the furniture.)
+    let (Ok(mut rooms), Ok(mut w)) = (super::STATE.try_lock(), WORLD.try_lock()) else { return };
+    w.for_save(crate::modsave::generation());
+    // SAFETY: by contract; only what this module made.
+    unsafe {
+        let exists = |e: [u64; 2]| e != [0; 2] && call(image + DOES_EXIST, &e)[0] & 0xff != 0;
+        w.crew.retain_mut(|m| {
+            if m.task != 0 {
+                let Some(b) = super::ended(image, m.task, &m.holder, false) else { return true };
+                (m.task, m.entity) = (0, [u64_at(&b, 0x28), u64_at(&b, 0x30)]);
+            }
+            if exists(m.entity) && call(image + super::GET_ENTITY_MODEL, &m.entity)[0] == mm3(ROLES[m.role].model) {
+                call(image + SET_MISSION_ENTITY, &[m.entity[0], m.entity[1], 1, 1]);
+                crate::shop::call_on(image + DELETE_PED, &mut m.entity.clone());
+                return exists(m.entity);
+            }
+            false
+        });
+        let Some(rooms) = rooms.as_mut() else { return w.decor.clear() };
+        // Also what was let go a moment ago and the rooms' maker did not take away yet.
+        for p in rooms.props.iter().filter(|p| p.room.is_none() && p.state != PropState::Deleted) {
+            if let Some(&(pack, _, off, heading)) = DECKS.iter().flat_map(|d| d.iter()).find(|x| mm3(x.1) == p.model)
+                && !w.decor.iter().any(|d| d.model == p.model && d.at == p.at)
+            {
+                w.decor.push(Decor { pack, model: p.model, at: p.at, off, heading, attached: false, boat: [0; 2] });
+            }
+        }
+        w.decor.retain(|d| {
+            let Some(p) = rooms.props.iter_mut().find(|p| p.model == d.model && p.at == d.at && p.room.is_none()) else { return false };
+            match p.state {
+                PropState::Asked => p.state = PropState::Deleted,
+                PropState::Making | PropState::Late => {
+                    p.holder[3] = p.context as u64;
+                    let Some(b) = super::ended(image, p.task, &p.holder, false) else { return true };
+                    (p.state, p.entity) = (PropState::Made, [u64_at(&b, 0x28), u64_at(&b, 0x30)]);
+                }
+                _ => {}
+            }
+            if p.state == PropState::Made && exists(p.entity) && call(image + super::GET_ENTITY_MODEL, &p.entity)[0] == p.model {
+                call(image + SET_MISSION_ENTITY, &[p.entity[0], p.entity[1], 1, 1]);
+                crate::shop::call_on(image + super::DELETE_OBJECT, &mut p.entity.clone());
+                return exists(p.entity);
+            }
+            false
+        });
+    }
+}
+
+/// Nobody and nothing is there that [`give_back`] would have to take away.
+#[cfg(feature = "ps5")]
+pub(crate) fn none_left() -> bool {
+    WORLD.try_lock().is_ok_and(|w| w.crew.is_empty() && w.decor.is_empty())
 }
 
 /// Anchor a party to the delivered yacht, even with another of the same
@@ -659,6 +774,11 @@ pub(super) unsafe fn secure(image: usize, e: [u64; 2]) {
 /// As `call`, on the rooms' maker thread.
 pub(super) unsafe fn tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64) {
     if !crate::modsave::ready() {
+        return;
+    }
+    // Nobody is made once the end of the mod may have counted ([`none_left`]).
+    #[cfg(feature = "ps5")]
+    if crate::ps5::unlock::ending() {
         return;
     }
     let Some(maker) = s.maker else { return };
@@ -762,7 +882,8 @@ unsafe fn tests(image: usize, me: [u64; 2], s: &mut Rooms, w: &mut World, world:
         };
         if let (Some(y), Some(low)) = (YACHTS.iter().position(|y| y.model == model), low) {
             tracing::info!("yacht test: buy {role} for the {}", YACHTS[y].name);
-            ask(key(y, low));
+            // SAFETY: by contract; reads.
+            ask(key(y, low), unsafe { crate::shop::who(image) });
         }
     }
     // SAFETY: by contract, throughout.
@@ -1011,6 +1132,9 @@ unsafe fn scan(image: usize, me: [u64; 2], pos: [f32; 3], w: &mut World) {
             // off. Whether the game's delivery differs from an ambient yacht
             // in its mission flag, population type or owning script: logged
             // for every one first seen.)
+            if cfg!(feature = "ps5") {
+                continue; // (the three below only for the log)
+            }
             let mission = call(image + IS_MISSION_ENTITY, &[h[0], h[1]])[0] & 0xff;
             let population = call(image + POPULATION_TYPE, &[h[0], h[1]])[0] as u32;
             let script = call(image + ENTITY_SCRIPT, &[h[0], h[1]])[0] as u32;
@@ -1080,19 +1204,15 @@ unsafe fn crew(image: usize, pos: [f32; 3], maker: super::Maker, w: &mut World, 
         let thread = maker.thread;
         // Polls: a task ends with status 5 (+0x12), its entity at +0x28.
         for m in w.crew.iter_mut().filter(|m| m.task != 0) {
-            let Some(b) = read(m.task, 0x40) else { continue };
-            let status = b.get(0x12).copied().unwrap_or(0);
-            if status == 5 || status == 6 || status == 7 || now > m.since + 30_000 {
-                let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
-                let mut h = m.holder;
-                crate::shop::unpin(image + TASK_UNPIN, &mut h);
-                m.task = 0;
-                if entity[0] != 0 && call(image + DOES_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0 {
-                    m.entity = entity;
-                    tracing::info!("yacht: crew {} made after {} ms", ROLES[m.role].name, now - m.since);
-                } else {
-                    tracing::warn!("yacht: crew {} not made: status {status}", ROLES[m.role].name);
-                }
+            let Some(b) = super::ended(image, m.task, &m.holder, now > m.since + 30_000) else { continue };
+            m.task = 0;
+            let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
+            if entity[0] != 0 && call(image + DOES_EXIST, &entity)[0] & 0xff != 0
+                && (!cfg!(feature = "ps5") || call(image + super::GET_ENTITY_MODEL, &entity)[0] == mm3(ROLES[m.role].model)) {
+                m.entity = entity;
+                tracing::info!("yacht: crew {} made after {} ms", ROLES[m.role].name, now - m.since);
+            } else {
+                tracing::warn!("yacht: crew {} not made: status {}", ROLES[m.role].name, b.get(0x12).copied().unwrap_or(0));
             }
         }
         // A new maker owns nothing yet: it takes the crew over.
@@ -1110,13 +1230,26 @@ unsafe fn crew(image: usize, pos: [f32; 3], maker: super::Maker, w: &mut World, 
         };
         // Let go: far, gone, or no longer hired.
         let mut kept = Vec::new();
-        for mut m in std::mem::take(&mut w.crew) {
-            if wanted.contains(&m.role) || m.task != 0 {
+        for m in std::mem::take(&mut w.crew) {
+            if m.task == 0 && m.entity == [0; 2] {
+                // Not made: asked again ten seconds after the first time.
+                if now < m.since + 10_000 {
+                    kept.push(m);
+                }
+                continue;
+            }
+            // (Not those of another yacht of his: this one gets its own.)
+            if wanted.contains(&m.role) && (!m.set_up || yacht.is_some_and(|(h, _)| h == m.boat)) || m.task != 0 {
                 kept.push(m);
                 continue;
             }
             if m.entity != [0; 2] {
-                crate::shop::call_on(image + DELETE_PED, &mut m.entity);
+                crate::shop::call_on(image + DELETE_PED, &mut m.entity.clone());
+                if call(image + DOES_EXIST, &m.entity)[0] & 0xff != 0 {
+                    // Still there: again on the next tick.
+                    kept.push(m);
+                    continue;
+                }
                 tracing::info!("yacht: crew {} let go", ROLES[m.role].name);
             }
         }
@@ -1126,7 +1259,7 @@ unsafe fn crew(image: usize, pos: [f32; 3], maker: super::Maker, w: &mut World, 
         let o = at.unwrap_or(pos);
         let hd = f32::from_bits(call(image + GET_HEADING, &[v[0], v[1]])[0] as u32);
         for m in w.crew.iter_mut().filter(|m| m.entity != [0; 2] && !m.set_up) {
-            m.set_up = true;
+            (m.set_up, m.boat) = (true, v);
             let sp = YACHTS[y].spots[m.role];
             // (The table's height: a ray from above would meet the roof over
             // a covered deck.)
@@ -1160,25 +1293,13 @@ unsafe fn crew(image: usize, pos: [f32; 3], maker: super::Maker, w: &mut World, 
         let spot = on_boat(o, hd, [YACHTS[y].spots[r][0], YACHTS[y].spots[r][1], YACHTS[y].spots[r][2]]);
         let q = place(spot);
         let cells = [mm3(ROLES[r].model), q[0], q[1], f((hd.to_degrees() + YACHTS[y].spots[r][3]).rem_euclid(360.0)), 0, 1, 0, 0, 0, 1, 0, 0, u64::from(token)];
-        let mut holder = [0u64; 4];
-        let task = with_program(image, maker.native, || {
-            let t = call(image + CREATE_PED, &cells)[0] as usize;
-            if t != 0 {
-                let pin: extern "C" fn(*mut u64, u64) = std::mem::transmute(crate::modaddr::function(image + TASK_PIN));
-                pin(holder.as_mut_ptr(), t as u64);
-            }
-            t
-        })
-        .unwrap_or(0);
-        let header = super::read_u64(task).unwrap_or(0) as usize;
-        let typed = (maker.native..maker.native + 0x400_0000).contains(&header);
-        if task == 0 || holder[0] as u32 == 0 || !typed {
-            tracing::warn!("yacht: crew {} not asked (task {task:#x}, typed {typed})", ROLES[r].name);
+        let Some((task, holder)) = super::start_task(image, maker.native, CREATE_PED, &cells) else {
+            tracing::warn!("yacht: crew {} not asked", ROLES[r].name);
             // (A failed ask is tried again a second later.)
             w.next_scan = now + 1000;
             return;
-        }
-        w.crew.push(Mate { role: r, task, holder, since: now, entity: [0; 2], thread, set_up: false });
+        };
+        w.crew.push(Mate { role: r, task, holder, since: now, entity: [0; 2], thread, set_up: false, boat: [0; 2] });
         tracing::info!("yacht: crew {} asked ({}) at ({:.1} {:.1} {:.1})", ROLES[r].name, ROLES[r].model, spot[0], spot[1], spot[2]);
     }
 }
@@ -1201,7 +1322,7 @@ unsafe fn decor(image: usize, pos: [f32; 3], s: &mut Rooms, w: &mut World, now: 
         // Let go: packs no longer wanted (far, gone, or taken out).
         let mut kept = Vec::new();
         for d in std::mem::take(&mut w.decor) {
-            if keep.is_some_and(|(_, y)| bought(y, d.pack)) {
+            if keep.is_some_and(|(h, y)| h == d.boat && bought(y, d.pack)) {
                 kept.push(d);
                 continue;
             }
@@ -1221,7 +1342,7 @@ unsafe fn decor(image: usize, pos: [f32; 3], s: &mut Rooms, w: &mut World, now: 
             }
             let place_at = on_boat(o, hd, [off[1], off[0], off[2]]);
             s.props.push(super::Prop::new(key, place_at, (hd.to_degrees() + heading).rem_euclid(360.0), true, None, u64::MAX, now));
-            w.decor.push(Decor { pack, model: key, at: place_at, off, heading, attached: false });
+            w.decor.push(Decor { pack, model: key, at: place_at, off, heading, attached: false, boat: v });
             tracing::info!("yacht: deck {} asked ({model} at x {:.2} y {:.2} z {:.2})", PACKS[pack].name, off[0], off[1], off[2]);
         }
         // Attach the ones made.
@@ -1297,4 +1418,28 @@ unsafe fn drink(image: usize, me: [u64; 2], pos: [f32; 3], w: &mut World, now: u
             },
         }
     }
+}
+
+#[cfg(all(test, feature = "ps5"))]
+#[test]
+fn crew_and_deck_come_only_for_their_whole_price() {
+    use crate::shopmoney::{Ask, Outcome};
+    let _one = crate::shop::owed_alone();
+    let (price, who) = (40_000, [1, 2, 3]);
+    let pay = |key, after, state| settle(&Charge { ticket: 0, key, price, who }, &Outcome { ask: Ask::Charge(price), state, code: 0, before: 50_000, after });
+    let (crew, deck) = (key(0, 0), key(0, PACK_BASE + 1));
+    restore(&[]);
+    for k in [crew, deck] {
+        pay(k, 50_000, None);
+        assert!(!has(k));
+        pay(k, 10_000, Some(5));
+        assert!(has(k));
+    }
+    // The lounge table takes the dining table's place.
+    pay(key(0, PACK_BASE + 2), 10_000, Some(5));
+    assert!(has(key(0, PACK_BASE + 2)) && !has(deck));
+    assert_eq!(save_lines(), ["y d7bea08e 1 4"]);
+    // The pages themselves cost nothing.
+    assert!(!has(key(0, CREW_PAGE)) && !has(key(0, DECK_PAGE)));
+    restore(&[]);
 }

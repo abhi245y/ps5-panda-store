@@ -109,7 +109,7 @@ pub fn over(key: u32) {
 pub fn end() -> bool {
     END.store(true, Release);
     // Never waits: the work thread may have been stopped for good while it held the lock.
-    OURS.try_lock().is_ok_and(|o| o.is_empty()) && crate::shop::costs_are_back() && crate::shophelp::is_clear() && crate::shoprooms::doors::own::none_open() && crate::shoprooms::bribes::none_held() && crate::shoprooms::guards::none_left() && crate::shoprooms::hangar::none_left() && crate::shoprooms::rides::none_left()
+    OURS.try_lock().is_ok_and(|o| o.is_empty()) && crate::shop::costs_are_back() && crate::shophelp::is_clear() && crate::shoprooms::doors::own::none_open() && crate::shoprooms::bribes::none_held() && crate::shoprooms::guards::none_left() && crate::shoprooms::hangar::none_left() && crate::shoprooms::rides::none_left() && crate::shoprooms::yacht::none_left()
 }
 
 /// Whether the mod ends.
@@ -150,6 +150,7 @@ pub fn tick(image: usize) -> bool {
             crate::shoprooms::guards::give_back(image);
             crate::shoprooms::hangar::give_back(image);
             crate::shoprooms::rides::give_back(image);
+            crate::shoprooms::yacht::give_back(image);
         }
     }
     if OURS.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {

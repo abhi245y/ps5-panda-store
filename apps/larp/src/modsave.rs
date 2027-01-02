@@ -972,7 +972,7 @@ mod tests {
 
     pub(super) fn with_slots(test: impl FnOnce(&SaveSeen, &SaveSeen)) {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("pandamart-slots-{}-{stamp}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("pandamart-slots-{}-{:?}-{stamp}", std::process::id(), std::thread::current().id()));
         std::fs::create_dir(&root).unwrap();
         let dll = SaveSeen { name: "SARC0015".into(), version: 1, mod_dir: root.join("phonemod-saves") };
         let built_in = SaveSeen { version: 97, mod_dir: root.join("7952987A").join("larp-mod"), ..dll.clone() };

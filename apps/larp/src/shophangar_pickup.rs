@@ -1,7 +1,7 @@
 //! The phone queues a request. Only the maker can stream a model and
 //! create a vehicle. A pickup never transfers or clears an existing vehicle.
 
-use super::{BERTH_FAR, BERTH_NORTH, HEADING, PAD, QUAY, contains, moored};
+use super::{HEADING, PAD, QUAY, berths, contains, moored};
 use crate::modaddr::{Addr, vise};
 use crate::shop::registration::Tracker;
 use crate::{modsave, shoprooms as rooms, shopvalet};
@@ -15,12 +15,15 @@ const REQUEST_MODEL: Addr = vise::STREAMING::REQUEST_MODEL;
 const MODEL_LOADED: Addr = vise::STREAMING::HAS_MODEL_LOADED;
 const MODEL_RELEASE: Addr = vise::STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED;
 const CREATE_VEHICLE: Addr = vise::VEHICLE::_CREATE_VEHICLE_FROM_SETUP_ASYNC;
+/// A boat that is out stays the mod's while the player is this near to it.
+const BOAT_KEPT: f32 = 300.;
 const VEHICLE_RELEASE: Addr = vise::ENTITY::SET_VEHICLE_AS_NO_LONGER_NEEDED;
 const ON_GROUND: Addr = vise::VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY;
 const SEAT_FREE: Addr = vise::VEHICLE::IS_VEHICLE_SEAT_FREE;
 const PASSENGERS: Addr = vise::VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS;
 const ON_FOOT: Addr = vise::PED::IS_PED_ON_FOOT;
 const DEAD: Addr = vise::PED::IS_PED_DEAD_OR_DYING;
+const WRECKED: Addr = vise::ENTITY::IS_ENTITY_DEAD;
 const CUTSCENE: Addr = vise::ANIMSCENE::_IS_CUTSCENE_PLAYING;
 const SWITCHING: Addr = vise::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS;
 const GROUND_Z: Addr = vise::MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD;
@@ -37,7 +40,7 @@ fn words(spec: u32, why: &'static str) -> &'static str {
     match why {
         _ if !moored(spec) => why,
         UNAVAILABLE => "Boat pickup is unavailable. Try again later.",
-        BLOCKED => "There is no free water at the jetty. Try again when it is clear.",
+        BLOCKED => "Other boats take up the jetty. Move one away or come back later.",
         BUSY => "Another request is in progress.",
         OUT => "That boat is already out, where you left it.",
         VISIT => "Stand on foot at the Peacock Bay Marina map icon.",
@@ -234,15 +237,13 @@ unsafe fn clear_pad(image: usize, model: u64) -> Result<[f32; 4], &'static str> 
     }
 }
 
-/// A boat's place: along the jetty, as near to it as the water is free.
+/// A boat's place: the first free one of `berths`, tried in their order.
 unsafe fn clear_berth(image: usize, spec: u32) -> Result<[f32; 4], &'static str> {
-    let y = QUAY[1] + BERTH_NORTH;
-    let near = rooms::yacht::water::half_width(spec) + 1.5;
-    (0..).map(|i| near + 0.5 * i as f32).take_while(|d| *d < BERTH_FAR).chain([BERTH_FAR]).find_map(|d| {
+    berths(rooms::yacht::water::half_width(spec)).find_map(|[x, y, heading]| {
         // SAFETY: by contract, as `clear_pad`.
-        let top = unsafe { rooms::yacht::water::free_berth(image, spec, QUAY[0] + d, y, 0.) }?;
-        tracing::info!("hangar: berth {d:.2} m from the jetty's middle, water at {top:.2}");
-        Some([QUAY[0] + d, y, top, 0.])
+        let top = unsafe { rooms::yacht::water::free_berth(image, spec, x, y, heading.to_radians()) }?;
+        tracing::info!("hangar: berth at {x:.2} {y:.2}, heading {heading}, water at {top:.2}");
+        Some([x, y, top, heading])
     }).ok_or(BLOCKED)
 }
 
@@ -272,7 +273,7 @@ unsafe fn empty(image: usize, [a, b]: Entity) -> bool {
 // Aircraft have no garage GUID. Check only a successful pickup from this
 // save's own creation task, while we still hold that exact aircraft. After
 // release keep its handle solely to prevent duplicate requests.
-unsafe fn maintain(image: usize, generation: u64, out: &mut [Delivery], now: u64) {
+unsafe fn maintain(image: usize, me: Entity, generation: u64, out: &mut [Delivery], now: u64) {
     for item in out {
         let release = item.release_at.is_some_and(|at| now >= at);
         let (entity, model, spec) = (item.entity, item.model, item.spec);
@@ -294,7 +295,10 @@ unsafe fn maintain(image: usize, generation: u64, out: &mut [Delivery], now: u64
             if !release {
                 continue;
             }
-            if !empty(image, item.entity) {
+            // A boat also as long as he is near: the game cleared a yacht away under his feet (PS5, 2027-01-02).
+            let at = |e: Entity| unplace(&call(image + rooms::GET_ENTITY_COORDS, &[e[0], e[1], 1]));
+            let wreck = || call(image + WRECKED, &entity)[0] & 255 != 0;
+            if !empty(image, item.entity) || moored(spec) && !wreck() && { let (a, b) = (at(me), at(entity)); (a[0] - b[0]).hypot(a[1] - b[1]) < BOAT_KEPT } {
                 item.release_at = Some(now + 5000);
                 continue;
             }
@@ -340,7 +344,7 @@ pub(in crate::shoprooms) unsafe fn tick(image: usize, native: usize, me: Entity,
     if !modsave::ready() {
         return;
     }
-    unsafe { maintain(image, d.generation, &mut d.out, now) };
+    unsafe { maintain(image, me, d.generation, &mut d.out, now) };
     let Some(mut job) = d.pending.take() else { return };
     let (spec, model) = (job.spec, job.model);
     // SAFETY: the maker polls its own pinned task in the same world only.
@@ -462,11 +466,16 @@ unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut J
                 }
                 let delivered = deliver(image, spec, e, *at);
                 out.push(Delivery {
-                    spec, model, entity: e, release_at: Some(now + 60_000),
+                    spec, model, entity: e, release_at: delivered.is_ok().then_some(now + 60_000),
                     // Not on the PS5: the game's removal does not look whether the aircraft has such parts at all.
                     tracker: (delivered.is_ok() && !cfg!(feature = "ps5")).then(|| (now, Tracker::default())),
                 });
+                if delivered.is_err() {
+                    // Not where it belongs: the game's at once.
+                    crate::shop::call_on(image + VEHICLE_RELEASE, &mut e.clone());
+                }
                 delivered?;
+                rooms::yacht::delivered(spec, e);
                 let kind = if moored(spec) { crate::shopmap::Collection::Boat } else { crate::shopmap::Collection::Aircraft };
                 shopvalet::collect(modsave::generation(), kind, e, model);
                 return Ok(true);

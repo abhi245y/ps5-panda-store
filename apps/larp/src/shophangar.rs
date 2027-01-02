@@ -24,9 +24,17 @@ pub(crate) const HEADING: f32 = 270.;
 /// The marina's map icon and the jetty it stands on, where the player asks for a boat.
 pub(crate) const MARINA: u32 = 0xfac1_0002;
 pub(crate) const QUAY: [f32; 3] = [-1104.19, -2297.34, 2.4];
-/// North along the jetty to the middle of a boat's place, which lies east of it. 11.9 m out is the yachts' surveyed berth.
+/// North of the jetty's middle line, the middle of a boat that lies across the open east end.
 const BERTH_NORTH: f32 = 4.5;
-const BERTH_FAR: f32 = 11.9;
+
+/// Where a boat of this half width may lie, [x, y, heading], the best first: across the jetty's open east end, 11.9 m out
+/// at most (the yachts' surveyed berth), along its north or south side, and farther out. The game moors its own yachts on both sides.
+fn berths(half: f32) -> impl Iterator<Item = [f32; 3]> {
+    let out = |from: f32, to: f32| (0..).map(move |i| from + 0.5 * i as f32).take_while(move |d| *d <= to);
+    let end = move |from, to| out(from, to).map(|d| [QUAY[0] + d, QUAY[1] + BERTH_NORTH, 0.]);
+    let side = move |s: f32| out(half + 2.5, half + 5.).flat_map(move |d| [-4., -8., -12.].map(|x| [QUAY[0] + x, QUAY[1] + s * d, 270.]));
+    end(half + 1.5, 11.9).chain([[QUAY[0] + 11.9, QUAY[1] + BERTH_NORTH, 0.]]).chain(side(1.)).chain(side(-1.)).chain(end(12.5, 24.))
+}
 
 pub(super) fn ground_sites() -> [[f32; 3]; 6] {
     [PAD, PICKUP, [-4301.,5535.,108.], [-4260.,5535.,108.], [-4200.,5536.,108.], [-4140.,5537.,108.]]
@@ -41,9 +49,9 @@ pub(crate) fn supported(spec: u32) -> bool {
     spec != AIRLINER && aircraft_spec(spec)
 }
 
-/// Whether the mod itself keeps and hands over boat `spec`: on the PS5 the four small ones.
+/// Whether the mod itself keeps and hands over boat `spec`: on the PS5 the four small ones and the two yachts.
 pub(crate) fn moored(spec: u32) -> bool {
-    cfg!(feature = "ps5") && matches!(spec, 0x4100_255f | 0x3699_e536 | 0x1499_747f | 0x090e_2137)
+    cfg!(feature = "ps5") && (matches!(spec, 0x4100_255f | 0x3699_e536 | 0x1499_747f | 0x090e_2137) || super::yacht::yacht_of(spec).is_some())
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -198,6 +206,19 @@ mod tests {
     const SWIFT: u32 = 0x1573_4375;
 
     #[test]
+    fn a_boat_lies_at_the_end_of_the_jetty_or_beside_it() {
+        for half in [1.05, 2.1, 2.8, 3.5] {
+            let all: Vec<_> = berths(half).collect();
+            assert!(all.len() < 120, "{}", all.len());
+            assert_eq!(all[0], [QUAY[0] + half + 1.5, QUAY[1] + BERTH_NORTH, 0.]);
+            for side in [1., -1.] {
+                assert!(all.iter().any(|b| b[2] == 270. && (b[1] - QUAY[1]) * side > half + 2.));
+            }
+            assert!(all.iter().all(|b| (b[0] - QUAY[0]).hypot(b[1] - QUAY[1]) < 30.));
+        }
+    }
+
+    #[test]
     fn airfield_precedes_aircraft_and_only_unique_specs_can_be_bought() {
         let mut h = Hangar::default();
         assert!(h.add(MAMMATUS).is_err());
@@ -240,8 +261,9 @@ mod tests {
         h.add(SQUALO).unwrap();
         assert_eq!(h.lines(), ["a fac10001 1 cb7d618d", "moor 2 4100255f 090e2137"]);
         assert_eq!(Hangar::parse(&h.lines()).unwrap(), h);
-        // Neither yacht, nor the submersible, nor the marina's own icon.
-        for other in [0xd7be_a08e, 0x20be_ddd0, 0xaa1f_d368, MARINA] {
+        // Both yachts, but not the submersible, nor the marina's own icon.
+        assert!(moored(0xd7be_a08e) && moored(0x20be_ddd0));
+        for other in [0xaa1f_d368, MARINA] {
             assert!(!moored(other) && h.add(other).is_err());
         }
         for record in ["moor", "moor 0", "moor 2 4100255f", "moor 2 4100255f 4100255f", "moor 1 cb7d618d", "moor 1 fac10001", "a fac10001 1 4100255f"] {
