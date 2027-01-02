@@ -58,7 +58,7 @@ macro_rules! tunables {
 
 /// The sections in the file's order, with the lines above their keys.
 pub(crate) const SECTIONS: &[(&str, &str)] = &[
-    ("vehicles", "Set each model to a price in whole dollars from 0 to 1000000000. Use 0 for free.\nReplace default with a number to override the game price or unsold_vehicle.\nFor Yakuruna and Dibnah, default uses the price in [yachts]."),
+    ("vehicles", "Set each model to a price in whole dollars from 0 to 1000000000. Use 0 for free.\nReplace default with a number to override the game price or PandaMart's.\nFor Yakuruna and Dibnah, default uses the price in [yachts]."),
     ("homes", "Homes. The price of each home PandaMart sells."),
     ("garages", "Prices for all garages, Northern Airfield and the Vice Dock parking lot."),
     ("yachts", "Yachts, their crew and their deck furniture. Crew and deck prices are the same on both yachts."),
@@ -87,7 +87,7 @@ pub(crate) const SECTIONS: &[(&str, &str)] = &[
 ];
 
 tunables! {
-    UNSOLD_VEHICLE: "vehicles" "unsold_vehicle" 5_400 [0, MONEY] 0 "dollars" "A vehicle the game never sells (helicopters, planes, service vehicles). Built in: the Sultan's price.";
+    UNSOLD_VEHICLE: "vehicles" "unsold_vehicle" 5_400 [0, MONEY] 0 "dollars" "One price for every vehicle the game never sells (helicopters, planes, the tank). 5400 keeps PandaMart's own price for each model.";
 
     HOME_LEONIDA_KEYS_TRAILER: "homes" "leonida_keys_trailer" 45_000 [0, MONEY] 0 "dollars" "Leonida Keys Trailer.";
     HOME_PORT_GELLHORN_MOTEL_ROOM: "homes" "port_gellhorn_motel_room" 60_000 [0, MONEY] 0 "dollars" "Port Gellhorn Motel Room.";

@@ -3052,13 +3052,63 @@ pub(crate) fn home_price(key: u32) -> Option<u32> {
         .or_else(|| crate::shopisland::upgrade(key).map(|(_, price)| crate::shopconfig::money(price)))
 }
 
+/// What the vehicles the title never sells cost. Measure: the title's dearest
+/// supercar costs 100,000 where GTA V's cost a million, so an aircraft costs
+/// about a tenth of its price there, and a helicopter or a jet more than any
+/// car (Astra's play: a helicopter for less than a car looks wrong).
+const UNSOLD_PRICES: [(u32, u32); 18] = [
+    (0x10b2_0896, 180_000), // buzzard
+    (0xf3f5_2084, 220_000), // cargobob
+    (0x2a9f_101a, 110_000), // maverick
+    (0xd3e3_d569, 130_000), // polmav
+    (0x4201_5956, 125_000), // seasparrow
+    (0xbf2e_27ca, 220_000), // supervolito
+    (0x1573_4375, 160_000), // swift
+    (0xc413_2b34, 380_000), // valkyrie
+    (0xfcdd_5efb, 240_000), // volatus
+    (0x21a2_e919, 60_000), // dodo
+    (0x344e_3dbf, 35_000), // duster
+    (0xcb7d_618d, 45_000), // mammatus
+    (0x99b9_b00b, 200_000), // shamal
+    (0x9403_e517, 300_000), // nimbus
+    (0x97f0_1789, 650_000), // lazer
+    (0x69e4_eb10, 2_500_000), // jet
+    (0x5082_e933, 300_000), // rhino
+    (0xbc65_8dd9, 45_000), // riot
+];
+
 /// Vehicles the title never sells, lent the Sultan's cost (`lend_costs`):
-/// their price is shopconfig's `unsold_vehicle`, not the lent record's.
+/// their price is the mod's own, not the lent record's.
 static UNSOLD: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 
 /// The price of a vehicle the title never sells (once the costs are lent).
 pub(crate) fn unsold_price(key: u32) -> Option<u32> {
-    UNSOLD.lock().unwrap_or_else(|e| e.into_inner()).contains(&key).then(|| crate::shopconfig::money(crate::shopconfig::K::UNSOLD_VEHICLE))
+    UNSOLD.lock().unwrap_or_else(|e| e.into_inner()).contains(&key).then(|| unsold(key))
+}
+
+/// The same before the costs are lent (the phone's prices may come first).
+pub(crate) fn unsold(key: u32) -> u32 {
+    unsold_at(key, crate::shopconfig::money(crate::shopconfig::K::UNSOLD_VEHICLE))
+}
+
+/// `flat` is pandamart.ini's `unsold_vehicle`. Every older file holds the
+/// built-in number, so only another one is the player's own price for all.
+fn unsold_at(key: u32, flat: u32) -> u32 {
+    let built_in = crate::shopconfig::defaults()[crate::shopconfig::K::UNSOLD_VEHICLE as usize] as u32;
+    UNSOLD_PRICES.iter().find(|p| p.0 == key && flat == built_in).map_or(flat, |p| p.1)
+}
+
+#[test]
+fn unsold_vehicles_have_prices_of_their_own() {
+    let names: Vec<(u32, &str)> = include_str!("vehicles.tsv").lines().filter_map(|l| l.split_once('\t')).map(|(k, n)| (u32::from_str_radix(k.trim_start_matches("0x"), 16).unwrap(), n.trim())).collect();
+    let key = |name: &str| names.iter().find(|n| n.1 == name).unwrap().0;
+    assert!(UNSOLD_PRICES.iter().all(|p| names.iter().any(|n| n.0 == p.0)));
+    assert_eq!(unsold_at(key("maverick"), 5_400), 110_000);
+    assert_eq!(unsold_at(key("rhino"), 5_400), 300_000);
+    // Not in the list, and a price for all in the player's file.
+    assert_eq!(unsold_at(1, 5_400), 5_400);
+    assert_eq!(unsold_at(key("rhino"), 19), 19);
+    assert_eq!(unsold_at(key("rhino"), 0), 0);
 }
 
 /// A vehicle or property whose price is being taken (shopmoney) before it
