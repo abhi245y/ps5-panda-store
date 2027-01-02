@@ -25,6 +25,7 @@
 - Helicopters, planes, the tank and the police van have prices of their own. Before, each of them cost $5,400, less than many cars. Now a small plane costs $35,000 to $60,000, a helicopter $110,000 to $380,000, a business jet $200,000 or $300,000, the tank $300,000 and the fighter jet $650,000. You can still set your own numbers in `pandamart.ini`.
 - You can leave a home at its front door, not only at the spot where you came in. In the Gellhorn Motor Lodge the hint went away at the door, and nothing showed where to stand. (Reported by paperrolla666.)
 - Leonida Keys Trailer: you go in and out by its real door on the porch. Before, it was at the other end, and you left from a spot between the bathroom and the bed. (Reported by paperrolla666.)
+- Thompson Court Garage: you no longer land on the roof of a car that is parked there.
 - "My Vehicles" also lists the aircraft and boats that are yours.
 - "My Homes" lists the homes and garages that are yours. The homes stand before the garages.
 - A list opens again at the entry you left it on.

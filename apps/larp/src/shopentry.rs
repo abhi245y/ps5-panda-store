@@ -141,7 +141,9 @@ impl Way {
             return inside;
         }
         let (dx, dy) = self.inward();
-        [self.mark[0] + dx * 1.5, self.mark[1] + dy * 1.5, self.mark[2] + 0.5, heading(dx, dy)]
+        // Thompson Court: a car parks right behind the gate, and he stood on its roof (PS5).
+        let m = if self.key == THOMPSON_COURT { 0.65 } else { 1.5 };
+        [self.mark[0] + dx * m, self.mark[1] + dy * m, self.mark[2] + 0.5, heading(dx, dy)]
     }
 }
 
@@ -161,7 +163,7 @@ pub(crate) static WAYS: [Way; 39] = [
     Way { key: 0x5f52_94a6, name: "Scuttlebutt Drive Garage", mark: [-2326.72, -5702.18, 4.37], interior: [-2325.49, -5705.67, 2.85], made: None },
     Way { key: 0x3a65_e599, name: "Paradise Garage", mark: [-3988.59, -3005.88, 5.15], interior: [-3989.62, -3000.59, 3.9], made: None },
     Way { key: 0xa5e2_22d4, name: "Caledonia Boulevard Garage", mark: [-670.73, 1385.55, 3.73], interior: [-673.11, 1382.71, 2.08], made: None },
-    Way { key: 0x7225_4fb4, name: "Thompson Court Garage", mark: [1655.13, 443.26, 3.57], interior: [1660.64, 442.1, 2.02], made: None },
+    Way { key: THOMPSON_COURT, name: "Thompson Court Garage", mark: [1655.13, 443.26, 3.57], interior: [1660.64, 442.1, 2.02], made: None },
     Way { key: 0x8239_8b06, name: "Shore Court Garage", mark: [1951.15, 862.26, 4.71], interior: [1947.46, 862.53, 3.22], made: None },
     Way { key: 0x03a8_c82a, name: "Del Rio Boulevard Garage", mark: [-978.27, 1382.35, 5.05], interior: [-978.28, 1376.91, 3.49], made: None },
     Way { key: 0x6a1e_2fa5, name: "Southside Storage", mark: [-1410.8, -1281.43, 3.39], interior: [-1414.22, -1287.09, 2.1], made: None },
@@ -355,6 +357,7 @@ pub(crate) static WAYS: [Way; 39] = [
 
 pub(crate) const DIABLO_GARAGE: u32 = 0x1d28_5cdb;
 pub(crate) const PEGASSI_GARAGE: u32 = 0x3bb3_ec12;
+const THOMPSON_COURT: u32 = 0x7225_4fb4;
 const WATSON: u32 = 0x398a_64a7;
 const NE_15TH: u32 = 0xbb1c_2bf6;
 // Both street approaches to the yard have locked shutters. The east
