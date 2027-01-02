@@ -239,11 +239,12 @@ fn airfield_marker(owned: bool) -> Marker {
     Marker::new(pin, "Northern Airfield & Hangar", if owned { Status::Owned } else { Status::ForSale })
 }
 
-/// Where boats are asked for: also before the player owns one, to find the place.
+/// Where boats are asked for: also before the player owns one, to find the place. Not blip_boat: in this style it is a black
+/// dot on the dark map (seen on a PS5).
 #[cfg(feature = "ps5")]
 fn marina_marker() -> Marker {
     use crate::shoprooms::hangar::{MARINA, QUAY};
-    let pin = Want { key: MARINA, at: QUAY, sprite: crate::shop::joaat(b"blip_boat"), label: 0 };
+    let pin = Want { key: MARINA, at: QUAY, sprite: crate::business::SPRITE, label: 0 };
     Marker::new(pin, "Peacock Bay Marina", Status::Destination)
 }
 

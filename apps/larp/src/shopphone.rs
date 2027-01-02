@@ -452,7 +452,7 @@ pub(crate) fn install() {
             (6, crate::shoprooms::gallery::ABOUT.into(), "buildings")
         } else if e.key == hangar::AIRFIELD {
             initial.push((e.key, menu::Live { disabled: true, price: Some("Loading".into()), ..Default::default() }));
-            (6, "Store one of each eligible plane or helicopter. Request free pickup on foot at the Northern Airfield marker. Until you own it, only the pause menu's map shows the marker. Includes runway access at Vice City Airport.".into(), "buildings")
+            (6, "Store one of each eligible plane or helicopter. Request free pickup on foot at the Northern Airfield marker. It lies at the north edge of Kelly County. Until you own it, only the pause menu's map shows the marker. Includes runway access at Vice City Airport.".into(), "buildings")
         } else if let Some((page, _, about)) = crate::shoprooms::lot::detail(e.key) {
             // The parking lot, with the garages (shoplot.rs).
             parent = page;
