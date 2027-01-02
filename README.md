@@ -166,7 +166,7 @@ Before its first start the mod copies your saves. Keep a backup of your own too.
 2. Choose the car and press Cross on Buy. Nothing is bought yet. Press Cross again on "Confirm purchase", or Circle to cancel. The money is taken from your character's story money after the second press.
 3. On the game's own phone, open Scooter Bros, then My Vehicles, then Request.
 
-The car is brought to you for a small fee or a daily Scooter Bros Premium credit. Or go to its garage: in most garages it stands there, and you can drive it out.
+The car is brought to you for a small fee or a daily Scooter Bros Premium credit. Or go to its garage and drive it out: the car stood there in two of the three garages we looked at.
 
 ### Homes
 
