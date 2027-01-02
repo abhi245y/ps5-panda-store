@@ -4,7 +4,7 @@ Panda Store is an unofficial port of [PandaMart by Leering](https://github.com/L
 
 You earn money in the story, buy cars, garages, homes and businesses, get income from them and buy more.
 
-The first test version is under [Releases](https://github.com/abhi245y/ps5-panda-store/releases). It is an early alpha: it can crash the game or the console, so make a backup of your saves first.
+Test versions are under [Releases](https://github.com/abhi245y/ps5-panda-store/releases). They are early alphas: they can crash the game or the console, so make a backup of your saves first.
 
 ## Pictures
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.3 (2 January 2027)
 
 - Homes are furnished. The mod tidies the empty and littered houses up and puts in beds, sofas, lamps, rugs and plants, as on the PC. Looked at on a PS5 in 11 homes.
 - Furniture to buy: open a home of yours in the menu, then "Customize". What a home offers depends on the home: a fridge (hold Triangle to eat), a wardrobe to change clothes, a TV, and rugs and plants at no charge. Two garages sell a steel shelf, a tool cabinet, and a vice with a grinder. Tried on a PS5: five pieces at the exact price, all still there after saving and starting the game again.
