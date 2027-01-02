@@ -379,9 +379,11 @@ int main(void) {
     begin("Panda Store, build " BUILD);
     say("system software %x.%02x", kernel_get_fw_version() >> 24, kernel_get_fw_version() >> 16 & 0xff);
     int there = settings_there(SETTINGS, "/data/pandamart/phonemod-before.ini");
-    if (!there) { tell("refused: " SETTINGS " could not be written: %s", strerror(errno)); return 1; }
-    if (there == 2) say("the standard settings were written to " SETTINGS);
-    if (there == 3) { tell("switched on what is new in this version. Your other settings stay. The old file is now phonemod-before.ini."); told = false; } /* nothing is missing */
+    if (there == SETTINGS_NONE) { tell("refused: " SETTINGS " could not be written: %s", strerror(errno)); return 1; }
+    if (there == SETTINGS_STANDARD) say("the standard settings were written to " SETTINGS);
+    if (there == SETTINGS_ADDED) tell("switched on what is new in this version. Your other settings stay. The old file is now phonemod-before.ini.");
+    if (there == SETTINGS_OLD) tell("your settings file is of an older version and could not be changed: what is new may be switched off. It is used as it is; the next start tries again.");
+    told = false; /* the lines about the start still come */
     read_settings();
     if (!access(STOP_FILE, F_OK)) { tell("refused: the file " STOP_FILE " is there. Delete it first"); return 1; }
     if (!game_ready() || !saves_kept()) return 1;

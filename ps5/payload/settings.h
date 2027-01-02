@@ -20,33 +20,42 @@ static const char settings[] = SETTINGS_HEAD
     "LARP_PAD=on\n"
     "# How long it runs, in seconds from 10 to 600. 0: until the game is closed\n"
     "PS5_SECONDS=0\n";
+/* Moved into place when it is whole: what was there stays until then. */
 static bool write_whole(const char *path, const char *text, size_t n) {
-    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    char fresh[200];
+    if (snprintf(fresh, sizeof(fresh), "%s.new", path) >= (int)sizeof(fresh)) { errno = ENAMETOOLONG; return false; }
+    unlink(fresh); /* of a start that was cut off */
+    int fd = open(fresh, O_WRONLY | O_CREAT | O_EXCL, 0666);
     if (fd < 0) return false;
     bool ok = write(fd, text, n) == (ssize_t)n && !fsync(fd);
     if (close(fd)) ok = false;
-    if (!ok) { int why = errno; unlink(path); errno = why; }
-    return ok;
+    if (ok && !rename(fresh, path)) return true;
+    int why = errno;
+    unlink(fresh);
+    errno = why;
+    return false;
 }
 /* Lines that the head of the new file replaces: the list of parts, and the first line of ours in any version. */
 static bool replaced(const char *line) {
     line += strspn(line, " \t");
     if (!strncmp(line, "LARP_PARTS", 10)) return line[10 + strspn(line + 10, " \t")] == '=';
-    return !strncmp(line, "# Parts list ", 13) || !strncmp(line, "# PandaMart for the PS5.", 24) || !strncmp(line, "# Panda Store for the PS5.", 26);
+    return (!strncmp(line, "# Parts list ", 13) && line[13] >= '0' && line[13] <= '9') || !strncmp(line, "# PandaMart for the PS5.", 24) || !strncmp(line, "# Panda Store for the PS5.", 26);
 }
-/* 0: could not. 1: as it was. 2: the standard settings were written. 3: an older file got today's parts, all else in it stays. */
+/* NONE: there are none and they cannot be written. STANDARD: they were written. ADDED: an older file got today's parts, all else in it stays. OLD: it did not work, the older file is as it was. */
+enum { SETTINGS_NONE, SETTINGS_KEPT, SETTINGS_STANDARD, SETTINGS_ADDED, SETTINGS_OLD };
 static int settings_there(const char *path, const char *before) {
     static char old[16384], now[sizeof(old) + sizeof(settings)];
-    char fresh[200];
-    snprintf(fresh, sizeof(fresh), "%s.new", path); /* moved over the old one when it is whole */
     int fd = open(path, O_RDONLY);
-    if (fd < 0) return errno == ENOENT && write_whole(fresh, settings, sizeof(settings) - 1) && !rename(fresh, path) ? 2 : 0;
-    ssize_t n = read(fd, old, sizeof(old));
+    if (fd < 0 && errno != ENOENT) return SETTINGS_OLD;
+    if (fd < 0) return write_whole(path, settings, sizeof(settings) - 1) ? SETTINGS_STANDARD : SETTINGS_NONE;
+    size_t n = 0;
+    ssize_t got;
+    while ((got = read(fd, old + n, sizeof(old) - n)) > 0) n += (size_t)got;
     close(fd);
-    if (n < 0) return 0;
-    if (n == sizeof(old)) return 1; /* far longer than any of ours */
+    if (got < 0 || n == sizeof(old)) return SETTINGS_OLD; /* far longer than any of ours */
     old[n] = 0;
-    if (strstr(old, PARTS_MARK)) return 1;
+    if (strlen(old) != n) return SETTINGS_OLD; /* not a text */
+    if (!strncmp(old, PARTS_MARK, strlen(PARTS_MARK)) || strstr(old, "\n" PARTS_MARK)) return SETTINGS_KEPT;
     size_t len = (size_t)snprintf(now, sizeof(now), "%s", SETTINGS_HEAD);
     for (char *line = old, *end; *line; line = end) {
         end = line + strcspn(line, "\n");
@@ -55,5 +64,5 @@ static int settings_there(const char *path, const char *before) {
         memcpy(now + len, line, (size_t)(end - line));
         len += (size_t)(end - line);
     }
-    return write_whole(before, old, (size_t)n) && write_whole(fresh, now, len) && !rename(fresh, path) ? 3 : 0;
+    return write_whole(before, old, n) && write_whole(path, now, len) ? SETTINGS_ADDED : SETTINGS_OLD;
 }
