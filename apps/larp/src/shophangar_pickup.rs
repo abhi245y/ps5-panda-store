@@ -467,6 +467,7 @@ unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut J
                     tracker: (delivered.is_ok() && !cfg!(feature = "ps5")).then(|| (now, Tracker::default())),
                 });
                 delivered?;
+                rooms::yacht::delivered(spec, e);
                 let kind = if moored(spec) { crate::shopmap::Collection::Boat } else { crate::shopmap::Collection::Aircraft };
                 shopvalet::collect(modsave::generation(), kind, e, model);
                 return Ok(true);

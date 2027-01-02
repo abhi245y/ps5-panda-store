@@ -1977,6 +1977,8 @@ pub(crate) unsafe fn how_many(image: usize, inventory: u32, key: u32) -> Option<
         Some(crate::shoppacks::has(key))
     } else if crate::shoppets::sold(key) {
         Some(crate::shoppets::has(key))
+    } else if crate::shoprooms::yacht::is_ours(key) {
+        Some(crate::shoprooms::yacht::has(key))
     } else if crate::shoprooms::bribes::is_ours(key) {
         Some(false) // nothing stays
     } else if crate::shopentry::is_deed(key) {
@@ -2329,7 +2331,7 @@ pub(crate) fn own_home(key: u32) -> bool {
 pub(crate) fn sells(key: u32) -> bool {
     road_vehicle(key) || own_garage(key) || own_home(key) || crate::business::is_business(key)
         || crate::business::upgrades::of_business(key) || crate::shoppacks::sold(key) || crate::shoppets::sold(key)
-        || crate::shoprooms::guards::fee_of(key).is_some() || crate::shoprooms::bribes::sold(key) || hangar_sells(key)
+        || crate::shoprooms::guards::fee_of(key).is_some() || crate::shoprooms::bribes::sold(key) || hangar_sells(key) || crate::shoprooms::yacht::sold(key)
 }
 
 /// The airfield, what its hangar holds and the boats, once the part that hands them over is on.
@@ -2347,7 +2349,7 @@ pub(crate) fn works(key: u32) -> bool {
         || crate::business::upgrades::page_of(key).is_some_and(crate::business::is_business)
         || named("shoprooms") && (crate::shoppacks::page_sells(key) && named("shoppacks") || crate::shoppets::is_ours(key) && named("shoppets")
             || crate::shoprooms::guards::is_ours(key) && crate::shoprooms::guards::enabled()
-            || crate::shoprooms::rides::works(key) && named("shoprooms::rides"))
+            || crate::shoprooms::rides::works(key) && named("shoprooms::rides") || crate::shoprooms::yacht::works(key))
 }
 
 fn garage_eligible(key: u32) -> Result<(), String> {
@@ -2782,7 +2784,7 @@ fn buy_now(now: u64) {
                     return;
                 }
                 if crate::shoprooms::yacht::is_ours(key) {
-                    crate::shoprooms::yacht::ask(key);
+                    crate::shoprooms::yacht::ask(key, who(image));
                     return;
                 }
                 if crate::shoprooms::cruise::is_ours(key) {

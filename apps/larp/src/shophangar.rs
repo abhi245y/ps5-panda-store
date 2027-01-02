@@ -41,9 +41,9 @@ pub(crate) fn supported(spec: u32) -> bool {
     spec != AIRLINER && aircraft_spec(spec)
 }
 
-/// Whether the mod itself keeps and hands over boat `spec`: on the PS5 the four small ones.
+/// Whether the mod itself keeps and hands over boat `spec`: on the PS5 the four small ones and the two yachts.
 pub(crate) fn moored(spec: u32) -> bool {
-    cfg!(feature = "ps5") && matches!(spec, 0x4100_255f | 0x3699_e536 | 0x1499_747f | 0x090e_2137)
+    cfg!(feature = "ps5") && (matches!(spec, 0x4100_255f | 0x3699_e536 | 0x1499_747f | 0x090e_2137) || super::yacht::yacht_of(spec).is_some())
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -240,8 +240,9 @@ mod tests {
         h.add(SQUALO).unwrap();
         assert_eq!(h.lines(), ["a fac10001 1 cb7d618d", "moor 2 4100255f 090e2137"]);
         assert_eq!(Hangar::parse(&h.lines()).unwrap(), h);
-        // Neither yacht, nor the submersible, nor the marina's own icon.
-        for other in [0xd7be_a08e, 0x20be_ddd0, 0xaa1f_d368, MARINA] {
+        // Both yachts, but not the submersible, nor the marina's own icon.
+        assert!(moored(0xd7be_a08e) && moored(0x20be_ddd0));
+        for other in [0xaa1f_d368, MARINA] {
             assert!(!moored(other) && h.add(other).is_err());
         }
         for record in ["moor", "moor 0", "moor 2 4100255f", "moor 2 4100255f 4100255f", "moor 1 cb7d618d", "moor 1 fac10001", "a fac10001 1 4100255f"] {
