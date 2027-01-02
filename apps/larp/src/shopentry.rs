@@ -587,7 +587,7 @@ const NEAR: f32 = 2.5;
 
 /// Inside, near the way out, while the game offers an action of its own there.
 pub(crate) fn stand_closer(name: &str) -> String {
-    format!("To leave {name}, stand right where you came in.")
+    format!("To leave {name}, stand at the front door or where you came in.")
 }
 
 /// The homes whose way in was told, and since when.
@@ -683,6 +683,22 @@ fn nearby_owner(pos: [f32; 3], owned: &[bool], ready: bool) -> Option<usize> {
 
 fn flat(a: [f32; 3], b: [f32; 4]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+}
+
+/// How far off the way out of `w` is, if it is in reach: the place where he
+/// came in, or the home's front door from within, where a player looks for it
+/// (a member's report: in the motel the line went away at the door).
+/// `prompt`: the game offers something of its own, so the reach is short.
+fn way_out(w: &Way, pos: [f32; 3], in_room: bool, prompt: bool) -> Option<f32> {
+    let upstairs = w.key == CUBA_UPSTAIRS;
+    let at = |p: [f32; 4], reach: f32, vertical: f32| {
+        let off = flat(pos, p);
+        (off < reach && (pos[2] - p[2]).abs() < vertical).then_some(off)
+    };
+    let reach = if prompt { 1.0 } else if upstairs { 1.65 } else { NEAR };
+    at(w.inside(), reach, if upstairs { 1.4 } else { 3.0 })
+        // `door` is a metre outside, so a short reach still has to get through the wall.
+        .or_else(|| (in_room && !upstairs).then(|| at(w.door(), if prompt { 1.8 } else { NEAR }, 3.0))?)
 }
 
 const STARFISH_GYM: [f32; 3] = [592.01, 393.14, 8.37];
@@ -1331,11 +1347,10 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                 // he came in, and a hold meant for them left the home (run 514).
                 // (Any of the game's prompts, the standing ones and a locked
                 // kettlebell's included: run 552's hold beside one left.)
-                let reach = if crate::shophome::any_game_prompt_now(image) { 1.0 }
-                    else if w.key == CUBA_UPSTAIRS { 1.65 } else { NEAR };
+                let prompt = crate::shophome::any_game_prompt_now(image);
                 let vertical = if w.key == CUBA_UPSTAIRS { 1.4 } else { 3.0 };
-                if flat(pos, w.inside()) < reach && (pos[2] - w.inside()[2]).abs() < vertical {
-                    crate::shopprompt::offer(Source::Door, Some((flat(pos, w.inside()), format!("Hold Y   Leave {}", w.name))));
+                if let Some(off) = way_out(w, pos, interior != 0 && here == interior, prompt) {
+                    crate::shopprompt::offer(Source::Door, Some((off, format!("Hold Y   Leave {}", w.name))));
                     if pressed {
                         let p = place(from);
                         call(image + REQUEST_COLLISION_AT_COORD, &[p[0], p[1]]);
@@ -1504,6 +1519,31 @@ mod resume_tests {
             assert_eq!(w.approach(threshold).1, Some(heading));
             assert!(w.approach(rear).1.is_none());
         }
+    }
+
+    #[test]
+    fn a_home_is_left_at_its_front_door_too() {
+        let of = |key| WAYS.iter().find(|w| w.key == key).unwrap();
+        let lodge = of(MOTOR_LODGE);
+        // At the door, half a metre inside of the threshold.
+        let door = [-5354.25, 3466.49, 66.60];
+        assert!(flat(door, lodge.inside()) > NEAR);
+        assert!(way_out(lodge, door, true, false).is_some());
+        assert!(way_out(lodge, door, true, true).is_some());
+        // On the walk outside, and deep in the room: no way out.
+        assert_eq!(way_out(lodge, door, false, false), None);
+        assert_eq!(way_out(lodge, [-5361.5, 3461.5, 66.30], true, false), None);
+        // The place where he came in, as before.
+        let [x, y, z, _] = lodge.inside();
+        assert_eq!(way_out(lodge, [x, y, z], false, true), Some(0.0));
+        // A home whose room lies elsewhere has only that place.
+        let condo = of(VICE_SEVEN_CONDO);
+        assert!(way_out(condo, [1361.30, 1382.95, 12.50], true, false).is_some());
+        assert_eq!(way_out(condo, [1361.30, 1387.0, 12.50], true, false), None);
+        // Upstairs the balcony door is beside the bed's place: unchanged.
+        let cuba = of(CUBA_UPSTAIRS);
+        let [x, y, z, _] = cuba.door();
+        assert_eq!(way_out(cuba, [x, y, z], true, false), None);
     }
 
     #[test]
