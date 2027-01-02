@@ -740,7 +740,7 @@ fn beside_the_door(key: u32) -> bool {
 /// Where Leave puts him after he held the button at `pos`: that spot. At a home's own door the surveyed place before it, for
 /// the line could also be there on the inner side of the door, and then Leave led back into the room.
 fn way_back(w: &Way, pos: [f32; 3], heading: f32) -> [f32; 4] {
-    if is_home(w) && flat(pos, w.door()) < NEAR && (pos[2] - w.door()[2]).abs() < 1.5 { w.door() } else { [pos[0], pos[1], pos[2] - 0.7, heading] }
+    if is_home(w) && flat(pos, w.door()) < NEAR && (pos[2] - w.door()[2]).abs() < 1.4 { w.door() } else { [pos[0], pos[1], pos[2] - 0.7, heading] }
 }
 
 // A save load or character change discards the previous visit. If the new
@@ -1580,6 +1580,7 @@ mod resume_tests {
         // At the gate of a home he goes back to the gate.
         let [x, y, z, _] = WATSON_GATE;
         assert_eq!(way_back(of(WATSON), [x, y, z], 225.0), [x, y, z - 0.7, 225.0]);
+        assert_eq!(way_back(of(WATSON), [-4590.25, -2926.61, 4.24], 60.0), [-4590.25, -2926.61, 4.24 - 0.7, 60.0]);
         let [x, y, z, _] = WATSON_YARD;
         assert_eq!(way_back(of(WATSON), [x, y, z], 60.0), [x, y, z - 0.7, 60.0]);
         // On the walk outside, and deep in the room: no way out.
