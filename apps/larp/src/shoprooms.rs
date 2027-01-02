@@ -1424,11 +1424,21 @@ struct Gym {
     active: Option<GymPiece>,
     started: u64,
     saw_lift: bool,
-    #[cfg(feature = "ps5")]
+    #[cfg(feature = "split")]
     taken: u32,
 }
 
 static GYM: std::sync::LazyLock<Mutex<Gym>> = std::sync::LazyLock::new(Default::default);
+
+/// Another player or save: nothing of what was there counts.
+fn gym_forget() {
+    let mut gym = GYM.lock().unwrap_or_else(|e| e.into_inner());
+    *gym = Gym { #[cfg(feature = "split")] taken: gym.taken, ..Default::default() };
+    #[cfg(feature = "split")]
+    if let Some(shared) = gym_shared() {
+        shared.say(std::iter::empty(), 0);
+    }
+}
 
 fn gym_now() -> u64 {
     STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64
@@ -1500,7 +1510,7 @@ impl Gym {
     }
 
     /// Whether the helper's hooks have handed over one of our pieces since the last look.
-    #[cfg(feature = "ps5")]
+    #[cfg(feature = "split")]
     fn look(&mut self, shared: &crate::ps5::gym::Gym, now: u64) -> bool {
         let Some(entity) = shared.taken(&mut self.taken) else { return false };
         let piece = self.made.iter().find(|p| p.entity == entity).copied();
@@ -3021,7 +3031,7 @@ pub(crate) fn fixture_restore(lines: &[String]) {
     // Whoever asks for the table first makes it, and that reads the flags. An
     // old line asks for it below, where they are locked.
     let _ = table();
-    *GYM.lock().unwrap_or_else(|e| e.into_inner()) = Gym::default();
+    gym_forget();
     {
         let mut f = FIXTURE_FLAGS.lock().unwrap_or_else(|e| e.into_inner());
         f.clear();
@@ -4435,7 +4445,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
         let me = call(handler, &[]);
         if me[0] == 0 && me[1] == 0 {
             s.next_scan = now + 100;
-            *GYM.lock().unwrap_or_else(|e| e.into_inner()) = Gym::default();
+            gym_forget();
             s.editor.close();
             if let Some(office) = &mut s.office {
                 office.close();
@@ -5484,7 +5494,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                 pieces.clear();
             }
             let mut gym = GYM.lock().unwrap_or_else(|e| e.into_inner());
-            #[cfg(feature = "ps5")]
+            #[cfg(feature = "split")]
             if let Some(shared) = gym_shared() {
                 if gym.look(shared, now) {
                     gymmotion::wake();

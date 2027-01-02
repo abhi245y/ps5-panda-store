@@ -250,9 +250,9 @@ pub unsafe extern "C" fn gym_get_hook(c: *mut helper::Context) {
     // SAFETY: as above.
     unsafe {
         gym_hook(c, gym_get_game, 1, |gym, [id, ..], results, now| {
-            if *results == 0 && *results.add(1) == 0
-                && let Some([a, b]) = PINS.take(gym, id as u32, now)
-            {
+            if *results != 0 || *results.add(1) != 0 {
+                PINS.drop(id as u32);
+            } else if let Some([a, b]) = PINS.take(gym, id as u32, now) {
                 *results = a;
                 *results.add(1) = b;
             }

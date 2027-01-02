@@ -1,13 +1,15 @@
 //! Exercise on the equipment the mod puts into a home. The game's gym script asks for the piece of the map nearest to a
 //! place, asks whether it is there, and takes it. For a piece of ours the game finds none: then the helper's three hooks
 //! (../helper/src/lib.rs) answer with it, as on the PC (shoprooms.rs, install_gym). They run in the game, on a script
-//! thread: only `core`, no waiting. The payload says which pieces stand there.
+//! thread: only `core`, and no wait but for a moment. The payload says which pieces stand there.
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*, fence};
 
 pub const MOST: usize = 16;
 /// The payload says anew every 100 ms what stands there. When it is late or gone, nothing of it counts.
 pub const FRESH_NS: u64 = 2_000_000_000;
+/// How often a thread looks again for what another one is just writing: some 100 us at most, as that one may be asleep.
+const LOOKS: u32 = 4096;
 /// As long as the PC waits for the script's next question.
 const WAIT_NS: u64 = 5_000_000_000;
 
@@ -63,8 +65,12 @@ impl Gym {
         self.turn.fetch_add(1, Release);
     }
 
-    /// What stands there. Nothing while the payload is changing it: the script asks again.
+    /// What stands there. The script asks for a piece only once: while the payload is changing the list, this looks again.
     pub fn list(&self, now: u64) -> List {
+        (0..LOOKS).find_map(|_| self.look(now)).unwrap_or(([One::default(); MOST], 0))
+    }
+
+    fn look(&self, now: u64) -> Option<List> {
         let mut out = [One::default(); MOST];
         let turn = self.turn.load(Acquire);
         let n = (self.count.load(Relaxed) as usize).min(MOST);
@@ -75,8 +81,11 @@ impl Gym {
         }
         let until = self.until.load(Relaxed);
         fence(Acquire);
-        let good = turn & 1 == 0 && self.turn.load(Relaxed) == turn && now < until;
-        (out, if good { n } else { 0 })
+        if turn & 1 != 0 || self.turn.load(Relaxed) != turn {
+            core::hint::spin_loop();
+            return None;
+        }
+        Some((out, if now < until { n } else { 0 }))
     }
 
     /// For the payload: the entity the script took since the last call, `seen` being how many it knew of.
@@ -109,11 +118,15 @@ impl Pins {
         Self { all: UnsafeCell::new([NONE; 8]), busy: AtomicBool::new(false) }
     }
 
-    /// Never waits. A call that meets another one leaves the game's own answer.
+    /// None: another thread has them and does not go on. Then the game's own answer stays.
     fn with<R>(&self, f: impl FnOnce(&mut [Pin; 8]) -> R) -> Option<R> {
-        if self.busy.swap(true, Acquire) {
-            return None;
-        }
+        (0..LOOKS).find(|_| {
+            let free = !self.busy.swap(true, Acquire);
+            if !free {
+                core::hint::spin_loop();
+            }
+            free
+        })?;
         // SAFETY: `busy` is ours.
         let r = f(unsafe { &mut *self.all.get() });
         self.busy.store(false, Release);
@@ -127,7 +140,7 @@ impl Pins {
         self.with(|pins| {
             // The game uses its small numbers again, for other things too.
             pins.iter_mut().filter(|p| p.id == id).for_each(|p| *p = NONE);
-            if id != 0 && id != u32::MAX
+            if id != u32::MAX
                 && let Some(one) = near
                 && let Some(place) = pins.iter_mut().min_by_key(|p| if now < p.expires { p.expires } else { 0 })
             {
@@ -152,14 +165,16 @@ impl Pins {
     /// The piece for `id`, once: the game has given none.
     pub fn take(&self, gym: &Gym, id: u32, now: u64) -> Option<[u64; 2]> {
         let (list, n) = gym.list(now);
-        let one = self.with(|pins| {
+        self.with(|pins| {
             let pin = pins.iter_mut().find(|p| p.id == id && p.offered && now < p.expires)?;
             let one = core::mem::replace(pin, NONE).one;
-            list.iter().take(n).any(|o| *o == one).then_some(one)
-        })??;
-        gym.last.iter().zip(one.entity).for_each(|(c, v)| c.store(v, Relaxed));
-        gym.taken.fetch_add(1, Release);
-        Some(one.entity)
+            if !list.iter().take(n).any(|o| *o == one) {
+                return None;
+            }
+            gym.last.iter().zip(one.entity).for_each(|(c, v)| c.store(v, Relaxed));
+            gym.taken.fetch_add(1, Release);
+            Some(one.entity)
+        })?
     }
 }
 
@@ -194,9 +209,9 @@ mod tests {
     fn nothing_of_ours_is_offered_that_is_not_there() {
         let (gym, pins) = there(S);
         let asks = |id, model, at, now: u64| { pins.request(gym.list(now), id, model, at, now); pins.offer(gym.list(now), id, now) };
-        // Another model, too far, no number, an old list.
-        assert!(!asks(1, 9, MILL.at, S) && !asks(1, 7, [10., 24., 3.], S) && !asks(0, 7, MILL.at, S) && !asks(u32::MAX, 7, MILL.at, S));
-        assert!(!asks(1, 7, MILL.at, S + FRESH_NS) && asks(1, 7, MILL.at, S));
+        // Another model, too far, no number, an old list. 0 is a number.
+        assert!(!asks(1, 9, MILL.at, S) && !asks(1, 7, [10., 24., 3.], S) && !asks(u32::MAX, 7, MILL.at, S));
+        assert!(!asks(1, 7, MILL.at, S + FRESH_NS) && asks(1, 7, MILL.at, S) && asks(0, 7, MILL.at, S));
         // The number goes to something else, or the game has one of its own.
         assert!(!asks(1, 9, MILL.at, S) && pins.take(&gym, 1, S).is_none() && asks(1, 7, MILL.at, S));
         pins.drop(1);

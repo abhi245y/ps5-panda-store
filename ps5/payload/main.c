@@ -375,7 +375,9 @@ static const struct { uint32_t rva; uint64_t hook; uint8_t begin[20]; } gym[] = 
 };
 enum { GYMS = sizeof(gym) / sizeof(*gym) };
 static bool gym_hooked;
-/* The first 8 bytes with our jump in them. Written in one piece, as they lie on a multiple of 8: no thread of the game sees half a jump. */
+/* The first 8 bytes with our jump in them. Written in one piece, as they lie on a multiple of 8: no thread of the game sees half a jump.
+ * ponytail: a thread that was interrupted exactly between these instructions would go on inside the jump. Only the game's gym and furniture scripts
+ * come here, a few times; to rule it out the whole game would have to be held. */
 static void gym_jump(int i, uint8_t out[8]) {
     int32_t to = (int32_t)((int64_t)(base + gym[i].hook) - (int64_t)(GAME + gym[i].rva + 5));
     memcpy(out, gym[i].begin, 8);
