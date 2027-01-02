@@ -298,7 +298,7 @@ fn groups(by_price: bool) -> Vec<Group> {
         if groups.iter().any(|g| g.name == "Homes") {
             groups.push(Group { name: MY_HOMES.into(), icon: '\u{1F3E0}', items: Vec::new() });
         }
-        list_what_is_owned(&mut groups, |key| shop::live(key).tag.is_some_and(|t| t.starts_with("Owned")));
+        list_what_is_owned(&mut groups, |key| says_owned(&shop::live(key)));
     }
     for g in &mut groups {
         // The empire and the bodyguards keep their own order (the summary
@@ -313,6 +313,11 @@ fn groups(by_price: bool) -> Vec<Group> {
         }
     }
     groups
+}
+
+/// Most things say so in their tag, aircraft and boats in place of their price.
+fn says_owned(live: &shop::Live) -> bool {
+    [&live.tag, &live.price].into_iter().flatten().any(|t| t.starts_with("Owned"))
 }
 
 /// The PC's page there only removes parked vehicles for good, which a host of a part does not offer: it lists the vehicles that
@@ -1291,6 +1296,13 @@ mod navigation_tests {
         assert_eq!((all.len(), all[0].items.len()), (4, 3));
         list_what_is_owned(&mut all, |_| false);
         assert!(all[2].items.is_empty() && all.len() == 4, "the group keeps its place");
+    }
+
+    #[test]
+    fn owned_is_read_from_the_tag_and_from_the_price() {
+        let live = |tag: Option<&str>, price: Option<&str>| shop::Live { tag: tag.map(Into::into), price: price.map(Into::into), ..Default::default() };
+        assert!(says_owned(&live(Some("Owned x2"), Some("$100"))) && says_owned(&live(None, Some("Owned"))));
+        assert!(!says_owned(&live(Some("No hangar"), Some("$100"))) && !says_owned(&live(None, None)));
     }
 
     #[test]
