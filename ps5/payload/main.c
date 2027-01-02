@@ -164,7 +164,7 @@ static bool saves_kept(void) {
     "PS5_SECONDS=0\n"
 #define PARTS_BEFORE "modsave,tellmoney,shopphone,shopnames,shopmoney,buy,menu,business,shopentry,shophelp,shophome,shopmap"
 static const char settings_before[] = STANDARD(PARTS_BEFORE); /* of 0.1.0-alpha.1 and 0.1.0-alpha.2 */
-static const char settings[] = STANDARD(PARTS_BEFORE ",shoprooms,shoppacks,shoppets,shoprooms::guards,shoprooms::bribes,shoprooms::hangar");
+static const char settings[] = STANDARD(PARTS_BEFORE ",shoprooms,shoppacks,shoppets,shoprooms::guards,shoprooms::bribes,shoprooms::hangar,shoprooms::rides");
 /* The standard settings of an earlier version, not changed since: they would keep what is new switched off. */
 static bool settings_old(void) {
     char now[sizeof(settings_before)];
