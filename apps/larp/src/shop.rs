@@ -3054,9 +3054,8 @@ pub(crate) fn home_price(key: u32) -> Option<u32> {
 
 /// What the vehicles the title never sells cost. Measure: the title's dearest
 /// supercar costs 100,000 where GTA V's cost a million, so an aircraft costs
-/// about a tenth of its price there. Working vehicles: as their like in the
-/// title (the Dump, the Burrito).
-const UNSOLD_PRICES: [(u32, u32); 20] = [
+/// about a tenth of its price there.
+const UNSOLD_PRICES: [(u32, u32); 18] = [
     (0x10b2_0896, 175_000), // buzzard
     (0xf3f5_2084, 200_000), // cargobob
     (0x2a9f_101a, 78_000), // maverick
@@ -3075,8 +3074,6 @@ const UNSOLD_PRICES: [(u32, u32); 20] = [
     (0x69e4_eb10, 2_500_000), // jet
     (0x5082_e933, 300_000), // rhino
     (0xbc65_8dd9, 45_000), // riot
-    (0xbf5a_505e, 30_000), // bulldozer
-    (0x7a64_f672, 8_000), // youga2
 ];
 
 /// Vehicles the title never sells, lent the Sultan's cost (`lend_costs`):
