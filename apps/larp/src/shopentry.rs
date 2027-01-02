@@ -731,9 +731,16 @@ pub(crate) fn upper_room(key: u32, [x, y, z]: [f32; 3]) -> Option<([f32; 3], f32
     ((x - gym[0]).hypot(y - gym[1]) <= 10.0).then_some((gym, 10.0))
 }
 
-/// Rooms so small that the street door is within reach of the bed: only the room tells inside from outside.
+/// Rooms so small that the street door is within reach of the bed, or of a player at the door from within: only the room
+/// tells inside from outside. Not the flats whose street door is on another floor.
 fn beside_the_door(key: u32) -> bool {
-    !matches!(key, VICE_SEVEN_CONDO | SKY_LOFT | EAST_GRACE | MOTOR_LODGE | CUBA_UPSTAIRS | STAR_POINT | STARFISH_MANSION | TALLALOKO_BUNGALOW)
+    !matches!(key, VICE_SEVEN_CONDO | SKY_LOFT | CUBA_UPSTAIRS | STARFISH_MANSION)
+}
+
+/// Where Leave puts him after he held the button at `pos`: that spot. At a home's own door the surveyed place before it, for
+/// the line could also be there on the inner side of the door, and then Leave led back into the room.
+fn way_back(w: &Way, pos: [f32; 3], heading: f32) -> [f32; 4] {
+    if is_home(w) && flat(pos, w.door()) < NEAR && (pos[2] - w.door()[2]).abs() < 1.5 { w.door() } else { [pos[0], pos[1], pos[2] - 0.7, heading] }
 }
 
 // A save load or character change discards the previous visit. If the new
@@ -1310,8 +1317,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                             tracing::info!("shop entry: {action} at the door of {}: entering (interior {interior:#x})", WAYS[i].name);
                             // Its props (if the mod furnishes it) are made first.
                             crate::shoprooms::prepare(WAYS[i].key);
-                            // Where he stands now is where he goes back to.
-                            let from = [pos[0], pos[1], pos[2] - 0.7, heading];
+                            let from = way_back(&WAYS[i], pos, heading);
                             s.at = Where::Entering { i, since: now, interior, from };
                         }
                     }
@@ -1563,6 +1569,19 @@ mod resume_tests {
         }
         // Beside the trailer's kettlebell, while the game offers it.
         assert_eq!(way_out(of(TRAILER), [-2683.02, -6051.20, 3.6], true, true), None);
+        // At that door after a save is loaded: still a visit, and its way out is the walk, also if "Enter" was held in there.
+        let owned: Vec<_> = WAYS.iter().map(|w| w.key == MOTOR_LODGE).collect();
+        if cfg!(feature = "ps5") {
+            let visit = resumed_visit(door, &owned, true, 0, |_| (5, 5, true));
+            assert!(matches!(visit, Some(Where::Inside { from, .. }) if from == lodge.street()));
+        }
+        assert!(resumed_visit(door, &owned, true, 0, |_| (5, 0, true)).is_none());
+        assert_eq!(way_back(lodge, door, 299.0), lodge.door());
+        // At the gate of a home he goes back to the gate.
+        let [x, y, z, _] = WATSON_GATE;
+        assert_eq!(way_back(of(WATSON), [x, y, z], 225.0), [x, y, z - 0.7, 225.0]);
+        let [x, y, z, _] = WATSON_YARD;
+        assert_eq!(way_back(of(WATSON), [x, y, z], 60.0), [x, y, z - 0.7, 60.0]);
         // On the walk outside, and deep in the room: no way out.
         assert_eq!(way_out(lodge, door, false, false), None);
         assert_eq!(way_out(lodge, [-5361.5, 3461.5, 66.30], true, false), None);
