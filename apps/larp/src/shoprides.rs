@@ -2246,7 +2246,8 @@ mod tests {
     fn transport_rows_match_services() {
         for entry in rows() {
             assert!(is_ours(entry.key));
-            assert!(detail(entry.key).is_some());
+            // (A home's row has its name from the list of homes, and no text of its own.)
+            assert!(detail(entry.key).is_some() != home_of(entry.key).is_some());
         }
         assert!(!is_ours(0x5254_0003));
     }
