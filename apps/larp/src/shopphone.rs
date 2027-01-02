@@ -519,7 +519,7 @@ pub(crate) fn install() {
             (6, format!("Garage ({number}). Set a waypoint, then walk to {entry} and hold Y to enter."), "buildings")
         } else if crate::shop::HOUSES.contains(&e.key) {
             (6, "A garage with its own map blip and roller door. Vehicles you buy park in your garages.".to_owned(), "buildings")
-        } else if let Some(y) = crate::shoprooms::yacht::yacht_of(e.key) {
+        } else if let Some(y) = crate::shoprooms::yacht::yacht_of(e.key).filter(|_| !hangar::moored(e.key)) {
             (3, y.about.to_owned(), "vehicles")
         } else {
             let class = class_of(&e.name);
@@ -532,7 +532,10 @@ pub(crate) fn install() {
                 }
             } else if hangar::moored(e.key) {
                 initial.push((e.key, menu::Live { disabled: true, price: Some("Loading".into()), ..Default::default() }));
-                "You can own one of each model. To get it, stand on the jetty of the Peacock Bay Marina and choose Request boat. Your map shows the marina once you own a boat.".to_owned()
+                let jetty = "You can own one of each model. To get it, stand on the jetty of the Peacock Bay Marina and choose Request boat. Your map shows the marina once you own a boat.";
+                // (Of a yacht also what it is, first, and what can be bought for it, last.)
+                crate::shoprooms::yacht::yacht_of(e.key).and_then(|y| Some((y.about.split_once(". ")?.0, y.about.rsplit_once(". ")?.1)))
+                    .map_or(jetty.to_owned(), |(what, more)| format!("{what}. {jetty} {more}"))
             } else {
                 let what = ["A car", "A motorcycle or bicycle", "A truck, van or service vehicle", "A boat"][class];
                 if cfg!(feature = "ps5") {

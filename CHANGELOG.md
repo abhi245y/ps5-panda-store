@@ -19,6 +19,9 @@
 - A settings file of an older version that you never changed is replaced by the new standard one. A file that you changed stays as it is, and then there is no furniture, nobody to hire and no pets: delete the file once to get it. Tried on a PS5 with an unchanged one.
 - Everything that costs money asks for a second press: "Confirm purchase". Before, one press on "Buy" or "Buy another" was enough.
 - The documents said that a bought car does not stand in its garage. It does: seen on a PS5 in two garages, and one car was driven out.
+- Two motor yachts on the Boats page: the Yakuruna and the Dibnah, handed over at the same marina. For each one you can hire a deckhand, a bartender and a steward, and buy furniture for the decks. They are aboard the yacht you asked for last whenever you are near, at sea too. Tried on a PS5: both yachts, the exact price for everything, one of them sailed, and both still owned after a restart.
+- A boat that is out stays where it is as long as you are within 300 metres. Before, the game could clear it away after a minute. Tried on a PS5 for eight minutes.
+- A boat finds another place when the game's own boats lie at the jetty: along its sides, or a little farther out. Before, the marina could refuse you by day.
 - "My Vehicles" also lists the aircraft and boats that are yours.
 - "My Homes" lists the homes and garages that are yours. The homes stand before the garages.
 - A list opens again at the entry you left it on.
