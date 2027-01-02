@@ -22,7 +22,7 @@
 - Two motor yachts on the Boats page: the Yakuruna and the Dibnah, handed over at the same marina. For each one you can hire a deckhand, a bartender and a steward, and buy furniture for the decks. They are aboard the yacht you asked for last whenever you are near, at sea too. Tried on a PS5: both yachts, the exact price for everything, one of them sailed, and both still owned after a restart.
 - A boat that is out stays where it is as long as you are within 300 metres. Before, the game could clear it away after a minute. Tried on a PS5 for eight minutes.
 - A boat finds another place when the game's own boats lie at the jetty: along its sides, or a little farther out. Before, the marina could refuse you by day.
-- Helicopters, planes, the tank and the police van have prices of their own. Before, each of them cost $5,400, less than many cars. Now a small plane costs $27,500 to $50,000, a helicopter $78,000 to $380,000, a business jet $115,000 or $190,000, the tank $300,000 and the fighter jet $650,000. You can still set your own numbers in `pandamart.ini`.
+- Helicopters, planes, the tank and the police van have prices of their own. Before, each of them cost $5,400, less than many cars. Now a small plane costs $35,000 to $60,000, a helicopter $110,000 to $380,000, a business jet $200,000 or $300,000, the tank $300,000 and the fighter jet $650,000. You can still set your own numbers in `pandamart.ini`.
 - "My Vehicles" also lists the aircraft and boats that are yours.
 - "My Homes" lists the homes and garages that are yours. The homes stand before the garages.
 - A list opens again at the entry you left it on.

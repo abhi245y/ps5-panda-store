@@ -3054,22 +3054,23 @@ pub(crate) fn home_price(key: u32) -> Option<u32> {
 
 /// What the vehicles the title never sells cost. Measure: the title's dearest
 /// supercar costs 100,000 where GTA V's cost a million, so an aircraft costs
-/// about a tenth of its price there.
+/// about a tenth of its price there, and a helicopter or a jet more than any
+/// car (Astra's play: a helicopter for less than a car looks wrong).
 const UNSOLD_PRICES: [(u32, u32); 18] = [
-    (0x10b2_0896, 175_000), // buzzard
-    (0xf3f5_2084, 200_000), // cargobob
-    (0x2a9f_101a, 78_000), // maverick
-    (0xd3e3_d569, 90_000), // polmav
-    (0x4201_5956, 95_000), // seasparrow
-    (0xbf2e_27ca, 210_000), // supervolito
-    (0x1573_4375, 150_000), // swift
+    (0x10b2_0896, 180_000), // buzzard
+    (0xf3f5_2084, 220_000), // cargobob
+    (0x2a9f_101a, 110_000), // maverick
+    (0xd3e3_d569, 130_000), // polmav
+    (0x4201_5956, 125_000), // seasparrow
+    (0xbf2e_27ca, 220_000), // supervolito
+    (0x1573_4375, 160_000), // swift
     (0xc413_2b34, 380_000), // valkyrie
-    (0xfcdd_5efb, 230_000), // volatus
-    (0x21a2_e919, 50_000), // dodo
-    (0x344e_3dbf, 27_500), // duster
-    (0xcb7d_618d, 30_000), // mammatus
-    (0x99b9_b00b, 115_000), // shamal
-    (0x9403_e517, 190_000), // nimbus
+    (0xfcdd_5efb, 240_000), // volatus
+    (0x21a2_e919, 60_000), // dodo
+    (0x344e_3dbf, 35_000), // duster
+    (0xcb7d_618d, 45_000), // mammatus
+    (0x99b9_b00b, 200_000), // shamal
+    (0x9403_e517, 300_000), // nimbus
     (0x97f0_1789, 650_000), // lazer
     (0x69e4_eb10, 2_500_000), // jet
     (0x5082_e933, 300_000), // rhino
@@ -3102,7 +3103,7 @@ fn unsold_vehicles_have_prices_of_their_own() {
     let names: Vec<(u32, &str)> = include_str!("vehicles.tsv").lines().filter_map(|l| l.split_once('\t')).map(|(k, n)| (u32::from_str_radix(k.trim_start_matches("0x"), 16).unwrap(), n.trim())).collect();
     let key = |name: &str| names.iter().find(|n| n.1 == name).unwrap().0;
     assert!(UNSOLD_PRICES.iter().all(|p| names.iter().any(|n| n.0 == p.0)));
-    assert_eq!(unsold_at(key("maverick"), 5_400), 78_000);
+    assert_eq!(unsold_at(key("maverick"), 5_400), 110_000);
     assert_eq!(unsold_at(key("rhino"), 5_400), 300_000);
     // Not in the list, and a price for all in the player's file.
     assert_eq!(unsold_at(1, 5_400), 5_400);
