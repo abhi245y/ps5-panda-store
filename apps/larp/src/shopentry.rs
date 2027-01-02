@@ -184,7 +184,7 @@ pub(crate) static WAYS: [Way; 39] = [
     // scout (the interior's own place, 1 m up; the player stood there on a
     // floor, frames look96\frames). Doors: run 99's probe (open sky at the
     // floor's height next to the room; the player stood outside there,
-    // look99\frames); Bayside's and the trailer's are the game's own markers;
+    // look99\frames); Bayside's is the game's own marker;
     // a door of [0; 4] would be found at run time
     // (`find_door`). At the motel the open ground found by that probe was
     // behind the building. Use the three front portals, 1 m out on the walk.
@@ -219,9 +219,11 @@ pub(crate) static WAYS: [Way; 39] = [
     Way {
         key: 0x3bbf_01dd,
         name: "Leonida Keys Trailer",
-        mark: [-2675.45, -6052.9, 3.24],
+        // The teal door on the porch (looked at on a PS5). The game's own marker stands at the other end, where there is no door,
+        // and the old place inside was between the bath and the bed.
+        mark: [-2683.50, -6048.90, 3.40],
         interior: [-2682.05, -6051.96, 2.93],
-        made: Some(([-2675.45, -6052.9, 3.74, 270.0], [-2681.99, -6051.73, 3.8, 90.0])),
+        made: Some(([-2683.50, -6048.90, 3.90, 0.0], [-2684.30, -6051.50, 3.50, 180.0])),
     },
     // Selected in the ground-floor lobby (0x92501). Use the same -0.70 m
     // as the normal exit when restoring a visit at the recorded standing Z.
@@ -596,7 +598,7 @@ pub(crate) fn stand_closer(w: &Way) -> String {
 /// The homes whose way in was told, and since when.
 static HINT: Mutex<Vec<(usize, u64)>> = Mutex::new(Vec::new());
 
-/// Where the mod lets him in is not always the door he sees (the trailer's is at its other end, run 20): told for 8 s when he
+/// Where the mod lets him in is not always the door he sees (the trailer's was at its other end, run 20): told for 8 s when he
 /// comes within 15 m of it on foot, and again only after he was 25 m away from that home, however he went there. `near`: his
 /// homes and how far the way into each is.
 fn way_hint(told: &mut Vec<(usize, u64)>, near: &[(usize, f32)], on_foot: bool, now: u64) -> Option<usize> {
