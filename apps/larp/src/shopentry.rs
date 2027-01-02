@@ -222,7 +222,7 @@ pub(crate) static WAYS: [Way; 39] = [
         made: Some(([-4590.25, -2926.61, 5.73, 60.0], [-4580.72, -2932.11, 5.9, 0.0])),
     },
     Way {
-        key: 0x3bbf_01dd,
+        key: TRAILER,
         name: "Leonida Keys Trailer",
         // The teal door on the porch (looked at on a PS5). The game's own marker stands at the other end, where there is no door,
         // and the old place inside was between the bath and the bed.
@@ -363,6 +363,7 @@ pub(crate) const PEGASSI_GARAGE: u32 = 0x3bb3_ec12;
 const THOMPSON_COURT: u32 = 0x7225_4fb4;
 const WATSON: u32 = 0x398a_64a7;
 const BEACH_HOUSE: u32 = 0xcb30_8c9e;
+const TRAILER: u32 = 0x3bbf_01dd;
 const NE_15TH: u32 = 0xbb1c_2bf6;
 // Both street approaches to the yard have locked shutters. The east
 // gate is 12 m from the garage. Retain its inner door and use the normal
@@ -712,7 +713,12 @@ fn way_out(w: &Way, pos: [f32; 3], in_room: bool, prompt: bool) -> Option<f32> {
     let reach = if prompt { 1.0 } else if upstairs { 1.65 } else { NEAR };
     at(w.inside(), reach, if upstairs { 1.4 } else { 3.0 })
         // `door` is up to 1.6 m outside, the beach house's about 3 m (on its porch).
-        .or_else(|| (in_room && !upstairs).then(|| at(w.door(), if w.key == BEACH_HOUSE { 4.5 } else { 3.0 }, 3.0))?)
+        // The trailer's kettlebell stands 2.7 m from its door, the beach house's treadmill 3.2 m: not for a hold meant for those.
+        .or_else(|| (in_room && !upstairs).then(|| at(w.door(), match w.key {
+            BEACH_HOUSE if !prompt => 4.5,
+            TRAILER if prompt => 1.8,
+            _ => 3.0,
+        }, 3.0))?)
 }
 
 const STARFISH_GYM: [f32; 3] = [592.01, 393.14, 8.37];
@@ -1549,6 +1555,8 @@ mod resume_tests {
             assert!(flat(at, of(key).inside()) > 1.0);
             assert!(way_out(of(key), at, true, true).is_some());
         }
+        // Beside the trailer's kettlebell, while the game offers it.
+        assert_eq!(way_out(of(TRAILER), [-2683.02, -6051.20, 3.6], true, true), None);
         // On the walk outside, and deep in the room: no way out.
         assert_eq!(way_out(lodge, door, false, false), None);
         assert_eq!(way_out(lodge, [-5361.5, 3461.5, 66.30], true, false), None);
