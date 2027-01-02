@@ -1231,6 +1231,13 @@ unsafe fn crew(image: usize, pos: [f32; 3], maker: super::Maker, w: &mut World, 
         // Let go: far, gone, or no longer hired.
         let mut kept = Vec::new();
         for m in std::mem::take(&mut w.crew) {
+            if m.task == 0 && m.entity == [0; 2] {
+                // Not made: asked again ten seconds after the first time.
+                if now < m.since + 10_000 {
+                    kept.push(m);
+                }
+                continue;
+            }
             // (Not those of another yacht of his: this one gets its own.)
             if wanted.contains(&m.role) && (!m.set_up || yacht.is_some_and(|(h, _)| h == m.boat)) || m.task != 0 {
                 kept.push(m);
