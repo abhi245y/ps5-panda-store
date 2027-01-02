@@ -251,7 +251,7 @@ pub(crate) static WAYS: [Way; 39] = [
     // game's "Jason's Keys House" blip; it may be that story home's own room.
     // (The Manatee Motel room of run 96/97 is a Kingfishers operation set.)
     Way {
-        key: 0xcb30_8c9e,
+        key: BEACH_HOUSE,
         name: "Key Lento Beach House",
         mark: [-2321.70, -5526.19, 5.64],
         interior: [-2321.70, -5526.19, 5.64],
@@ -362,6 +362,7 @@ pub(crate) const DIABLO_GARAGE: u32 = 0x1d28_5cdb;
 pub(crate) const PEGASSI_GARAGE: u32 = 0x3bb3_ec12;
 const THOMPSON_COURT: u32 = 0x7225_4fb4;
 const WATSON: u32 = 0x398a_64a7;
+const BEACH_HOUSE: u32 = 0xcb30_8c9e;
 const NE_15TH: u32 = 0xbb1c_2bf6;
 // Both street approaches to the yard have locked shutters. The east
 // gate is 12 m from the garage. Retain its inner door and use the normal
@@ -597,7 +598,8 @@ const NEAR: f32 = 2.5;
 /// The front door only where it leads into the room itself (`way_out`), not to a lobby or a stair.
 pub(crate) fn stand_closer(w: &Way) -> String {
     let ([x, y, z, _], door) = (w.inside(), w.door());
-    let front = w.key != CUBA_UPSTAIRS && flat([x, y, z], door) < 12.0 && (z - door[2]).abs() < 3.0;
+    // Watson Bay's way in is 11 m from the room, far from any door seen in it (its own doors open for the owner anyway).
+    let front = w.key != CUBA_UPSTAIRS && flat([x, y, z], door) < 9.0 && (z - door[2]).abs() < 3.0;
     format!("To leave {}, stand {}where you came in.", w.name, if front { "at the front door or " } else { "right " })
 }
 
@@ -699,7 +701,8 @@ fn flat(a: [f32; 3], b: [f32; 4]) -> f32 {
 /// How far off the way out of `w` is, if it is in reach: the place where he
 /// came in, or the home's front door from within, where a player looks for it
 /// (a member's report: in the motel the line went away at the door).
-/// `prompt`: the game offers something of its own, so the reach is short.
+/// `prompt`: the game offers something of its own, so the reach at that place is short. Not at the front door: the game offers
+/// its snap gun at the home's own door, and the line went away right there (PS5).
 fn way_out(w: &Way, pos: [f32; 3], in_room: bool, prompt: bool) -> Option<f32> {
     let upstairs = w.key == CUBA_UPSTAIRS;
     let at = |p: [f32; 4], reach: f32, vertical: f32| {
@@ -708,8 +711,8 @@ fn way_out(w: &Way, pos: [f32; 3], in_room: bool, prompt: bool) -> Option<f32> {
     };
     let reach = if prompt { 1.0 } else if upstairs { 1.65 } else { NEAR };
     at(w.inside(), reach, if upstairs { 1.4 } else { 3.0 })
-        // `door` is a metre outside, so a short reach still has to get through the wall.
-        .or_else(|| (in_room && !upstairs).then(|| at(w.door(), if prompt { 1.8 } else { NEAR }, 3.0))?)
+        // `door` is up to 1.6 m outside, the beach house's about 3 m (on its porch).
+        .or_else(|| (in_room && !upstairs).then(|| at(w.door(), if w.key == BEACH_HOUSE { 4.5 } else { 3.0 }, 3.0))?)
 }
 
 const STARFISH_GYM: [f32; 3] = [592.01, 393.14, 8.37];
@@ -1541,6 +1544,11 @@ mod resume_tests {
         assert!(flat(door, lodge.inside()) > NEAR);
         assert!(way_out(lodge, door, true, false).is_some());
         assert!(way_out(lodge, door, true, true).is_some());
+        // At doors where the game offers its snap gun: a step inside of the door, beyond the short reach of the place he came in.
+        for (key, at) in [(0x16aa_abe0, [-5367.45, 3488.70, 66.6]), (BELVILLE, [-1444.20, 2988.75, 15.3]), (EAST_GRACE, [-1419.24, 2990.20, 14.4])] {
+            assert!(flat(at, of(key).inside()) > 1.0);
+            assert!(way_out(of(key), at, true, true).is_some());
+        }
         // On the walk outside, and deep in the room: no way out.
         assert_eq!(way_out(lodge, door, false, false), None);
         assert_eq!(way_out(lodge, [-5361.5, 3461.5, 66.30], true, false), None);
@@ -1553,6 +1561,7 @@ mod resume_tests {
         assert_eq!(way_out(condo, [1361.30, 1387.0, 12.50], true, false), None);
         assert_eq!(stand_closer(lodge), "To leave Gellhorn Motor Lodge, stand at the front door or where you came in.");
         assert_eq!(stand_closer(condo), "To leave Vice Seven Condo, stand right where you came in.");
+        assert_eq!(stand_closer(of(WATSON)), "To leave Watson Bay House, stand right where you came in.");
         // Upstairs the balcony door is beside the bed's place: unchanged.
         let cuba = of(CUBA_UPSTAIRS);
         let [x, y, z, _] = cuba.door();
