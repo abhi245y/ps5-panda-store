@@ -698,21 +698,7 @@ pub(crate) unsafe fn give_back(image: usize) {
         }
         w.decor.retain(|d| {
             let Some(p) = rooms.props.iter_mut().find(|p| p.model == d.model && p.at == d.at && p.room.is_none()) else { return false };
-            match p.state {
-                PropState::Asked => p.state = PropState::Deleted,
-                PropState::Making | PropState::Late => {
-                    p.holder[3] = p.context as u64;
-                    let Some(b) = super::ended(image, p.task, &p.holder, false) else { return true };
-                    (p.state, p.entity) = (PropState::Made, [u64_at(&b, 0x28), u64_at(&b, 0x30)]);
-                }
-                _ => {}
-            }
-            if p.state == PropState::Made && exists(p.entity) && call(image + super::GET_ENTITY_MODEL, &p.entity)[0] == p.model {
-                call(image + SET_MISSION_ENTITY, &[p.entity[0], p.entity[1], 1, 1]);
-                crate::shop::call_on(image + super::DELETE_OBJECT, &mut p.entity.clone());
-                return exists(p.entity);
-            }
-            false
+            super::take_away(image, p)
         });
     }
 }

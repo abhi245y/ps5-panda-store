@@ -207,10 +207,9 @@ fn parts(key: u32) -> Option<(usize, &'static crate::shopentry::Way, &'static st
     Some((i, w, group))
 }
 
-/// Whether the pack of `group` is listed here. Not on the PS5 yet: the snack machine's menu, and the
-/// exercises, for which three of the game's functions must answer for the mod's pieces.
+/// Whether the pack of `group` is listed here. On the PS5 the exercises are a part of their own: three of the game's functions must answer for the mod's pieces.
 fn listed(home: u32, group: &str) -> bool {
-    let later = cfg!(feature = "ps5") && (group.starts_with("workout:") || group == "snacks");
+    let later = group.starts_with("workout:") && !crate::shop::named("shoppacks::gym");
     !later && pack_in(home, group).is_some()
 }
 
@@ -263,11 +262,15 @@ pub(crate) fn detail(key: u32) -> Option<(u32, String, String)> {
     }
     let (i, w, group) = parts(key)?;
     let p = pack_in(w.key, group)?;
-    let about = if group == "staff" && crate::shoprooms::staff::cook_hired(w.key) {
+    let mut about = if group == "staff" && crate::shoprooms::staff::cook_hired(w.key) {
         TIDY_ABOUT.to_owned()
     } else {
         crate::shopconfig::fill(&larp_i18n::tr(p.about))
     };
+    // The game refuses a kettlebell to a weak character. Said before the money is gone.
+    if cfg!(feature = "ps5") && group.starts_with("workout:kettlebell") {
+        about.push_str(" The game lets you lift it only once your Strength is high enough.");
+    }
     Some((self::key(i, CUSTOMIZE), p.name.to_owned(), about))
 }
 
@@ -508,7 +511,7 @@ mod tests {
     #[test]
     fn the_ps5_sells_what_only_stands_there() {
         let sold: Vec<String> = rows().into_iter().filter(|e| sold(e.key)).map(|e| e.name).collect();
-        assert!(!sold.iter().any(|n| ["kettlebell", "treadmill", "bench press", "snack"].iter().any(|w| n.contains(w))), "{sold:?}");
+        assert!(!sold.iter().any(|n| ["kettlebell", "treadmill", "bench press"].iter().any(|w| n.contains(w))), "{sold:?}");
         for n in ["Star Point House: wardrobe", "Key Lento House: fridge", "Vice Seven Condo: TV", "Domestic Timbers Garage: tool cabinet", "Bayside Apartment: rugs and plants", "Key Lento House: housekeeper", "Vice Seven Condo: cook"] {
             assert!(sold.iter().any(|s| s.trim_start().starts_with(n)), "{n}: {sold:?}");
         }

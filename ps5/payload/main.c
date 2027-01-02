@@ -21,7 +21,7 @@
 #include "../mod/loader/control.h"
 #undef Control
 #define STOP_FILE "/data/pandamart/stop"
-enum { SHARED_BYTES = 0x400000, SCREEN_AT = 0x388000, PAD_AT = 0x7000 }; /* ../split/channel.rs */
+enum { SHARED_BYTES = 0x400000, SCREEN_AT = 0x388000, PAD_AT = 0x7000, GYM_ON = 0x6000 + 8 }; /* ../split/channel.rs */
 typedef struct { uint64_t hud, painted; uint32_t beat, on, seq, shown, drawn, failed, leave, left, others[3]; } Screen; /* the first of ../split/drawlist.rs */
 
 /* ../mod/src/host.rs */
@@ -110,6 +110,7 @@ static int run_seconds = SECONDS;
 #include "settings.h"
 static bool with_screen; /* the part `menu` is asked for: only then is the second hook put in */
 static bool with_saves; /* the part `modsave`: without it no save is known and the menu stays shut */
+static bool with_gym; /* the part `shoppacks::gym` */
 static bool with_pad, pad_on; /* and LARP_PAD=look or on: the third; only `on` opens the menu */
 /* As the system's libraries have them. */
 int sceUserServiceInitialize(void *);
@@ -168,11 +169,12 @@ static void read_settings(void) {
         if (!strcmp(p, "PS5_SECONDS")) run_seconds = atoi(value);
         if (!strcmp(p, "LARP_PAD")) { value += strspn(value, " \t"); for (size_t n = strlen(value); n && strchr(" \t\r\n", value[n - 1]);) value[--n] = 0; pad_on = !strcmp(value, "on"); with_pad = pad_on || !strcmp(value, "look"); }
         if (strcmp(p, "LARP_PARTS")) continue;
-        with_screen = with_saves = false;
+        with_screen = with_saves = with_gym = false;
         for (p = strtok(value, ",\r\n"); p; p = strtok(0, ",\r\n")) {
             p += strspn(p, " \t");
             with_screen |= !strncmp(p, "menu", 4) && !p[4 + strspn(p + 4, " \t")];
             with_saves |= !strncmp(p, "modsave", 7) && !p[7 + strspn(p + 7, " \t")];
+            with_gym |= !strncmp(p, "shoppacks::gym", 14) && !p[14 + strspn(p + 14, " \t")];
         }
     }
     if (f) fclose(f);
@@ -364,6 +366,62 @@ static bool pad_out(void) {
     say(out ? "the controller's hook is out" : "ERROR: the controller's hook is still in, it only passes readings on. Close the game normally, do not start this again before");
     return out;
 }
+/* The three functions by which the game's gym script gets a piece of the map (../split/gym.rs), as they begin: PIN_CLOSEST_MAP_ENTITY,
+ * IS_MAP_ENTITY_PINNED, _GET_PINNED_MAP_ENTITY. Three instructions of 6 bytes: a jump to ours fits over them, and ours go on behind them. */
+static const struct { uint32_t rva; uint64_t hook; uint8_t begin[20]; } gym[] = {
+    {0x6b63730, IMAGE_gym_pin_hook, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x83, 0x7f, 0x10, 0, 0x48, 0x89, 0xfb, 0x78, 0x37, 0x4c, 0x8d, 0x35, 0xc9}},
+    {0x6b60d90, IMAGE_gym_there_hook, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x83, 0x7f, 0x10, 0, 0x48, 0x89, 0xfb, 0x0f, 0x88}},
+    {0x6b62760, IMAGE_gym_get_hook, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x18, 0x4c, 0x8b, 0x2d}},
+};
+enum { GYMS = sizeof(gym) / sizeof(*gym) };
+static bool gym_hooked;
+/* The first 8 bytes with our jump in them. Written in one piece, as they lie on a multiple of 8: no thread of the game sees half a jump.
+ * ponytail: a thread that was interrupted exactly between these instructions would go on inside the jump. Only the game's gym and furniture scripts
+ * come here, a few times; to rule it out the whole game would have to be held. */
+static void gym_jump(int i, uint8_t out[8]) {
+    int32_t to = (int32_t)((int64_t)(base + gym[i].hook) - (int64_t)(GAME + gym[i].rva + 5));
+    memcpy(out, gym[i].begin, 8);
+    out[0] = 0xe9;
+    memcpy(out + 1, &to, 4);
+}
+/* Only what is ours goes out. */
+static bool gym_unhook(void) {
+    bool out = true;
+    for (int i = 0; i < GYMS; ++i) {
+        uint8_t jump[8];
+        gym_jump(i, jump);
+        if (same(gym[i].rva, jump, 8)) out &= write_game(GAME + gym[i].rva, gym[i].begin, 8) && same(gym[i].rva, gym[i].begin, 8);
+        else out &= same(gym[i].rva, gym[i].begin, 8);
+    }
+    return out;
+}
+/* Before take_out. */
+static bool gym_out(void) {
+    if (!gym_hooked || !alive()) return true;
+    __atomic_store_n((uint32_t *)((char *)shared + GYM_ON), 0, __ATOMIC_RELEASE);
+    bool out = gym_unhook() || (connect_debug() && gym_unhook());
+    say(out ? "the gym's hooks are out" : "ERROR: a hook of the gym is still in, it only passes calls on. Close the game normally, do not start this again before");
+    return out;
+}
+/* Before hook_in: the first tick asks whether they are in. Until then they only pass calls on. A failure is no reason to end the run: the equipment is not for sale then. */
+static void gym_in(void) {
+    for (int i = 0; i < GYMS; ++i)
+        if (!same(gym[i].rva, gym[i].begin, sizeof(gym[i].begin))) { tell("no gym equipment: the game's functions for it are not the known ones, perhaps because of another mod"); return; }
+    gym_hooked = true; /* also when a write fails half way */
+    bool in = true;
+    for (int i = 0; i < GYMS && in; ++i) {
+        uint64_t behind = GAME + gym[i].rva + 6;
+        in = write_game(base + IMAGE_GYM_GO + 8 * (uint64_t)i, &behind, 8);
+    }
+    for (int i = 0; i < GYMS && in; ++i) {
+        uint8_t jump[8];
+        gym_jump(i, jump);
+        in = write_game(GAME + gym[i].rva, jump, 8) && same(gym[i].rva, jump, 8);
+    }
+    if (!in) { tell("no gym equipment: its hooks did not go in"); gym_hooked = !gym_out(); return; }
+    __atomic_store_n((uint32_t *)((char *)shared + GYM_ON), 1, __ATOMIC_RELEASE);
+    say("the gym's hooks are in");
+}
 /* One at a time: a second one would write over the log of the first. The system takes the lock back when this process ends, however it ends. */
 static bool alone(void) {
     mkdir("/data/pandamart", 0777);
@@ -400,6 +458,7 @@ int main(void) {
     memcpy(c->file, shared_file, sizeof(c->file));
     bool ok = place(image, size);
     if (ok) {
+        if (with_gym) gym_in();
         ok = hook_in();
         if (ok && with_screen) screen_in();
         if (ok && with_pad && screen_hooked) pad_in();
@@ -409,6 +468,7 @@ int main(void) {
         ok = stop_mod() && ok;
         ok = pad_out() && ok;
         ok = screen_out() && ok;
+        ok = gym_out() && ok;
         if (hooked && alive() && !panda_stop()) { /* the game's scripts sleep: the helper lets the player go when they go on */
             say("ERROR: the player may still be held. The hook stays in until the game goes on. Close the game normally, do not start this again before");
             ok = false;

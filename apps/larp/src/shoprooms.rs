@@ -1043,6 +1043,7 @@ pub(crate) fn game_prompts_shown(image: usize) -> (u32, u64, u64) {
     let mut n = 0;
     let mut raw = 0;
     let mut first = (0u64, 0u64);
+    let mut lift = false;
     for slot in 0..capacity {
         if u32_at(&f, slot * 4) & mask != mask {
             continue;
@@ -1070,12 +1071,15 @@ pub(crate) fn game_prompts_shown(image: usize) -> (u32, u64, u64) {
                 first = (u64::from(kind), with);
             }
             n += 1;
+            lift |= kind == 3;
         }
     }
     seen.retain(|x| showing_now.contains(&x.0));
     RAW_PROMPTS.store(raw, Ordering::Relaxed);
     if n != 0 && gym_ready() {
-        GYM.lock().unwrap_or_else(|e| e.into_inner()).controls(first.0);
+        // The bench shows a prompt of the normal type during the set itself.
+        let kind = if lift || gymmotion::bar_held() { 3 } else { first.0 };
+        GYM.lock().unwrap_or_else(|e| e.into_inner()).controls(kind);
     }
     // Actions that come within 3 s of a jump came with the arrival (runs
     // 510-511: three of type 1 for 20 s after every entry into a home, so the
@@ -1342,8 +1346,24 @@ fn gym_piece(model: u64) -> bool {
 // A partial install must never tell the gym script that a handle is ready.
 static GYM_READY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
+/// The PS5's hooks are in the game and ask the shared memory (../../../ps5/split/gym.rs). None: they are not in, or the part is off.
+#[cfg(feature = "ps5")]
+fn gym_shared() -> Option<&'static crate::ps5::gym::Gym> {
+    #[cfg(feature = "split")]
+    if crate::shop::named("shoppacks::gym") {
+        // SAFETY: mapped for as long as the payload runs; atomics only.
+        let gym: &crate::ps5::gym::Gym = unsafe { &*crate::ps5::outside::base()?.add(crate::ps5::channel::GYM_AT).cast() };
+        return (gym.on.load(Ordering::Acquire) == 1).then_some(gym);
+    }
+    None
+}
+
 fn gym_ready() -> bool {
-    !crate::modaddr::is_off() && GYM_READY.get() == Some(&true)
+    #[cfg(feature = "ps5")]
+    let ready = gym_shared().is_some();
+    #[cfg(not(feature = "ps5"))]
+    let ready = !crate::modaddr::is_off() && GYM_READY.get() == Some(&true);
+    ready
 }
 
 pub(crate) fn gym_unavailable(group: &str) -> bool {
@@ -1353,6 +1373,9 @@ pub(crate) fn gym_unavailable(group: &str) -> bool {
 
 // Both loaders call shop::install. The DLL does not run the room diagnostics.
 pub(crate) fn install_gym(image: usize) {
+    if cfg!(feature = "ps5") {
+        return; // ps5/payload/main.c puts them in
+    }
     let ready = GYM_READY.get_or_init(|| {
         if switch("LARP_GYM_PIN").as_deref() == Some("0") {
             return false;
@@ -1406,9 +1429,21 @@ struct Gym {
     active: Option<GymPiece>,
     started: u64,
     saw_lift: bool,
+    #[cfg(feature = "split")]
+    taken: u32,
 }
 
 static GYM: std::sync::LazyLock<Mutex<Gym>> = std::sync::LazyLock::new(Default::default);
+
+/// Another player or save: nothing of what was there counts.
+fn gym_forget() {
+    let mut gym = GYM.lock().unwrap_or_else(|e| e.into_inner());
+    *gym = Gym { #[cfg(feature = "split")] taken: gym.taken, ..Default::default() };
+    #[cfg(feature = "split")]
+    if let Some(shared) = gym_shared() {
+        shared.say(std::iter::empty(), 0);
+    }
+}
 
 fn gym_now() -> u64 {
     STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64
@@ -1468,11 +1503,23 @@ impl Gym {
         if native != [0; 2] || !p.offered || now >= p.expires { return None; }
         // A pin check alone is not a workout. Run 835 also shows the game
         // unpins immediately after this handoff, before the first swing.
+        self.start(p.piece, now);
+        Some(p.piece.entity)
+    }
+
+    fn start(&mut self, piece: GymPiece, now: u64) {
         self.saw_lift = false;
         self.started = now;
-        self.active = Some(p.piece);
-        tracing::info!("gym handoff: model {:#018x} at {:.2?}", p.piece.model, p.piece.at);
-        Some(p.piece.entity)
+        self.active = Some(piece);
+        tracing::info!("gym handoff: model {:#018x} at {:.2?}", piece.model, piece.at);
+    }
+
+    /// Whether the helper's hooks have handed over one of our pieces since the last look.
+    #[cfg(feature = "split")]
+    fn look(&mut self, shared: &crate::ps5::gym::Gym, now: u64) -> bool {
+        let Some(entity) = shared.taken(&mut self.taken) else { return false };
+        let piece = self.made.iter().find(|p| p.entity == entity).copied();
+        piece.map(|p| self.start(p, now)).is_some()
     }
 }
 
@@ -1481,11 +1528,11 @@ impl Gym {
 pub(crate) fn gym_set_live() -> Option<&'static str> {
     let used = GYM.lock().unwrap_or_else(|e| e.into_inner()).active?;
     Some(if used.model == mm3("prop_am_gym_treadmill_01a") {
-        "Get off the treadmill first (hold B)."
+        if cfg!(feature = "ps5") { "Get off the treadmill first (hold Circle)." } else { "Get off the treadmill first (hold B)." }
     } else if used.model == mm3("prop_am_weight_bench_01a") {
-        "Get up first (hold B)."
+        if cfg!(feature = "ps5") { "Get up first (hold Circle)." } else { "Get up first (hold B)." }
     } else {
-        "Put the weight down first (hold B)."
+        if cfg!(feature = "ps5") { "Put the weight down first (hold Circle)." } else { "Put the weight down first (hold B)." }
     })
 }
 
@@ -2989,7 +3036,7 @@ pub(crate) fn fixture_restore(lines: &[String]) {
     // Whoever asks for the table first makes it, and that reads the flags. An
     // old line asks for it below, where they are locked.
     let _ = table();
-    *GYM.lock().unwrap_or_else(|e| e.into_inner()) = Gym::default();
+    gym_forget();
     {
         let mut f = FIXTURE_FLAGS.lock().unwrap_or_else(|e| e.into_inner());
         f.clear();
@@ -4403,7 +4450,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
         let me = call(handler, &[]);
         if me[0] == 0 && me[1] == 0 {
             s.next_scan = now + 100;
-            *GYM.lock().unwrap_or_else(|e| e.into_inner()) = Gym::default();
+            gym_forget();
             s.editor.close();
             if let Some(office) = &mut s.office {
                 office.close();
@@ -5451,7 +5498,20 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
             if !pieces.is_empty() && call(image + vise::PED::IS_PED_DEAD_OR_DYING, &[me[0], me[1], 1])[0] & 0xff != 0 {
                 pieces.clear();
             }
-            GYM.lock().unwrap_or_else(|e| e.into_inner()).refresh(me, pos, pieces, now);
+            if s.moving_weight.is_none() {
+                for &piece in &pieces {
+                    gymmotion::seat_bar(image, piece, &s.props);
+                }
+            }
+            let mut gym = GYM.lock().unwrap_or_else(|e| e.into_inner());
+            #[cfg(feature = "split")]
+            if let Some(shared) = gym_shared() {
+                if gym.look(shared, now) {
+                    gymmotion::wake();
+                }
+                shared.say(pieces.iter().map(|p| crate::ps5::gym::One { model: p.model, at: p.at, entity: p.entity }), crate::ps5::outside::now());
+            }
+            gym.refresh(me, pos, pieces, now);
         }
         pending
     }
@@ -6110,6 +6170,68 @@ unsafe fn is_ours(image: usize, entity: [u64; 2], p: &Prop) -> bool {
         tracing::warn!("rooms: prop {:#x}: its task names an object of another model; left alone", p.model);
     }
     ours
+}
+
+/// The mod ends: one piece goes, also one the title is still making. True while it is there.
+///
+/// # Safety
+/// As `call`, on a script thread.
+#[cfg(feature = "ps5")]
+unsafe fn take_away(image: usize, p: &mut Prop) -> bool {
+    // SAFETY: by contract; only an entity which this module made.
+    unsafe {
+        match p.state {
+            PropState::Asked => p.state = PropState::Deleted,
+            PropState::Making | PropState::Late => {
+                p.holder[3] = p.context as u64;
+                let Some(b) = ended(image, p.task, &p.holder, false) else { return true };
+                (p.state, p.entity) = (PropState::Made, [u64_at(&b, 0x28), u64_at(&b, 0x30)]);
+            }
+            _ => {}
+        }
+        p.state == PropState::Made && delete(image, p.entity, p.model)
+    }
+}
+
+/// Deletes an object of ours from any script thread. True while it is there.
+///
+/// # Safety
+/// As `call`, on a script thread.
+#[cfg(feature = "ps5")]
+unsafe fn delete(image: usize, mut entity: [u64; 2], model: u64) -> bool {
+    // SAFETY: by contract; the model is checked, as a handle can be another object's by now.
+    unsafe {
+        let exists = |e: [u64; 2]| e != [0; 2] && call(image + DOES_ENTITY_EXIST, &e)[0] & 0xff != 0;
+        if !exists(entity) || call(image + GET_ENTITY_MODEL, &entity)[0] != model {
+            return false;
+        }
+        let was = entity;
+        call(image + vise::ENTITY::SET_ENTITY_AS_MISSION_ENTITY, &[entity[0], entity[1], 1, 1]);
+        crate::shop::call_on(image + DELETE_OBJECT, &mut entity);
+        exists(was)
+    }
+}
+
+/// The mod ends: the furniture of the homes goes too. It would stand there twice after the next start.
+///
+/// # Safety
+/// As `call`, on a script thread.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn give_back(image: usize) {
+    let Ok(mut state) = STATE.try_lock() else { return };
+    let Some(s) = state.as_mut() else { return };
+    // SAFETY: by contract.
+    unsafe {
+        s.props.retain_mut(|p| take_away(image, p));
+        // Also what was asked to go a moment ago.
+        s.going.retain(|g| delete(image, g.0, g.1));
+    }
+}
+
+/// Nothing is there that [`give_back`] would have to take away.
+#[cfg(feature = "ps5")]
+pub(crate) fn none_left() -> bool {
+    STATE.try_lock().is_ok_and(|s| s.as_ref().is_none_or(|s| s.props.is_empty() && s.going.is_empty()))
 }
 
 /// The props' work on script thread `thread`: the tasks it made polled

@@ -465,7 +465,12 @@ pub(crate) fn tick(image: usize) {
         return;
     }
     let now = STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64;
-    if now < NEXT_MS.load(Ordering::Relaxed) || BUSY.swap(true, Ordering::Acquire) {
+    // While the mod ends every tick counts: only the script that made a marker can take it away.
+    #[cfg(feature = "ps5")]
+    let due = crate::ps5::unlock::ending();
+    #[cfg(not(feature = "ps5"))]
+    let due = false;
+    if (!due && now < NEXT_MS.load(Ordering::Relaxed)) || BUSY.swap(true, Ordering::Acquire) {
         return;
     }
     let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -560,6 +565,12 @@ fn host_pick(s: &mut State, thread: u32, script: u32, now: u64) {
     }
 }
 
+/// No marker of ours is left.
+#[cfg(feature = "ps5")]
+pub(crate) fn none_left() -> bool {
+    STATE.try_lock().is_ok_and(|s| s.have.is_empty())
+}
+
 /// The work due; how long until the next look (ms).
 ///
 /// # Safety
@@ -628,6 +639,11 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
                 dealer_truck::pickup_marker(), crate::shopvalet::pickup_marker(),
             );
             update_pickups(s, pins);
+        }
+        // The mod ends: the script that made them takes them away below, or they would stand beside those of the next start.
+        #[cfg(feature = "ps5")]
+        if crate::ps5::unlock::ending() {
+            s.wanted.clear();
         }
         if now >= s.checked && !s.have.is_empty() {
             s.checked = now + 5000;

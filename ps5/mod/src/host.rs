@@ -321,6 +321,9 @@ pub mod paint;
 #[path = "../../split/pad.rs"]
 #[allow(dead_code)] // the hook's half runs in the helper
 pub mod pad;
+#[path = "../../split/gym.rs"]
+#[allow(dead_code)] // the hooks' half runs in the helper
+pub mod gym;
 #[cfg(feature = "split")]
 #[path = "hands.rs"]
 pub mod hands;
@@ -415,7 +418,7 @@ pub fn stop() -> bool {
     if !unlock::end() {
         match ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
             0..300 => return false,
-            300 => tracing::error!("the mod ended before all was put back: an item may still count as unlocked, our price table be in use, or a bodyguard be left, until the game is closed"),
+            300 => tracing::error!("the mod ended before all was put back: an item may still count as unlocked, our price table be in use, or a bodyguard or a map marker be left, until the game is closed"),
             _ => {}
         }
     }

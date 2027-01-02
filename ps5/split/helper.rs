@@ -12,10 +12,10 @@ const WAIT_NS: u64 = 3_000_000;
 const WAIT_OWED_NS: u64 = 100_000_000;
 
 #[repr(C)]
-struct Context {
-    args: *mut u64,
-    results: *mut u64,
-    argc: i32,
+pub struct Context {
+    pub args: *mut u64,
+    pub results: *mut u64,
+    pub argc: i32,
     reserved: u32,
 }
 #[repr(C)]
