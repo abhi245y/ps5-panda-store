@@ -207,10 +207,9 @@ fn parts(key: u32) -> Option<(usize, &'static crate::shopentry::Way, &'static st
     Some((i, w, group))
 }
 
-/// Whether the pack of `group` is listed here. Not on the PS5 yet: the snack machine's menu, and the
-/// exercises, for which three of the game's functions must answer for the mod's pieces.
+/// Whether the pack of `group` is listed here. Not on the PS5 yet: the exercises, for which three of the game's functions must answer for the mod's pieces.
 fn listed(home: u32, group: &str) -> bool {
-    let later = cfg!(feature = "ps5") && (group.starts_with("workout:") || group == "snacks");
+    let later = cfg!(feature = "ps5") && group.starts_with("workout:");
     !later && pack_in(home, group).is_some()
 }
 
@@ -508,7 +507,7 @@ mod tests {
     #[test]
     fn the_ps5_sells_what_only_stands_there() {
         let sold: Vec<String> = rows().into_iter().filter(|e| sold(e.key)).map(|e| e.name).collect();
-        assert!(!sold.iter().any(|n| ["kettlebell", "treadmill", "bench press", "snack"].iter().any(|w| n.contains(w))), "{sold:?}");
+        assert!(!sold.iter().any(|n| ["kettlebell", "treadmill", "bench press"].iter().any(|w| n.contains(w))), "{sold:?}");
         for n in ["Star Point House: wardrobe", "Key Lento House: fridge", "Vice Seven Condo: TV", "Domestic Timbers Garage: tool cabinet", "Bayside Apartment: rugs and plants", "Key Lento House: housekeeper", "Vice Seven Condo: cook"] {
             assert!(sold.iter().any(|s| s.trim_start().starts_with(n)), "{n}: {sold:?}");
         }

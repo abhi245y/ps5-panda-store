@@ -560,6 +560,12 @@ fn host_pick(s: &mut State, thread: u32, script: u32, now: u64) {
     }
 }
 
+/// No marker of ours is left.
+#[cfg(feature = "ps5")]
+pub(crate) fn none_left() -> bool {
+    STATE.try_lock().is_ok_and(|s| s.have.is_empty())
+}
+
 /// The work due; how long until the next look (ms).
 ///
 /// # Safety
@@ -628,6 +634,11 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
                 dealer_truck::pickup_marker(), crate::shopvalet::pickup_marker(),
             );
             update_pickups(s, pins);
+        }
+        // The mod ends: the script that made them takes them away below, or they would stand beside those of the next start.
+        #[cfg(feature = "ps5")]
+        if crate::ps5::unlock::ending() {
+            s.wanted.clear();
         }
         if now >= s.checked && !s.have.is_empty() {
             s.checked = now + 5000;

@@ -415,7 +415,7 @@ pub fn stop() -> bool {
     if !unlock::end() {
         match ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
             0..300 => return false,
-            300 => tracing::error!("the mod ended before all was put back: an item may still count as unlocked, our price table be in use, or a bodyguard be left, until the game is closed"),
+            300 => tracing::error!("the mod ended before all was put back: an item may still count as unlocked, our price table be in use, or a bodyguard or a map marker be left, until the game is closed"),
             _ => {}
         }
     }
