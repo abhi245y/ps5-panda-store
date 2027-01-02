@@ -586,8 +586,11 @@ unsafe fn find_door(image: usize, w: &Way) -> Option<[f32; 4]> {
 const NEAR: f32 = 2.5;
 
 /// Inside, near the way out, while the game offers an action of its own there.
-pub(crate) fn stand_closer(name: &str) -> String {
-    format!("To leave {name}, stand at the front door or where you came in.")
+/// The front door only where it leads into the room itself (`way_out`), not to a lobby or a stair.
+pub(crate) fn stand_closer(w: &Way) -> String {
+    let ([x, y, z, _], door) = (w.inside(), w.door());
+    let front = w.key != CUBA_UPSTAIRS && flat([x, y, z], door) < 12.0 && (z - door[2]).abs() < 3.0;
+    format!("To leave {}, stand {}where you came in.", w.name, if front { "at the front door or " } else { "right " })
 }
 
 /// The homes whose way in was told, and since when.
@@ -1363,7 +1366,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                     // PS5: the line said "Leave" a step ago; it says where to stand instead of going without a word.
                     // It has no "Hold Y", so the button stays the game's.
                     let near = cfg!(feature = "ps5") && flat(pos, w.inside()) < NEAR && (pos[2] - w.inside()[2]).abs() < vertical;
-                    crate::shopprompt::offer(Source::Door, near.then(|| (flat(pos, w.inside()), stand_closer(w.name))));
+                    crate::shopprompt::offer(Source::Door, near.then(|| (flat(pos, w.inside()), stand_closer(w))));
                     // Out another way: 60 m off, or outdoors at another owned
                     // home's door (run 177: the motel suite's door, 12 m from
                     // the motel room, offered nothing while he still counted
@@ -1540,6 +1543,8 @@ mod resume_tests {
         let condo = of(VICE_SEVEN_CONDO);
         assert!(way_out(condo, [1361.30, 1382.95, 12.50], true, false).is_some());
         assert_eq!(way_out(condo, [1361.30, 1387.0, 12.50], true, false), None);
+        assert_eq!(stand_closer(lodge), "To leave Gellhorn Motor Lodge, stand at the front door or where you came in.");
+        assert_eq!(stand_closer(condo), "To leave Vice Seven Condo, stand right where you came in.");
         // Upstairs the balcony door is beside the bed's place: unchanged.
         let cuba = of(CUBA_UPSTAIRS);
         let [x, y, z, _] = cuba.door();

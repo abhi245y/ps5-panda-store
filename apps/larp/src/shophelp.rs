@@ -420,7 +420,7 @@ mod tests {
                 assert!(text.is_ascii() && bytes(&text).is_some(), "{text}");
             }
             // Only tells: the button stays the game's.
-            let text = Line::Here(crate::shopentry::stand_closer(w.name)).text();
+            let text = Line::Here(crate::shopentry::stand_closer(w)).text();
             assert!(!text.contains("Hold") && text.is_ascii() && bytes(&text).is_some(), "{text}");
         }
         assert_eq!(Line::Here("Entering A.".into()).text(), "Entering A.");
