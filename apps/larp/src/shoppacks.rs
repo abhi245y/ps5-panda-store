@@ -262,11 +262,15 @@ pub(crate) fn detail(key: u32) -> Option<(u32, String, String)> {
     }
     let (i, w, group) = parts(key)?;
     let p = pack_in(w.key, group)?;
-    let about = if group == "staff" && crate::shoprooms::staff::cook_hired(w.key) {
+    let mut about = if group == "staff" && crate::shoprooms::staff::cook_hired(w.key) {
         TIDY_ABOUT.to_owned()
     } else {
         crate::shopconfig::fill(&larp_i18n::tr(p.about))
     };
+    // The game refuses a kettlebell to a weak character. Said before the money is gone.
+    if cfg!(feature = "ps5") && group.starts_with("workout:kettlebell") {
+        about.push_str(" The game lets you lift it only once your Strength is high enough.");
+    }
     Some((self::key(i, CUSTOMIZE), p.name.to_owned(), about))
 }
 

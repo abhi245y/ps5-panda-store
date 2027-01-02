@@ -9,7 +9,7 @@ use super::{
 };
 use crate::modaddr::{Addr, vise};
 use crate::shop::joaat;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 // Local VISE streaming-physics-ai reference and SHVI natives_full.hpp:
 // GET_ENTITY_BONE_INDEX_BY_NAME(entity 2, name hash), then
@@ -21,9 +21,11 @@ const COLLISION_DISABLED: Addr = vise::ENTITY::GET_ENTITY_COLLISION_DISABLED;
 const SET_COLLISION: Addr = vise::ENTITY::SET_ENTITY_COLLISION;
 const GET_ROTATION: Addr = vise::ENTITY::GET_ENTITY_ROTATION;
 const BAR: &str = "prop_am_barbell_benchpress_castiron_01a";
-// At rest the shared grip reads 13.5 cm above the prop origin. The
-// visible shaft must pass through that grip when off the rack as well.
-const SHAFT_HEIGHT: f32 = 0.135;
+// The visible shaft above the prop origin, measured in pictures of the
+// bar on its rack and in the hands. It passes through the shared grip.
+const SHAFT_HEIGHT: f32 = 0.19;
+// The rows put the bar this much above the hooks of the rack.
+const ABOVE_HOOKS: f32 = 0.055;
 const HANDS: [[u32; 2]; 2] = [
     [joaat(b"ph_l_hand"), joaat(b"ph_r_hand")],
     [joaat(b"skel_l_hand"), joaat(b"skel_r_hand")],
@@ -33,8 +35,15 @@ type Point = [f32; 3];
 type Handle = [u64; 2];
 
 static NEXT: AtomicU64 = AtomicU64::new(u64::MAX);
+/// The bar is off the rack and follows the hands.
+static BAR_HELD: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn bar_held() -> bool {
+    BAR_HELD.load(Ordering::Acquire)
+}
 
 pub(super) fn wake() {
+    BAR_HELD.store(false, Ordering::Release);
     NEXT.store(0, Ordering::Release);
 }
 
@@ -57,6 +66,37 @@ fn weight(piece: GymPiece, props: &[Prop]) -> Option<&Prop> {
     })
 }
 
+/// The title may set a bench lower than its row says. Its separate bar is
+/// not put on the ground, so it goes down by the same amount, onto the hooks.
+///
+/// # Safety
+/// Called on the room script callback, with no set in progress.
+pub(super) unsafe fn seat_bar(image: usize, bench: GymPiece, props: &[Prop]) {
+    if bench.model != mm3(GYM_PIECES[3]) {
+        return;
+    }
+    let Some(bar) = weight(bench, props) else { return };
+    // SAFETY: both handles are checked before their use.
+    unsafe {
+        // An attached bar is the game's for now.
+        if !exists(image, bar.entity, bar.model) || call(image + IS_ATTACHED, &bar.entity)[0] & 255 != 0 {
+            return;
+        }
+        let at = |e: Handle| unplace(&call(image + GET_ENTITY_COORDS, &[e[0], e[1], 1]));
+        let (now, drop) = (at(bar.entity), at(bench.entity)[2] - bench.at[2]);
+        let Some(z) = seat(now[2], bar.at[2], drop) else { return };
+        let to = place([now[0], now[1], z]);
+        call(image + SET_ENTITY_COORDS_NO_OFFSET, &[bar.entity[0], bar.entity[1], to[0], to[1], 0, 0, 0, 0]);
+        tracing::info!("gym motion: bar put on its rack, {drop:.3} m from its row");
+    }
+}
+
+/// The height the bar has to go to, if it is not there yet.
+fn seat(now: f32, row: f32, drop: f32) -> Option<f32> {
+    let z = row + drop - ABOVE_HOOKS;
+    (drop.abs() < 0.4 && (now - z).abs() > 0.02).then_some(z)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pose {
     at: Point,
@@ -73,7 +113,7 @@ fn pose(rest: Pose, handle_height: f32, hands: [Point; 2], held: bool) -> Option
     // bar centre. Only the reach before and after the set has two distinct
     // targets. A direction derived from centimetres of jitter would spin
     // the bar, so preserve the rack axis through the entire exercise.
-    let valid = if bar { 0.0..=0.08 } else { 0.025..=0.50 };
+    let valid = if bar { 0.0..=0.15 } else { 0.025..=0.50 };
     if !valid.contains(&span) || (a[2] - b[2]).abs() > 0.28 {
         return None;
     }
@@ -198,6 +238,7 @@ impl Lift {
         if self.last_grip.is_none() {
             return;
         }
+        BAR_HELD.store(false, Ordering::Release);
         // A native attachment or a deleted prop belongs to the game now.
         unsafe {
             if !exists(image, self.entity, self.model) {
@@ -270,6 +311,7 @@ impl Lift {
                 tracing::info!("gym motion: tracking weight {:#x} with hand bones {:?}", self.model, self.hands);
             }
             self.last_grip = Some(now);
+            BAR_HELD.store(bar, Ordering::Release);
             self.put(image, target);
             true
         }
@@ -350,6 +392,15 @@ mod tests {
         props[1].room = Some(3);
         props[1].state = PropState::Deleted;
         assert!(weight(pieces[0], &props).is_none());
+    }
+
+    #[test]
+    fn the_bar_goes_down_with_its_bench_once() {
+        let z = seat(36.47, 36.47, -0.1).unwrap();
+        assert!((z - 36.315).abs() < 0.001);
+        assert_eq!(seat(z, 36.47, -0.1), None);
+        assert_eq!(seat(36.47, 36.47, -0.5), None);
+        assert_eq!(seat(36.47, 36.47, f32::NAN), None);
     }
 
     #[test]

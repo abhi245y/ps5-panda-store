@@ -1043,6 +1043,7 @@ pub(crate) fn game_prompts_shown(image: usize) -> (u32, u64, u64) {
     let mut n = 0;
     let mut raw = 0;
     let mut first = (0u64, 0u64);
+    let mut lift = false;
     for slot in 0..capacity {
         if u32_at(&f, slot * 4) & mask != mask {
             continue;
@@ -1070,12 +1071,15 @@ pub(crate) fn game_prompts_shown(image: usize) -> (u32, u64, u64) {
                 first = (u64::from(kind), with);
             }
             n += 1;
+            lift |= kind == 3;
         }
     }
     seen.retain(|x| showing_now.contains(&x.0));
     RAW_PROMPTS.store(raw, Ordering::Relaxed);
     if n != 0 && gym_ready() {
-        GYM.lock().unwrap_or_else(|e| e.into_inner()).controls(first.0);
+        // The bench shows a prompt of the normal type during the set itself.
+        let kind = if lift || gymmotion::bar_held() { 3 } else { first.0 };
+        GYM.lock().unwrap_or_else(|e| e.into_inner()).controls(kind);
     }
     // Actions that come within 3 s of a jump came with the arrival (runs
     // 510-511: three of type 1 for 20 s after every entry into a home, so the
@@ -5494,6 +5498,11 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
             if !pieces.is_empty() && call(image + vise::PED::IS_PED_DEAD_OR_DYING, &[me[0], me[1], 1])[0] & 0xff != 0 {
                 pieces.clear();
             }
+            if s.moving_weight.is_none() {
+                for &piece in &pieces {
+                    gymmotion::seat_bar(image, piece, &s.props);
+                }
+            }
             let mut gym = GYM.lock().unwrap_or_else(|e| e.into_inner());
             #[cfg(feature = "split")]
             if let Some(shared) = gym_shared() {
@@ -6161,6 +6170,68 @@ unsafe fn is_ours(image: usize, entity: [u64; 2], p: &Prop) -> bool {
         tracing::warn!("rooms: prop {:#x}: its task names an object of another model; left alone", p.model);
     }
     ours
+}
+
+/// The mod ends: one piece goes, also one the title is still making. True while it is there.
+///
+/// # Safety
+/// As `call`, on a script thread.
+#[cfg(feature = "ps5")]
+unsafe fn take_away(image: usize, p: &mut Prop) -> bool {
+    // SAFETY: by contract; only an entity which this module made.
+    unsafe {
+        match p.state {
+            PropState::Asked => p.state = PropState::Deleted,
+            PropState::Making | PropState::Late => {
+                p.holder[3] = p.context as u64;
+                let Some(b) = ended(image, p.task, &p.holder, false) else { return true };
+                (p.state, p.entity) = (PropState::Made, [u64_at(&b, 0x28), u64_at(&b, 0x30)]);
+            }
+            _ => {}
+        }
+        p.state == PropState::Made && delete(image, p.entity, p.model)
+    }
+}
+
+/// Deletes an object of ours from any script thread. True while it is there.
+///
+/// # Safety
+/// As `call`, on a script thread.
+#[cfg(feature = "ps5")]
+unsafe fn delete(image: usize, mut entity: [u64; 2], model: u64) -> bool {
+    // SAFETY: by contract; the model is checked, as a handle can be another object's by now.
+    unsafe {
+        let exists = |e: [u64; 2]| e != [0; 2] && call(image + DOES_ENTITY_EXIST, &e)[0] & 0xff != 0;
+        if !exists(entity) || call(image + GET_ENTITY_MODEL, &entity)[0] != model {
+            return false;
+        }
+        let was = entity;
+        call(image + vise::ENTITY::SET_ENTITY_AS_MISSION_ENTITY, &[entity[0], entity[1], 1, 1]);
+        crate::shop::call_on(image + DELETE_OBJECT, &mut entity);
+        exists(was)
+    }
+}
+
+/// The mod ends: the furniture of the homes goes too. It would stand there twice after the next start.
+///
+/// # Safety
+/// As `call`, on a script thread.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn give_back(image: usize) {
+    let Ok(mut state) = STATE.try_lock() else { return };
+    let Some(s) = state.as_mut() else { return };
+    // SAFETY: by contract.
+    unsafe {
+        s.props.retain_mut(|p| take_away(image, p));
+        // Also what was asked to go a moment ago.
+        s.going.retain(|g| delete(image, g.0, g.1));
+    }
+}
+
+/// Nothing is there that [`give_back`] would have to take away.
+#[cfg(feature = "ps5")]
+pub(crate) fn none_left() -> bool {
+    STATE.try_lock().is_ok_and(|s| s.as_ref().is_none_or(|s| s.props.is_empty() && s.going.is_empty()))
 }
 
 /// The props' work on script thread `thread`: the tasks it made polled
