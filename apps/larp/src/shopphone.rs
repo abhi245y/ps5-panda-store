@@ -452,7 +452,7 @@ pub(crate) fn install() {
             (6, crate::shoprooms::gallery::ABOUT.into(), "buildings")
         } else if e.key == hangar::AIRFIELD {
             initial.push((e.key, menu::Live { disabled: true, price: Some("Loading".into()), ..Default::default() }));
-            (6, "Store one of each eligible plane or helicopter. Request free pickup on foot at the Northern Airfield marker. Includes runway access at Vice City Airport.".into(), "buildings")
+            (6, "Store one of each eligible plane or helicopter. Request free pickup on foot at the Northern Airfield marker. Until you own it, only the pause menu's map shows the marker. Includes runway access at Vice City Airport.".into(), "buildings")
         } else if let Some((page, _, about)) = crate::shoprooms::lot::detail(e.key) {
             // The parking lot, with the garages (shoplot.rs).
             parent = page;
@@ -532,7 +532,7 @@ pub(crate) fn install() {
                 }
             } else if hangar::moored(e.key) {
                 initial.push((e.key, menu::Live { disabled: true, price: Some("Loading".into()), ..Default::default() }));
-                let jetty = "You can own one of each model. To get it, stand on the jetty of the Peacock Bay Marina and choose Request boat. Your map shows the marina once you own a boat.";
+                let jetty = "You can own one of each model. To get it, stand on the jetty of the Peacock Bay Marina and choose Request boat. The marina has a marker on your map.";
                 // (Of a yacht also what it is, first, and what can be bought for it, last.)
                 crate::shoprooms::yacht::yacht_of(e.key).and_then(|y| Some((y.about.split_once(". ")?.0, y.about.rsplit_once(". ")?.1)))
                     .map_or(jetty.to_owned(), |(what, more)| format!("{what}. {jetty} {more}"))

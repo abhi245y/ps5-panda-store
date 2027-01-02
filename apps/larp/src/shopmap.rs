@@ -239,11 +239,12 @@ fn airfield_marker(owned: bool) -> Marker {
     Marker::new(pin, "Northern Airfield & Hangar", if owned { Status::Owned } else { Status::ForSale })
 }
 
-/// Where owned boats are asked for (PS5).
-fn marina_marker() -> Option<Marker> {
-    use crate::shoprooms::hangar::{MARINA, QUAY, has_boat};
+/// Where boats are asked for: also before the player owns one, to find the place.
+#[cfg(feature = "ps5")]
+fn marina_marker() -> Marker {
+    use crate::shoprooms::hangar::{MARINA, QUAY};
     let pin = Want { key: MARINA, at: QUAY, sprite: crate::shop::joaat(b"blip_boat"), label: 0 };
-    has_boat().then(|| Marker::new(pin, "Peacock Bay Marina", Status::Destination))
+    Marker::new(pin, "Peacock Bay Marina", Status::Destination)
 }
 
 // Keep the island pin distinct from the pilot's waypoint. Only read the deed
@@ -597,7 +598,8 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
             wanted.extend(island_marker(crate::shopentry::owned));
             wanted.extend(plot_markers(crate::shoprooms::house::pins()));
             wanted.push(airfield_marker(crate::shoprooms::hangar::owned()));
-            wanted.extend(marina_marker());
+            #[cfg(feature = "ps5")]
+            if crate::shop::works(crate::shoprooms::hangar::AIRFIELD) { wanted.push(marina_marker()); } // one part sells aircraft and boats
             {
                 use crate::shoprooms::gallery::{KEY, ENTRANCE, NAME};
                 let pin = Want { key: KEY, at: ENTRANCE, sprite: 0x79b2_3f08, label: 0 };
@@ -921,7 +923,9 @@ mod tests {
         markers.push(airfield_marker(false));
         let bay = Want { key: crate::shoprooms::lot::LOT, at: [1., 2., 3.], sprite: 0x79b2_3f08, label: 0 };
         markers.push(Marker::new(bay, "Bay 4", Status::Destination));
-        let total = home_count + crate::business::BUSINESSES.len() + crate::shopempire::OPS.len() + buyers + 2;
+        #[cfg(feature = "ps5")]
+        markers.push(marina_marker());
+        let total = home_count + crate::business::BUSINESSES.len() + crate::shopempire::OPS.len() + buyers + 2 + cfg!(feature = "ps5") as usize;
         assert_eq!(catalog(markers).len(), total);
         assert!(total <= limit());
     }
