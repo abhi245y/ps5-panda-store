@@ -163,28 +163,39 @@ impl Sheet {
         self.shape(Shape { x: cx - 6.0, y: cy - 4.5, w: 13.0, h: 9.0, rx: CHECK, line: ON_LIGHT, thick: 3.0, ..Shape::default() });
     }
 
-    /// The mod's mark around (cx, cy), `r` to each side: docs/pictures/icon.svg. A shopping bag with a panda's face, its eyes a
-    /// controller's cross and buttons.
+    /// The mod's mark in a circle around (cx, cy): PandaMart's panda, leaning on a PS5 controller (docs/pictures/icon.svg, simpler).
     fn panda(&mut self, cx: f32, cy: f32, r: f32) {
-        const BLACK: u32 = 0xff14_161c;
-        const WHITE: u32 = 0xfff8_f8fb;
-        const BLUE: u32 = 0xff4d_9bff;
+        const BLACK: u32 = 0xff1c_1c1e;
+        const WHITE: u32 = 0xfff8_f8f6;
+        const BLUE: u32 = 0xff3b_8cff;
+        const BADGE: u32 = SOLID | GREEN;
         let bar = |s: &mut Sheet, x: f32, y: f32, w: f32, h: f32, round: f32, fill| s.fill([cx + (x - w) * r, cy + (y - h) * r, 2.0 * w * r, 2.0 * h * r], round * r, fill);
-        bar(self, 0.0, 0.0, 1.0, 1.0, 0.44, 0xff20_49a8);
-        self.ring([cx - 0.235 * r, cy - 0.68 * r, 0.47 * r, 0.7 * r], 0.235 * r, WHITE, 0.09 * r);
+        let oval = |s: &mut Sheet, x: f32, y: f32, w: f32, h: f32, fill| s.oval(cx + x * r, cy + y * r, w * r, h * r, fill);
+        oval(self, 0.0, 0.0, 1.0, 1.0, BADGE);
         for side in [-1.0, 1.0] {
-            self.oval(cx + side * 0.48 * r, cy - 0.37 * r, 0.21 * r, 0.21 * r, BLACK);
+            oval(self, side * 0.38, -0.58, 0.22, 0.22, BLACK);
         }
-        bar(self, 0.0, 0.14, 0.7, 0.53, 0.2, WHITE);
+        oval(self, 0.0, -0.2, 0.56, 0.54, WHITE);
+        bar(self, 0.0, 0.24, 0.6, 0.16, 0.0, BADGE);
         for side in [-1.0, 1.0] {
-            self.oval(cx + side * 0.36 * r, cy + 0.1 * r, 0.24 * r, 0.27 * r, BLACK);
+            oval(self, side * 0.235, -0.25, 0.135, 0.165, BLACK);
+            oval(self, side * 0.2, -0.28, 0.045, 0.045, WHITE);
         }
-        bar(self, -0.36, 0.1, 0.14, 0.045, 0.0, WHITE);
-        bar(self, -0.36, 0.1, 0.045, 0.14, 0.0, WHITE);
-        for (x, y) in [(0.0, -0.11), (0.11, 0.0), (0.0, 0.11), (-0.11, 0.0)] {
-            self.oval(cx + (0.36 + x) * r, cy + (0.1 + y) * r, 0.06 * r, 0.06 * r, BLUE);
+        oval(self, 0.0, -0.07, 0.09, 0.065, BLACK);
+        bar(self, 0.0, 0.34, 0.6, 0.2, 0.18, BLACK);
+        for side in [-1.0, 1.0] {
+            bar(self, side * 0.5, 0.52, 0.15, 0.28, 0.15, BLACK);
         }
-        self.oval(cx, cy + 0.38 * r, 0.1 * r, 0.065 * r, BLACK);
+        bar(self, 0.0, 0.27, 0.22, 0.13, 0.05, BLUE);
+        bar(self, 0.0, 0.25, 0.18, 0.11, 0.04, WHITE);
+        bar(self, -0.42, 0.37, 0.1, 0.032, 0.0, WHITE);
+        bar(self, -0.42, 0.37, 0.032, 0.1, 0.0, WHITE);
+        for (x, y) in [(0.0, -0.09), (0.09, 0.0), (0.0, 0.09), (-0.09, 0.0)] {
+            oval(self, 0.42 + x, 0.37 + y, 0.042, 0.042, WHITE);
+        }
+        for side in [-1.0, 1.0] {
+            bar(self, side * 0.36, 0.14, 0.15, 0.08, 0.08, WHITE);
+        }
     }
 
     /// What buttons of the controller do, with the buttons behind it, up to `end`; where it begins.

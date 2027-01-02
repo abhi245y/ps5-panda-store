@@ -1,4 +1,4 @@
-<img src="docs/pictures/icon.png" alt="A shopping bag with a panda's face. Its eyes are a controller's cross and buttons." width="96">
+<img src="docs/pictures/icon.png" alt="A panda on a green badge. It leans on a PS5 controller." width="96">
 
 # Panda Store for PS5
 

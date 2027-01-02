@@ -1,23 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <defs>
-    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c62d6"/><stop offset="1" stop-color="#0b1a4a"/></linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.62" r="0.55"><stop offset="0" stop-color="#7db4ff" stop-opacity="0.55"/><stop offset="1" stop-color="#7db4ff" stop-opacity="0"/></radialGradient>
-    <linearGradient id="bag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dfe6f2"/></linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="url(#ground)"/>
-  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
-  <!-- the handle of the bag, lit -->
-  <path d="M196 176 V142 a60 60 0 0 1 120 0 V176" fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round"/>
-  <!-- ears -->
-  <circle cx="132" cy="160" r="52" fill="#14161c"/><circle cx="380" cy="160" r="52" fill="#14161c"/>
-  <!-- the bag is the face -->
-  <path d="M138 158 H374 C408 158 424 176 428 206 L446 356 C451 400 424 428 384 428 H128 C88 428 61 400 66 356 L84 206 C88 176 104 158 138 158 Z" fill="url(#bag)"/>
-  <!-- eyes: the cross and the four buttons of a controller -->
-  <g transform="rotate(14 164 284)"><ellipse cx="164" cy="284" rx="58" ry="66" fill="#14161c"/></g>
-  <g transform="rotate(-14 348 284)"><ellipse cx="348" cy="284" rx="58" ry="66" fill="#14161c"/></g>
-  <path d="M154 250 h20 v24 h24 v20 h-24 v24 h-20 v-24 h-24 v-20 h24 z" fill="#ffffff"/>
-  <g fill="#4d9bff"><path d="M348 242 l15 26 h-30 z" stroke="#4d9bff" stroke-width="3" stroke-linejoin="round"/><circle cx="375" cy="284" r="12"/><circle cx="348" cy="311" r="12"/><circle cx="321" cy="284" r="12"/></g>
-  <!-- nose and mouth -->
-  <path d="M238 336 h36 c8 0 11 7 6 13 l-16 17 c-5 5 -11 5 -16 0 l-16 -17 c-5 -6 -2 -13 6 -13 z" fill="#14161c"/>
-  <path d="M256 368 v10 M256 378 c-6 14 -26 14 -32 2 M256 378 c6 14 26 14 32 2" fill="none" stroke="#14161c" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="256" fill="#35c65d"/>
+  <!-- the panda of PandaMart -->
+  <g fill="#1c1c1e"><circle cx="172" cy="124" r="48"/><circle cx="340" cy="124" r="48"/></g>
+  <path d="M144 264 A126 122 0 1 1 368 264 Z" fill="#fff"/>
+  <g fill="#1c1c1e">
+    <ellipse cx="200" cy="198" rx="28" ry="36" transform="rotate(28 200 198)"/>
+    <ellipse cx="312" cy="198" rx="28" ry="36" transform="rotate(-28 312 198)"/>
+    <ellipse cx="256" cy="234" rx="21" ry="14"/>
+  </g>
+  <g fill="#fff"><circle cx="208" cy="194" r="9"/><circle cx="304" cy="194" r="9"/></g>
+  <!-- it leans on a PS5 controller -->
+  <path d="M166 288 H346 C378 288 398 304 406 332 L424 400 C432 434 418 456 396 456 C380 456 368 448 360 434 L344 406 C338 396 330 392 318 392 H194 C182 392 174 396 168 406 L152 434 C144 448 132 456 116 456 C94 456 80 434 88 400 L106 332 C114 304 134 288 166 288 Z" fill="#1c1c1e"/>
+  <path d="M206 288 H306 L297 338 C295 348 289 353 280 353 H232 C223 353 217 348 215 338 Z" fill="#fff"/>
+  <path d="M202 300 L209 340 C211 353 219 361 232 361 H280 C293 361 301 353 303 340 L310 300" fill="none" stroke="#3b8cff" stroke-width="8" stroke-linecap="round"/>
+  <g fill="#fff">
+    <path d="M147 331 h14 v14 h14 v14 h-14 v14 h-14 v-14 h-14 v-14 h14 z"/>
+    <circle cx="358" cy="331" r="8.5"/><circle cx="379" cy="352" r="8.5"/><circle cx="358" cy="373" r="8.5"/><circle cx="337" cy="352" r="8.5"/>
+    <!-- paws -->
+    <rect x="130" y="274" width="70" height="38" rx="17"/><rect x="312" y="274" width="70" height="38" rx="17"/>
+  </g>
 </svg>
