@@ -132,6 +132,11 @@ impl Way {
         if self.key == PEGASSI_GARAGE {
             return [3.0, -1002.50, 4.50, 270.0];
         }
+        // Its map point is the pillar between two gates, and a car parks behind the one: 1.5 m in he stood on its roof,
+        // nearer he fell through the map. The bay behind the other gate is free (stood there on a PS5).
+        if self.key == THOMPSON_COURT {
+            return [1656.85, 439.31, 3.0, 258.0];
+        }
         // A home the mod furnishes (shoprooms.rs table: `room ... home <key>
         // enter ...`) leads into its own room.
         if let Some(enter) = crate::shoprooms::home_inside(self.key) {
@@ -161,7 +166,7 @@ pub(crate) static WAYS: [Way; 39] = [
     Way { key: 0x5f52_94a6, name: "Scuttlebutt Drive Garage", mark: [-2326.72, -5702.18, 4.37], interior: [-2325.49, -5705.67, 2.85], made: None },
     Way { key: 0x3a65_e599, name: "Paradise Garage", mark: [-3988.59, -3005.88, 5.15], interior: [-3989.62, -3000.59, 3.9], made: None },
     Way { key: 0xa5e2_22d4, name: "Caledonia Boulevard Garage", mark: [-670.73, 1385.55, 3.73], interior: [-673.11, 1382.71, 2.08], made: None },
-    Way { key: 0x7225_4fb4, name: "Thompson Court Garage", mark: [1655.13, 443.26, 3.57], interior: [1660.64, 442.1, 2.02], made: None },
+    Way { key: THOMPSON_COURT, name: "Thompson Court Garage", mark: [1655.13, 443.26, 3.57], interior: [1660.64, 442.1, 2.02], made: None },
     Way { key: 0x8239_8b06, name: "Shore Court Garage", mark: [1951.15, 862.26, 4.71], interior: [1947.46, 862.53, 3.22], made: None },
     Way { key: 0x03a8_c82a, name: "Del Rio Boulevard Garage", mark: [-978.27, 1382.35, 5.05], interior: [-978.28, 1376.91, 3.49], made: None },
     Way { key: 0x6a1e_2fa5, name: "Southside Storage", mark: [-1410.8, -1281.43, 3.39], interior: [-1414.22, -1287.09, 2.1], made: None },
@@ -184,7 +189,7 @@ pub(crate) static WAYS: [Way; 39] = [
     // scout (the interior's own place, 1 m up; the player stood there on a
     // floor, frames look96\frames). Doors: run 99's probe (open sky at the
     // floor's height next to the room; the player stood outside there,
-    // look99\frames); Bayside's and the trailer's are the game's own markers;
+    // look99\frames); Bayside's is the game's own marker;
     // a door of [0; 4] would be found at run time
     // (`find_door`). At the motel the open ground found by that probe was
     // behind the building. Use the three front portals, 1 m out on the walk.
@@ -203,7 +208,7 @@ pub(crate) static WAYS: [Way; 39] = [
         made: Some(([-466.60, 1231.90, 4.30, 270.0], [-474.82, 1232.91, 7.9, 90.0])),
     },
     Way {
-        key: 0x2bfc_1c7d,
+        key: LENTO_HOUSE,
         name: "Key Lento House",
         mark: [-2349.05, -5566.81, 3.43],
         interior: [-2349.05, -5566.81, 3.43],
@@ -217,11 +222,13 @@ pub(crate) static WAYS: [Way; 39] = [
         made: Some(([-4590.25, -2926.61, 5.73, 60.0], [-4580.72, -2932.11, 5.9, 0.0])),
     },
     Way {
-        key: 0x3bbf_01dd,
+        key: TRAILER,
         name: "Leonida Keys Trailer",
-        mark: [-2675.45, -6052.9, 3.24],
+        // The teal door on the porch (looked at on a PS5). The game's own marker stands at the other end, where there is no door,
+        // and the old place inside was between the bath and the bed.
+        mark: [-2683.50, -6048.90, 3.40],
         interior: [-2682.05, -6051.96, 2.93],
-        made: Some(([-2675.45, -6052.9, 3.74, 270.0], [-2681.99, -6051.73, 3.8, 90.0])),
+        made: Some(([-2683.50, -6048.90, 3.90, 0.0], [-2684.30, -6051.50, 3.50, 180.0])),
     },
     // Selected in the ground-floor lobby (0x92501). Use the same -0.70 m
     // as the normal exit when restoring a visit at the recorded standing Z.
@@ -353,7 +360,10 @@ pub(crate) static WAYS: [Way; 39] = [
 
 pub(crate) const DIABLO_GARAGE: u32 = 0x1d28_5cdb;
 pub(crate) const PEGASSI_GARAGE: u32 = 0x3bb3_ec12;
+const THOMPSON_COURT: u32 = 0x7225_4fb4;
 const WATSON: u32 = 0x398a_64a7;
+const LENTO_HOUSE: u32 = 0x2bfc_1c7d;
+const TRAILER: u32 = 0x3bbf_01dd;
 const NE_15TH: u32 = 0xbb1c_2bf6;
 // Both street approaches to the yard have locked shutters. The east
 // gate is 12 m from the garage. Retain its inner door and use the normal
@@ -586,14 +596,18 @@ unsafe fn find_door(image: usize, w: &Way) -> Option<[f32; 4]> {
 const NEAR: f32 = 2.5;
 
 /// Inside, near the way out, while the game offers an action of its own there.
-pub(crate) fn stand_closer(name: &str) -> String {
-    format!("To leave {name}, stand right where you came in.")
+/// The front door only where it leads into the room itself (`way_out`), not to a lobby or a stair.
+pub(crate) fn stand_closer(w: &Way) -> String {
+    let ([x, y, z, _], door) = (w.inside(), w.door());
+    // The ways into Watson Bay House and Key Lento Beach House are 11 m and 8 m from the room, far from the door seen in it.
+    let front = w.key != CUBA_UPSTAIRS && flat([x, y, z], door) < 7.0 && (z - door[2]).abs() < 3.0;
+    format!("To leave {}, stand {}where you came in.", w.name, if front { "at the front door or " } else { "right " })
 }
 
 /// The homes whose way in was told, and since when.
 static HINT: Mutex<Vec<(usize, u64)>> = Mutex::new(Vec::new());
 
-/// Where the mod lets him in is not always the door he sees (the trailer's is at its other end, run 20): told for 8 s when he
+/// Where the mod lets him in is not always the door he sees (the trailer's was at its other end, run 20): told for 8 s when he
 /// comes within 15 m of it on foot, and again only after he was 25 m away from that home, however he went there. `near`: his
 /// homes and how far the way into each is.
 fn way_hint(told: &mut Vec<(usize, u64)>, near: &[(usize, f32)], on_foot: bool, now: u64) -> Option<usize> {
@@ -685,6 +699,23 @@ fn flat(a: [f32; 3], b: [f32; 4]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
 }
 
+/// How far off the way out of `w` is, if it is in reach: the place where he
+/// came in, or the home's front door from within, where a player looks for it
+/// (a member's report: in the motel the line went away at the door).
+/// `prompt`: the game offers something of its own, so the reach at that place is short. Not at the front door: the game offers
+/// its snap gun at the home's own door, and the line went away right there (PS5).
+fn way_out(w: &Way, pos: [f32; 3], in_room: bool, prompt: bool) -> Option<f32> {
+    let upstairs = w.key == CUBA_UPSTAIRS;
+    let at = |p: [f32; 4], reach: f32, vertical: f32| {
+        let off = flat(pos, p);
+        (off < reach && (pos[2] - p[2]).abs() < vertical).then_some(off)
+    };
+    let reach = if prompt { 1.0 } else if upstairs { 1.65 } else { NEAR };
+    at(w.inside(), reach, if upstairs { 1.4 } else { 3.0 })
+        // `door` is up to 1.6 m outside. In two homes a kettlebell stands close to the door: not for a hold meant for that.
+        .or_else(|| (in_room && !upstairs).then(|| at(w.door(), if prompt && matches!(w.key, TRAILER | LENTO_HOUSE) { 1.5 } else { 3.0 }, 3.0))?)
+}
+
 const STARFISH_GYM: [f32; 3] = [592.01, 393.14, 8.37];
 
 // Some floors stream independently of the foyer. Keep a surveyed point,
@@ -695,9 +726,16 @@ pub(crate) fn upper_room(key: u32, [x, y, z]: [f32; 3]) -> Option<([f32; 3], f32
     ((x - gym[0]).hypot(y - gym[1]) <= 10.0).then_some((gym, 10.0))
 }
 
-/// Rooms so small that the street door is within reach of the bed: only the room tells inside from outside.
+/// Rooms so small that the street door is within reach of the bed, or of a player at the door from within: only the room
+/// tells inside from outside. Not the flats whose street door is on another floor.
 fn beside_the_door(key: u32) -> bool {
-    !matches!(key, VICE_SEVEN_CONDO | SKY_LOFT | EAST_GRACE | MOTOR_LODGE | CUBA_UPSTAIRS | STAR_POINT | STARFISH_MANSION | TALLALOKO_BUNGALOW)
+    !matches!(key, VICE_SEVEN_CONDO | SKY_LOFT | CUBA_UPSTAIRS | STARFISH_MANSION)
+}
+
+/// Where Leave puts him after he held the button at `pos`: that spot. At a home's own door the surveyed place before it, for
+/// the line could also be there on the inner side of the door, and then Leave led back into the room.
+fn way_back(w: &Way, pos: [f32; 3], heading: f32) -> [f32; 4] {
+    if is_home(w) && flat(pos, w.door()) < NEAR && (pos[2] - w.door()[2]).abs() < 1.4 { w.door() } else { [pos[0], pos[1], pos[2] - 0.7, heading] }
 }
 
 // A save load or character change discards the previous visit. If the new
@@ -831,6 +869,12 @@ pub(crate) fn owned(key: u32) -> bool {
     }
     let Some(i) = WAYS.iter().position(|w| w.key == key) else { return false };
     STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.owned.get(i).copied().unwrap_or(false))
+}
+
+/// Whether he stands at the front door of the home `key`, where its "Leave" line belongs: a housekeeper's post in the motel
+/// rooms is right there, and her meal would take the button.
+pub(crate) fn at_front_door(key: u32, pos: [f32; 3]) -> bool {
+    key != CUBA_UPSTAIRS && door_of(key).is_some_and(|d| flat(pos, d) < NEAR && (pos[2] - d[2]).abs() < 3.0)
 }
 
 /// The door of the way with this property key (where a save made inside
@@ -1268,8 +1312,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                             tracing::info!("shop entry: {action} at the door of {}: entering (interior {interior:#x})", WAYS[i].name);
                             // Its props (if the mod furnishes it) are made first.
                             crate::shoprooms::prepare(WAYS[i].key);
-                            // Where he stands now is where he goes back to.
-                            let from = [pos[0], pos[1], pos[2] - 0.7, heading];
+                            let from = way_back(&WAYS[i], pos, heading);
                             s.at = Where::Entering { i, since: now, interior, from };
                         }
                     }
@@ -1331,11 +1374,10 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                 // he came in, and a hold meant for them left the home (run 514).
                 // (Any of the game's prompts, the standing ones and a locked
                 // kettlebell's included: run 552's hold beside one left.)
-                let reach = if crate::shophome::any_game_prompt_now(image) { 1.0 }
-                    else if w.key == CUBA_UPSTAIRS { 1.65 } else { NEAR };
+                let prompt = crate::shophome::any_game_prompt_now(image);
                 let vertical = if w.key == CUBA_UPSTAIRS { 1.4 } else { 3.0 };
-                if flat(pos, w.inside()) < reach && (pos[2] - w.inside()[2]).abs() < vertical {
-                    crate::shopprompt::offer(Source::Door, Some((flat(pos, w.inside()), format!("Hold Y   Leave {}", w.name))));
+                if let Some(off) = way_out(w, pos, interior != 0 && here == interior, prompt) {
+                    crate::shopprompt::offer(Source::Door, Some((off, format!("Hold Y   Leave {}", w.name))));
                     if pressed {
                         let p = place(from);
                         call(image + REQUEST_COLLISION_AT_COORD, &[p[0], p[1]]);
@@ -1348,7 +1390,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                     // PS5: the line said "Leave" a step ago; it says where to stand instead of going without a word.
                     // It has no "Hold Y", so the button stays the game's.
                     let near = cfg!(feature = "ps5") && flat(pos, w.inside()) < NEAR && (pos[2] - w.inside()[2]).abs() < vertical;
-                    crate::shopprompt::offer(Source::Door, near.then(|| (flat(pos, w.inside()), stand_closer(w.name))));
+                    crate::shopprompt::offer(Source::Door, near.then(|| (flat(pos, w.inside()), stand_closer(w))));
                     // Out another way: 60 m off, or outdoors at another owned
                     // home's door (run 177: the motel suite's door, 12 m from
                     // the motel room, offered nothing while he still counted
@@ -1504,6 +1546,58 @@ mod resume_tests {
             assert_eq!(w.approach(threshold).1, Some(heading));
             assert!(w.approach(rear).1.is_none());
         }
+    }
+
+    #[test]
+    fn a_home_is_left_at_its_front_door_too() {
+        let of = |key| WAYS.iter().find(|w| w.key == key).unwrap();
+        let lodge = of(MOTOR_LODGE);
+        // At the door, half a metre inside of the threshold.
+        let door = [-5354.25, 3466.49, 66.60];
+        assert!(flat(door, lodge.inside()) > NEAR);
+        assert!(way_out(lodge, door, true, false).is_some());
+        assert!(way_out(lodge, door, true, true).is_some());
+        // At doors where the game offers its snap gun: a step inside of the door, beyond the short reach of the place he came in.
+        for (key, at) in [(0x16aa_abe0, [-5367.45, 3488.70, 66.6]), (BELVILLE, [-1444.20, 2988.75, 15.3]), (EAST_GRACE, [-1419.24, 2990.20, 14.4])] {
+            assert!(flat(at, of(key).inside()) > 1.0);
+            assert!(way_out(of(key), at, true, true).is_some());
+        }
+        // Beside the kettlebells, while the game offers them.
+        assert_eq!(way_out(of(TRAILER), [-2683.50, -6050.60, 4.06], true, true), None);
+        assert_eq!(way_out(of(LENTO_HOUSE), [-2350.00, -5566.97, 4.30], true, true), None);
+        assert_eq!(way_out(of(TRAILER), [-2683.02, -6051.20, 3.6], true, true), None);
+        // At that door after a save is loaded: still a visit, and its way out is the walk, also if "Enter" was held in there.
+        let owned: Vec<_> = WAYS.iter().map(|w| w.key == MOTOR_LODGE).collect();
+        if cfg!(feature = "ps5") {
+            let visit = resumed_visit(door, &owned, true, 0, |_| (5, 5, true));
+            assert!(matches!(visit, Some(Where::Inside { from, .. }) if from == lodge.street()));
+        }
+        assert!(resumed_visit(door, &owned, true, 0, |_| (5, 0, true)).is_none());
+        assert_eq!(way_back(lodge, door, 299.0), lodge.door());
+        // At the gate of a home he goes back to the gate.
+        let [x, y, z, _] = WATSON_GATE;
+        assert_eq!(way_back(of(WATSON), [x, y, z], 225.0), [x, y, z - 0.7, 225.0]);
+        assert_eq!(way_back(of(WATSON), [-4590.25, -2926.61, 4.24], 60.0), [-4590.25, -2926.61, 4.24 - 0.7, 60.0]);
+        let [x, y, z, _] = WATSON_YARD;
+        assert_eq!(way_back(of(WATSON), [x, y, z], 60.0), [x, y, z - 0.7, 60.0]);
+        // On the walk outside, and deep in the room: no way out.
+        assert_eq!(way_out(lodge, door, false, false), None);
+        assert_eq!(way_out(lodge, [-5361.5, 3461.5, 66.30], true, false), None);
+        // The place where he came in, as before.
+        let [x, y, z, _] = lodge.inside();
+        assert_eq!(way_out(lodge, [x, y, z], false, true), Some(0.0));
+        // A home whose room lies elsewhere has only that place.
+        let condo = of(VICE_SEVEN_CONDO);
+        assert!(way_out(condo, [1361.30, 1382.95, 12.50], true, false).is_some());
+        assert_eq!(way_out(condo, [1361.30, 1387.0, 12.50], true, false), None);
+        assert_eq!(stand_closer(lodge), "To leave Gellhorn Motor Lodge, stand at the front door or where you came in.");
+        assert_eq!(stand_closer(condo), "To leave Vice Seven Condo, stand right where you came in.");
+        assert_eq!(stand_closer(of(0xcb30_8c9e)), "To leave Key Lento Beach House, stand right where you came in.");
+        assert_eq!(stand_closer(of(WATSON)), "To leave Watson Bay House, stand right where you came in.");
+        // Upstairs the balcony door is beside the bed's place: unchanged.
+        let cuba = of(CUBA_UPSTAIRS);
+        let [x, y, z, _] = cuba.door();
+        assert_eq!(way_out(cuba, [x, y, z], true, false), None);
     }
 
     #[test]

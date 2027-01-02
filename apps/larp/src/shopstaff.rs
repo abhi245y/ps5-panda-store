@@ -418,6 +418,9 @@ pub(crate) fn line(pos: [f32; 3]) -> Option<(f32, String, Option<usize>)> {
         .filter_map(|s| {
             let at = s.at?;
             let (text, _) = line_of(s.post)?;
+            if crate::shopentry::at_front_door(POSTS[s.post].home, pos) {
+                return None;
+            }
             let d = ((at[0] - pos[0]).powi(2) + (at[1] - pos[1]).powi(2)).sqrt();
             (d < NEAR && (at[2] - pos[2]).abs() < 2.0).then(|| (d, text.to_owned(), Some(s.post)))
         })
@@ -741,6 +744,17 @@ pub(super) unsafe fn ask(image: usize, maker: super::Maker, model: u64, at: [f32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_motel_room_is_left_past_its_housekeeper() {
+        for home in [0x16aa_abe0, 0x85e7_36e9, crate::shopentry::MOTOR_LODGE] {
+            let [x, y, z, _] = POSTS.iter().find(|p| p.home == home && p.who == "housekeeper").unwrap().at;
+            let at = |off: f32| [x - 0.853 * off, y - 0.522 * off, z + 0.8];
+            // Face to face with her, before the door: no meal. A step back into the room: the meal, in her reach.
+            assert!(crate::shopentry::at_front_door(home, at(0.7)));
+            assert!(!crate::shopentry::at_front_door(home, at(1.1)) && 1.1 < NEAR);
+        }
+    }
 
     #[test]
     fn actor_checks_match_both_handle_cells_and_skip_busy_registries() {

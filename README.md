@@ -25,8 +25,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | You can buy cars at the exact price. Four models were tried, and all that were looked at after a restart were still there. |
 | You can call a bought car with the game's own phone (Scooter Bros, My Vehicles, Request) and get in. Three cars were tried. |
 | A bought car stands in its garage: go in (hold Triangle at the door), get in and drive it out. This was seen with two cars in two garages, Shore Court and Thompson Court, and one of them was driven out. |
-| You can buy a garage. It is still owned after a restart. |
-| You can go in and out of McClane Garage. |
+| You can buy garages, each at the exact price. They are still owned after a restart. You can go into all 17 and out again. |
 | The shop refuses a car if you have no free garage spot. It takes no money then. |
 | My Vehicles lists the vehicles that are yours. A car that stands outside still shows "Yours". |
 | In one test on a normal story save, we bought a garage, a car and a motel on the same day. The player then died, we saved by hand and we restarted the game. All three were still owned. |
@@ -34,7 +33,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | You can go into these 15 homes and out again (hold Triangle): Leonida Keys Trailer, Port Gellhorn Motel Room, Gellhorn Motor Lodge, East Grace House, RASPUTIN's vacation home, Bayside Apartment, Little Cuba Upstairs, Vice Seven Condo, Vice Seven Sky Loft, Key Lento House, Key Lento Beach House, Port Gellhorn Motel Suite, Starfish Island Mansion, Lake Tallaloko Bungalow and Star Point House. |
 | You can go into these 8 homes through their real doors: 10th Ave Apartment, 9th Ave House, Hamlet Cottage, Salton House, Lake Bonner House, Kelly County House, Capri Mansion and Leaf Links Mansion. |
 | You can sleep and save at the bed. This was tried in one home. |
-| You can buy businesses at the exact price: Salon Belle, Bump & Grind Coffee and Peewees - Belville were tried. After each night the right money comes into BuckMe. What has come in since then can be collected at the place. |
+| You can buy all 14 businesses, each at the exact price. After each night the right money comes into BuckMe. What has come in since then can be collected at the place: tried at every business. |
 | You can buy business upgrades: a business then earns more. Three were tried. |
 | A purchase needs two presses, and Circle cancels it. |
 | You can buy PandaMart itself for $500,000,000 of story money. The game took exactly that price. After one full day of the game, PandaMart paid $2,500,000 into BuckMe. We saved by hand and restarted: we still owned PandaMart and had the full balance. This was tried once, on a finished save. |
@@ -55,7 +54,6 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | --- |
 | Buying Watson Bay House. Our finished save already owned it before the mod was used. Going in by the mod's line works. |
 | Pegassi Penthouse. Our finished save already owned it before the mod was used, so being inside it is the game's own doing. Buying it and the mod's way in were not tried. |
-| Most garages, and 11 of the 14 businesses. |
 | The butler, room service in the motels, and most of the pets and homes for them. |
 | Three bodyguards at once, bodyguards during a story mission, and a bodyguard who leaves because the money is short. |
 | Most motorbikes and service vehicles. |

@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn the_way_out_is_said_once_and_then_makes_room() {
-        let (out, door) = ("To leave A, stand right where you came in.", "Hold Y   Leave A");
+        let (out, door) = ("To leave A, stand at the front door or where you came in.", "Hold Y   Leave A");
         let here = |t: &str| Some(Line::Here(t.into()));
         let mut said = None;
         assert_eq!(unsaid(&mut said, Some(out), None, false), here(out));
@@ -420,7 +420,7 @@ mod tests {
                 assert!(text.is_ascii() && bytes(&text).is_some(), "{text}");
             }
             // Only tells: the button stays the game's.
-            let text = Line::Here(crate::shopentry::stand_closer(w.name)).text();
+            let text = Line::Here(crate::shopentry::stand_closer(w)).text();
             assert!(!text.contains("Hold") && text.is_ascii() && bytes(&text).is_some(), "{text}");
         }
         assert_eq!(Line::Here("Entering A.".into()).text(), "Entering A.");
