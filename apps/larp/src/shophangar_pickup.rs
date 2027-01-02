@@ -29,7 +29,7 @@ const WATER_HEIGHT: Addr = vise::WATER::GET_WATER_HEIGHT;
 const UNAVAILABLE: &str = "Aircraft pickup is unavailable. Try again later.";
 const BLOCKED: &str = "The aircraft pad is blocked. Try again when it is clear.";
 const BUSY: &str = "Another aircraft request is in progress.";
-const OUT: &str = "That aircraft is already out of the hangar.";
+const OUT: &str = "That aircraft is already out, where you left it.";
 const VISIT: &str = "Stand on foot at the Northern Airfield map icon.";
 
 pub(crate) fn available(image: usize) -> bool {
@@ -334,6 +334,47 @@ pub(in crate::shoprooms) unsafe fn tick(image: usize, native: usize, me: Entity,
     }
 }
 
+/// The mod ends: every aircraft it still holds is the game's from now on, one under way too. Again on each tick until [`none_left`].
+///
+/// # Safety
+/// As `call`, on the hook's script thread.
+#[cfg(feature = "ps5")]
+pub(crate) unsafe fn give_back(image: usize) {
+    let Ok(mut d) = DISPATCH.try_lock() else { return };
+    d.sync(modsave::generation());
+    // SAFETY: by contract; only what this module made and still holds.
+    unsafe {
+        for item in d.out.iter_mut().filter(|d| d.release_at.is_some()) {
+            item.release_at = None;
+            if matches_model(image, item.entity, item.model) {
+                tracing::info!("hangar: the mod ends: {:08x} given to the game", item.spec);
+                crate::shop::call_on(image + VEHICLE_RELEASE, &mut item.entity.clone());
+            }
+        }
+        let Some(job) = d.pending.take() else { return };
+        if let Phase::Creating { task, pin, .. } = &job.phase {
+            // (Never given up here: `stop` in host.rs says how long the mod waits for it.)
+            match lottest::poll(image, *task, pin, 0, 0) {
+                Some((mut e, _)) if matches_model(image, e, job.model) => drop(crate::shop::call_on(image + VEHICLE_RELEASE, &mut e)),
+                Some(_) => {}
+                None => {
+                    d.pending = Some(job);
+                    return;
+                }
+            }
+        }
+        if !matches!(job.phase, Phase::Queued) {
+            call(image + MODEL_RELEASE, &[job.model]);
+        }
+    }
+}
+
+/// Nothing is held that [`give_back`] would have to give back.
+#[cfg(feature = "ps5")]
+pub(crate) fn none_left() -> bool {
+    DISPATCH.try_lock().is_ok_and(|d| d.pending.is_none() && d.out.iter().all(|o| o.release_at.is_none()))
+}
+
 // Ok(false) keeps the request pending. A completion or a refusal releases
 // the streamed model exactly once and consumes the job.
 unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut Job, out: &mut Vec<Delivery>) -> Result<bool, &'static str> {
@@ -364,7 +405,8 @@ unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut J
                 if !ready_at_field(image, me) {
                     return Err(VISIT);
                 }
-                if !rooms::spawn_allowed(image) {
+                // (On the PS5 an unread table is no permission: a full one stops the game.)
+                if !rooms::spawn_allowed(image) || cfg!(feature = "ps5") && rooms::script_pool(image).is_none() {
                     return Err(UNAVAILABLE);
                 }
                 let at = clear_pad(image, model)?;
@@ -374,6 +416,11 @@ unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut J
             }
             Phase::Creating { since, owner, task, pin, ground } => {
                 if *owner != call(image + rooms::THREAD_ID, &[])[0] as u32 {
+                    // Given up, but on the PS5 neither the pin nor what was made meanwhile is left behind.
+                    #[cfg(feature = "ps5")]
+                    if let Some((mut e, _)) = lottest::poll(image, *task, pin, 0, u64::MAX) && matches_model(image, e, model) {
+                        crate::shop::call_on(image + VEHICLE_RELEASE, &mut e);
+                    }
                     return Err(UNAVAILABLE);
                 }
                 let Some((e, status)) = lottest::poll(image, *task, pin, *since, now) else {
@@ -385,7 +432,8 @@ unsafe fn advance(image: usize, native: usize, me: Entity, now: u64, job: &mut J
                 let delivered = deliver(image, spec, e, *ground);
                 out.push(Delivery {
                     spec, model, entity: e, release_at: Some(now + 60_000),
-                    tracker: delivered.is_ok().then(|| (now, Tracker::default())),
+                    // Not on the PS5: the game's removal does not look whether the aircraft has such parts at all.
+                    tracker: (delivered.is_ok() && !cfg!(feature = "ps5")).then(|| (now, Tracker::default())),
                 });
                 delivered?;
                 shopvalet::collect(modsave::generation(), crate::shopmap::Collection::Aircraft, e, model);

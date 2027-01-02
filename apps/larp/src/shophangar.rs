@@ -10,6 +10,8 @@ use std::sync::Mutex;
 mod pickup;
 pub(super) use pickup::tick;
 pub(crate) use pickup::{available, request};
+#[cfg(feature = "ps5")]
+pub(crate) use pickup::{give_back, none_left};
 
 pub(crate) const AIRFIELD: u32 = 0xfac1_0001;
 pub(crate) const PAD: [f32; 3] = [-4220.5, 5564., 108.15];

@@ -106,15 +106,15 @@ pub fn special() -> bool {
     with(|a| a.pandakea.is_some() || a.plot.open || a.lot.open)
 }
 
-/// The open entry's buttons as its page lists them, by what each asks the shop for or which page it opens (none: another
-/// listing or an editor), and the one under the cursor: for a host that lets only some of them through (the PS5's).
+/// The open entry's buttons as its page lists them, by what each asks the shop for or whose page it opens (none: an
+/// editor), and the one under the cursor: for a host that lets only some of them through (the PS5's).
 pub fn buttons_here() -> (Vec<Option<u32>>, usize) {
     if special() || with(|a| !a.open || a.level != Level::Item) {
         return (Vec::new(), 0);
     }
     let (item, at) = with(|a| (a.item, a.item_at));
     let keys: Vec<_> = actions(item).iter().filter(|x| x.enabled)
-        .map(|x| (x.target == Target::Item).then_some(x.key)).collect();
+        .map(|x| (x.target != Target::Furniture).then_some(x.key)).collect();
     let last = keys.len().saturating_sub(1);
     (keys, at.min(last))
 }

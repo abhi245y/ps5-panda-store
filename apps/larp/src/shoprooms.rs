@@ -5382,7 +5382,9 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                     rides::tick(image, native, me, now);
                     let open = dealer_truck::tick(image, native, me, now);
                     dealer::tick(image, native, me, now, open);
-                    hangar::tick(image, native, me, now);
+                    if !cfg!(feature = "ps5") || crate::shop::named("shoprooms::hangar") {
+                        hangar::tick(image, native, me, now);
+                    }
                     gallery::tick(image, native, me, pos, s, now);
                     // (PS5: its guests, as Mina, are a part of their own; they still ask a task at its old place.)
                     if !cfg!(feature = "ps5") || crate::shop::named("shopsocial") {

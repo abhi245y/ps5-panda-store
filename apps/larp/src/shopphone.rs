@@ -81,7 +81,7 @@ fn aircraft_live(spec: u32, airfield: bool, stored: bool) -> (menu::Live, Option
     }
     if !airfield {
         let listing = menu::Live {
-            disabled: true, tag: Some("Hangar required".into()), button: Some("Hangar required".into()),
+            disabled: true, tag: Some(if cfg!(feature = "ps5") { "No hangar" } else { "Hangar required" }.into()), button: Some("Hangar required".into()),
             links: vec![(hangar::AIRFIELD, "View hangar".into())], ..Default::default()
         };
         return (listing, None);
