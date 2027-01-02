@@ -61,7 +61,6 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | Most motorbikes and service vehicles. |
 | The other 13 aircraft. |
 | The chauffeur to most of the homes, and while the police look for you. |
-| A real controller. The tests pressed the buttons with a program. |
 | Other system software. |
 | Sessions of many hours. |
 | The three newest changes: the names of homes on the map, the hint at a door that no longer blinks, and quicker scrolling with L1 and R1. |
