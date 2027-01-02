@@ -27,6 +27,8 @@ pub(crate) const QUAY: [f32; 3] = [-1104.19, -2297.34, 2.4];
 /// North along the jetty to the middle of a boat's place, which lies east of it. 11.9 m out is the yachts' surveyed berth.
 const BERTH_NORTH: f32 = 4.5;
 const BERTH_FAR: f32 = 11.9;
+/// South from the icon, the farthest a boat may lie across the jetty's end.
+const END_FAR: f32 = 30.;
 
 pub(super) fn ground_sites() -> [[f32; 3]; 6] {
     [PAD, PICKUP, [-4301.,5535.,108.], [-4260.,5535.,108.], [-4200.,5536.,108.], [-4140.,5537.,108.]]

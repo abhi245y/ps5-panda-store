@@ -1,7 +1,7 @@
 //! The phone queues a request. Only the maker can stream a model and
 //! create a vehicle. A pickup never transfers or clears an existing vehicle.
 
-use super::{BERTH_FAR, BERTH_NORTH, HEADING, PAD, QUAY, contains, moored};
+use super::{BERTH_FAR, BERTH_NORTH, END_FAR, HEADING, PAD, QUAY, contains, moored};
 use crate::modaddr::{Addr, vise};
 use crate::shop::registration::Tracker;
 use crate::{modsave, shoprooms as rooms, shopvalet};
@@ -40,7 +40,7 @@ fn words(spec: u32, why: &'static str) -> &'static str {
     match why {
         _ if !moored(spec) => why,
         UNAVAILABLE => "Boat pickup is unavailable. Try again later.",
-        BLOCKED => "There is no free water at the jetty. Try again when it is clear.",
+        BLOCKED => "Other boats take up the jetty. Move one away or come back later.",
         BUSY => "Another request is in progress.",
         OUT => "That boat is already out, where you left it.",
         VISIT => "Stand on foot at the Peacock Bay Marina map icon.",
@@ -237,15 +237,18 @@ unsafe fn clear_pad(image: usize, model: u64) -> Result<[f32; 4], &'static str> 
     }
 }
 
-/// A boat's place: along the jetty, as near to it as the water is free.
+/// A boat's place: along the jetty, as near to it as the water is free. By day the game
+/// moors its own yachts on both sides, then it lies across the jetty's open south end.
 unsafe fn clear_berth(image: usize, spec: u32) -> Result<[f32; 4], &'static str> {
-    let y = QUAY[1] + BERTH_NORTH;
     let near = rooms::yacht::water::half_width(spec) + 1.5;
-    (0..).map(|i| near + 0.5 * i as f32).take_while(|d| *d < BERTH_FAR).chain([BERTH_FAR]).find_map(|d| {
+    let beside = (0..).map(|i| near + 0.5 * i as f32).take_while(|d| *d < BERTH_FAR).chain([BERTH_FAR])
+        .map(|d| [QUAY[0] + d, QUAY[1] + BERTH_NORTH, 0.]);
+    let across = (0..).map(|i| near + 0.5 * i as f32).take_while(|d| *d < END_FAR).map(|d| [QUAY[0], QUAY[1] - d, 90.]);
+    beside.chain(across).find_map(|[x, y, heading]: [f32; 3]| {
         // SAFETY: by contract, as `clear_pad`.
-        let top = unsafe { rooms::yacht::water::free_berth(image, spec, QUAY[0] + d, y, 0.) }?;
-        tracing::info!("hangar: berth {d:.2} m from the jetty's middle, water at {top:.2}");
-        Some([QUAY[0] + d, y, top, 0.])
+        let top = unsafe { rooms::yacht::water::free_berth(image, spec, x, y, heading.to_radians()) }?;
+        tracing::info!("hangar: berth at {x:.2} {y:.2}, heading {heading}, water at {top:.2}");
+        Some([x, y, top, heading])
     }).ok_or(BLOCKED)
 }
 
