@@ -15,12 +15,15 @@ const REQUEST_MODEL: Addr = vise::STREAMING::REQUEST_MODEL;
 const MODEL_LOADED: Addr = vise::STREAMING::HAS_MODEL_LOADED;
 const MODEL_RELEASE: Addr = vise::STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED;
 const CREATE_VEHICLE: Addr = vise::VEHICLE::_CREATE_VEHICLE_FROM_SETUP_ASYNC;
+/// A boat that is out stays the mod's while the player is this near to it.
+const BOAT_KEPT: f32 = 300.;
 const VEHICLE_RELEASE: Addr = vise::ENTITY::SET_VEHICLE_AS_NO_LONGER_NEEDED;
 const ON_GROUND: Addr = vise::VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY;
 const SEAT_FREE: Addr = vise::VEHICLE::IS_VEHICLE_SEAT_FREE;
 const PASSENGERS: Addr = vise::VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS;
 const ON_FOOT: Addr = vise::PED::IS_PED_ON_FOOT;
 const DEAD: Addr = vise::PED::IS_PED_DEAD_OR_DYING;
+const WRECKED: Addr = vise::ENTITY::IS_ENTITY_DEAD;
 const CUTSCENE: Addr = vise::ANIMSCENE::_IS_CUTSCENE_PLAYING;
 const SWITCHING: Addr = vise::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS;
 const GROUND_Z: Addr = vise::MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD;
@@ -272,7 +275,7 @@ unsafe fn empty(image: usize, [a, b]: Entity) -> bool {
 // Aircraft have no garage GUID. Check only a successful pickup from this
 // save's own creation task, while we still hold that exact aircraft. After
 // release keep its handle solely to prevent duplicate requests.
-unsafe fn maintain(image: usize, generation: u64, out: &mut [Delivery], now: u64) {
+unsafe fn maintain(image: usize, me: Entity, generation: u64, out: &mut [Delivery], now: u64) {
     for item in out {
         let release = item.release_at.is_some_and(|at| now >= at);
         let (entity, model, spec) = (item.entity, item.model, item.spec);
@@ -294,7 +297,10 @@ unsafe fn maintain(image: usize, generation: u64, out: &mut [Delivery], now: u64
             if !release {
                 continue;
             }
-            if !empty(image, item.entity) {
+            // A boat also as long as he is near: the game cleared a yacht away under his feet (PS5, 2027-01-02).
+            let at = |e: Entity| unplace(&call(image + rooms::GET_ENTITY_COORDS, &[e[0], e[1], 1]));
+            let wreck = || call(image + WRECKED, &entity)[0] & 255 != 0;
+            if !empty(image, item.entity) || moored(spec) && !wreck() && { let (a, b) = (at(me), at(entity)); (a[0] - b[0]).hypot(a[1] - b[1]) < BOAT_KEPT } {
                 item.release_at = Some(now + 5000);
                 continue;
             }
@@ -340,7 +346,7 @@ pub(in crate::shoprooms) unsafe fn tick(image: usize, native: usize, me: Entity,
     if !modsave::ready() {
         return;
     }
-    unsafe { maintain(image, d.generation, &mut d.out, now) };
+    unsafe { maintain(image, me, d.generation, &mut d.out, now) };
     let Some(mut job) = d.pending.take() else { return };
     let (spec, model) = (job.spec, job.model);
     // SAFETY: the maker polls its own pinned task in the same world only.
