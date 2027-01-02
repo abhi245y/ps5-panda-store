@@ -3085,12 +3085,17 @@ static UNSOLD: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 
 /// The price of a vehicle the title never sells (once the costs are lent).
 pub(crate) fn unsold_price(key: u32) -> Option<u32> {
-    UNSOLD.lock().unwrap_or_else(|e| e.into_inner()).contains(&key).then(|| unsold(key, crate::shopconfig::money(crate::shopconfig::K::UNSOLD_VEHICLE)))
+    UNSOLD.lock().unwrap_or_else(|e| e.into_inner()).contains(&key).then(|| unsold(key))
+}
+
+/// The same before the costs are lent (the phone's prices may come first).
+pub(crate) fn unsold(key: u32) -> u32 {
+    unsold_at(key, crate::shopconfig::money(crate::shopconfig::K::UNSOLD_VEHICLE))
 }
 
 /// `flat` is pandamart.ini's `unsold_vehicle`. Every older file holds the
 /// built-in number, so only another one is the player's own price for all.
-fn unsold(key: u32, flat: u32) -> u32 {
+fn unsold_at(key: u32, flat: u32) -> u32 {
     let built_in = crate::shopconfig::defaults()[crate::shopconfig::K::UNSOLD_VEHICLE as usize] as u32;
     UNSOLD_PRICES.iter().find(|p| p.0 == key && flat == built_in).map_or(flat, |p| p.1)
 }
@@ -3100,12 +3105,12 @@ fn unsold_vehicles_have_prices_of_their_own() {
     let names: Vec<(u32, &str)> = include_str!("vehicles.tsv").lines().filter_map(|l| l.split_once('\t')).map(|(k, n)| (u32::from_str_radix(k.trim_start_matches("0x"), 16).unwrap(), n.trim())).collect();
     let key = |name: &str| names.iter().find(|n| n.1 == name).unwrap().0;
     assert!(UNSOLD_PRICES.iter().all(|p| names.iter().any(|n| n.0 == p.0)));
-    assert_eq!(unsold(key("maverick"), 5_400), 78_000);
-    assert_eq!(unsold(key("rhino"), 5_400), 300_000);
+    assert_eq!(unsold_at(key("maverick"), 5_400), 78_000);
+    assert_eq!(unsold_at(key("rhino"), 5_400), 300_000);
     // Not in the list, and a price for all in the player's file.
-    assert_eq!(unsold(1, 5_400), 5_400);
-    assert_eq!(unsold(key("rhino"), 19), 19);
-    assert_eq!(unsold(key("rhino"), 0), 0);
+    assert_eq!(unsold_at(1, 5_400), 5_400);
+    assert_eq!(unsold_at(key("rhino"), 19), 19);
+    assert_eq!(unsold_at(key("rhino"), 0), 0);
 }
 
 /// A vehicle or property whose price is being taken (shopmoney) before it

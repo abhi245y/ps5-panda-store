@@ -778,7 +778,7 @@ pub(crate) fn tick(image: usize, handler: usize) {
         let own = crate::shop::unsold_price(e.key).map(u64::from).or_else(|| price_in(&rows, e.key));
         // A house with no cash cost (its own takes none, or it is lent the
         // donor house's, which costs nothing: handoffmod.md section 5).
-        let donor = if crate::shop::HOUSES.contains(&e.key) { Some(house.unwrap_or(0)) } else { car.map(|_| u64::from(crate::shopconfig::money(crate::shopconfig::K::UNSOLD_VEHICLE))) };
+        let donor = if crate::shop::HOUSES.contains(&e.key) { Some(house.unwrap_or(0)) } else { car.map(|_| u64::from(crate::shop::unsold(e.key))) };
         match own.or(donor) {
             Some(p) => {
                 lent += usize::from(own.is_none());
