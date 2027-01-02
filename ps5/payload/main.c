@@ -107,6 +107,7 @@ static bool start_mod(uint64_t title, uint64_t code_end) {
 static int run_seconds = SECONDS;
 #ifndef SELFTEST
 #include "saves.h"
+#include "settings.h"
 static bool with_screen; /* the part `menu` is asked for: only then is the second hook put in */
 static bool with_saves; /* the part `modsave`: without it no save is known and the menu stays shut */
 static bool with_pad, pad_on; /* and LARP_PAD=look or on: the third; only `on` opens the menu */
@@ -153,41 +154,7 @@ static bool saves_kept(void) {
     if ((n = thin_out("/data/pandamart/saves", begin, strrchr(to, '/') + 1))) say("%d older copies were removed: the first one and the newest three stay", n);
     return true;
 }
-/* What a player gets who has no settings yet: only what was tried on a PS5, until the game is closed. */
 #define SETTINGS "/data/pandamart/phonemod.ini"
-#define STANDARD(name, parts) \
-    "# " name " for the PS5. Delete this file to get the standard settings back.\n" \
-    "LARP_SHOP=1\n" \
-    "LARP_PARTS=" parts "\n" \
-    "# How the menu opens: press the right stick (R3) and the down button together\n" \
-    "LARP_PAD=on\n" \
-    "# How long it runs, in seconds from 10 to 600. 0: until the game is closed\n" \
-    "PS5_SECONDS=0\n"
-#define PARTS_BEFORE "modsave,tellmoney,shopphone,shopnames,shopmoney,buy,menu,business,shopentry,shophelp,shophome,shopmap"
-#define PARTS_MORE ",shoprooms,shoppacks,shoppets,shoprooms::guards,shoprooms::bribes,shoprooms::hangar,shoprooms::rides,shoprooms::yacht"
-static const char *const settings_before[] = {STANDARD("PandaMart", PARTS_BEFORE), /* of 0.1.0-alpha.1 and 0.1.0-alpha.2 */
-                                              STANDARD("PandaMart", PARTS_BEFORE PARTS_MORE)}; /* of builds between that and 0.1.0-alpha.3 */
-static const char settings[] = STANDARD("Panda Store", PARTS_BEFORE ",shophud" PARTS_MORE);
-/* The standard settings of an earlier version, not changed since: they would keep what is new switched off. */
-static bool settings_old(void) {
-    char now[sizeof(settings) + 64];
-    int fd = open(SETTINGS, O_RDONLY);
-    ssize_t n = fd < 0 ? -1 : read(fd, now, sizeof(now));
-    if (fd >= 0) close(fd);
-    for (unsigned i = 0; n > 0 && i < sizeof(settings_before) / sizeof(*settings_before); ++i)
-        if ((size_t)n == strlen(settings_before[i]) && !memcmp(now, settings_before[i], (size_t)n)) return true;
-    return false;
-}
-static bool settings_there(void) {
-    if (settings_old() && unlink(SETTINGS)) return false;
-    int fd = open(SETTINGS, O_WRONLY | O_CREAT | O_EXCL, 0666);
-    if (fd < 0) return errno == EEXIST;
-    bool ok = write(fd, settings, sizeof(settings) - 1) == (ssize_t)sizeof(settings) - 1;
-    if (close(fd)) ok = false;
-    if (ok) say("the standard settings were written to " SETTINGS);
-    else unlink(SETTINGS);
-    return ok;
-}
 static void read_settings(void) {
     FILE *f = fopen(SETTINGS, "r");
     char line[1024];
@@ -411,7 +378,12 @@ int main(void) {
     if (!alone()) { tell("is already running. Close the game first if you want to start it again."); return 1; }
     begin("Panda Store, build " BUILD);
     say("system software %x.%02x", kernel_get_fw_version() >> 24, kernel_get_fw_version() >> 16 & 0xff);
-    if (!settings_there()) { tell("refused: " SETTINGS " could not be written: %s", strerror(errno)); return 1; }
+    int there = settings_there(SETTINGS, "/data/pandamart/phonemod-before.ini");
+    if (there == SETTINGS_NONE) { tell("refused: " SETTINGS " could not be written: %s", strerror(errno)); return 1; }
+    if (there == SETTINGS_STANDARD) say("the standard settings were written to " SETTINGS);
+    if (there == SETTINGS_ADDED) tell("switched on what is new in this version. Your other settings stay. The old file is now phonemod-before.ini.");
+    if (there == SETTINGS_OLD) tell("your settings file is of an older version and could not be changed: what is new may be switched off. It is used as it is; the next start tries again.");
+    told = false; /* the lines about the start still come */
     read_settings();
     if (!access(STOP_FILE, F_OK)) { tell("refused: the file " STOP_FILE " is there. Delete it first"); return 1; }
     if (!game_ready() || !saves_kept()) return 1;

@@ -169,10 +169,6 @@ pub(crate) fn contains(spec: u32) -> bool {
     h.aircraft.contains(&spec) || h.boats.contains(&spec)
 }
 
-pub(crate) fn has_boat() -> bool {
-    !HANGAR.lock().unwrap_or_else(|e| e.into_inner()).boats.is_empty()
-}
-
 pub(crate) fn aircraft() -> Vec<u32> {
     HANGAR.lock().unwrap_or_else(|e| e.into_inner()).aircraft.clone()
 }
