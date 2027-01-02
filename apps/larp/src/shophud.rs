@@ -1431,7 +1431,8 @@ mod tests {
         assert_eq!(prompt_cells(None, me), [DEFINITION, 0, 0, me[0], me[1], 0, bits(0.9), 1, 0, 0, 0, 0]);
         // A door's prompt is a point in the world and has nothing of OFFSET.
         let way = &crate::shopentry::WAYS[0];
-        let door = place(Source::Door, way.mark).expect("a door has a place");
+        let [x, y, z] = way.mark;
+        let door = place(Source::Door, [x, y, z + 1.0]).expect("a door has a place"); // his middle is 1 m above the floor
         assert_eq!(prompt_cells(Some(door), me), [DEFINITION, bits(door[0]) | bits(door[1]) << 32, bits(door[2]), 0, 0, 0, 0, 1, 0, 0, 0, 0]);
         assert!((door[2] - way.mark[2] - PLACE_UP).abs() < 0.6, "{door:?}");
         for src in [Source::Plot, Source::Stash] {
@@ -1526,7 +1527,9 @@ mod tests {
         assert!(reanchor_door(Source::Door, leave, enter));
         assert!(!reanchor_door(Source::Door, leave, leave));
         assert!(!reanchor_door(Source::Business, "Collect $5", "Collect $6"));
-        assert_eq!(place(Source::Door, front).unwrap()[1], front[1]);
+        // On the PS5 it is on the door, 0.9 m from where he stands.
+        let on_the_door = if cfg!(feature = "ps5") { 0.9 } else { 0.0 };
+        assert!((place(Source::Door, front).unwrap()[1] - front[1] - on_the_door).abs() < 0.01);
         assert_eq!(place(Source::Door, inside).unwrap()[1], inside[1]);
     }
 
