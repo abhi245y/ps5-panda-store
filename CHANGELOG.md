@@ -18,6 +18,7 @@
 - A long line of help in the menu goes on in a second and a third line.
 - A settings file of an older version that you never changed is replaced by the new standard one. A file that you changed stays as it is, and then there is no furniture, nobody to hire and no pets: delete the file once to get it. Tried on a PS5 with an unchanged one.
 - Everything that costs money asks for a second press: "Confirm purchase". Before, one press on "Buy" or "Buy another" was enough.
+- The documents said that a bought car does not stand in its garage. It does: seen on a PS5 in two garages, and one car was driven out.
 - "My Vehicles" also lists the aircraft and boats that are yours.
 - "My Homes" lists the homes and garages that are yours. The homes stand before the garages.
 - A list opens again at the entry you left it on.

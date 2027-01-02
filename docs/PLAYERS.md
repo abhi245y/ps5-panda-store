@@ -8,7 +8,7 @@ This is an early test version, so errors can happen. Please keep your own backup
 
 ## What you can do
 
-- Buy cars at the game's own prices. The game's own phone brings your car to you for a small fee or a daily Scooter Bros Premium credit: open Scooter Bros, then My Vehicles, then Request. A bought car does not stand in your garage.
+- Buy cars at the game's own prices. The game's own phone brings your car to you for a small fee or a daily Scooter Bros Premium credit: open Scooter Bros, then My Vehicles, then Request. Or go to its garage, hold Triangle at the door, get in and drive it out. In some garages a car of the game's own takes the spot; then call yours by phone.
 - Buy garages. There are 17.
 - Buy homes. There are 26. Nine of them open by their own doors. At the others you hold Triangle at the door.
 - Furnish your homes. The mod tidies a home up and puts furniture in. Open a home of yours in the menu, then "Customize", to buy more: depending on the home a fridge (hold Triangle to eat), a wardrobe to change clothes, a TV, or rugs and plants at no charge. Two garages, Domestic Timbers and 7th Avenue, sell shelves and tools. Go in by holding Triangle at the door: only then is the furniture there.
@@ -24,7 +24,7 @@ This is an early test version, so errors can happen. Please keep your own backup
 
 ## What has been tried
 
-On a PS5 these have worked: buying cars, garages, 24 homes, three businesses and three business upgrades at the exact price; both services on the Bribes page; cars, garages and homes still there after a restart; calling the bought car with the phone; the businesses' money after each night, and collecting the rest at the place; buying PandaMart itself, its daily money, and still owning it with the full balance after a restart (tried once, on a finished save); going into 24 homes and one garage; the furniture in 11 homes and one garage; buying five pieces of furniture at the exact price, still there after a restart; a housekeeper and a cook; a dog, a cat, a bird and a coyote in two homes; the airfield, a plane and a helicopter, flown and still there after a restart; the four boats, driven and still there after a restart; a ride with the chauffeur; the menu.
+On a PS5 these have worked: buying cars, garages, 24 homes, three businesses and three business upgrades at the exact price; both services on the Bribes page; cars, garages and homes still there after a restart; calling the bought car with the phone; driving a bought car out of its garage; the businesses' money after each night, and collecting the rest at the place; buying PandaMart itself, its daily money, and still owning it with the full balance after a restart (tried once, on a finished save); going into 24 homes and one garage; the furniture in 11 homes and one garage; buying five pieces of furniture at the exact price, still there after a restart; a housekeeper and a cook; a dog, a cat, a bird and a coyote in two homes; the airfield, a plane and a helicopter, flown and still there after a restart; the four boats, driven and still there after a restart; a ride with the chauffeur; the menu.
 
 Our finished save already owned Watson Bay House and Pegassi Penthouse before the mod was used. So buying them is not tried. Going into Watson Bay House by the mod's line works; the penthouse's is not tried. Also not tried: most garages, and 11 of the 14 businesses. Motorbikes, service vehicles and the other 13 aircraft are not tried either. The tests pressed the buttons with a program, not with a real controller.
 

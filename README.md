@@ -24,6 +24,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | --- |
 | You can buy cars at the exact price. Four models were tried, and all that were looked at after a restart were still there. |
 | You can call a bought car with the game's own phone (Scooter Bros, My Vehicles, Request) and get in. Three cars were tried. |
+| A bought car stands in its garage: go in (hold Triangle at the door), get in and drive it out. This was seen with two cars in two garages, Shore Court and Thompson Court, and one of them was driven out. |
 | You can buy a garage. It is still owned after a restart. |
 | You can go in and out of McClane Garage. |
 | The shop refuses a car if you have no free garage spot. It takes no money then. |
@@ -66,7 +67,7 @@ This was tested on one PS5 with system software 13.00 and GTA VI 01.002.001, and
 | Does not work or is missing |
 | --- |
 | The app on the game's own phone. |
-| A bought car does not stand in its garage. Call it by phone. |
+| Some garages have a car of the game's own in the only spot (seen in Port Gellhorn Station Garage). Then your car is not to be seen there. Call it by phone. |
 | The service "Clear the road". It needs a waypoint. |
 | Exercises at gym equipment, and the snack machine. They are not on sale. |
 | Building a house. |
@@ -165,7 +166,7 @@ Before its first start the mod copies your saves. Keep a backup of your own too.
 2. Choose the car and press Cross on Buy. Nothing is bought yet. Press Cross again on "Confirm purchase", or Circle to cancel. The money is taken from your character's story money after the second press.
 3. On the game's own phone, open Scooter Bros, then My Vehicles, then Request.
 
-The car is brought to you for a small fee or a daily Scooter Bros Premium credit. A bought car does not stand in the garage room.
+The car is brought to you for a small fee or a daily Scooter Bros Premium credit. Or go to its garage: in most garages it stands there, and you can drive it out.
 
 ### Homes
 
