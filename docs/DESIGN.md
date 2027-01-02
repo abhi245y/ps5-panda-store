@@ -55,6 +55,9 @@ lets the game go on.
   while the player is indoors. The helper calls these natives as if no script were running, so any script's call can give the screen back.
 - **The second hook** (part `menu` only): on the game's call that takes a screen movie. It draws the list in the shared memory (`paint.rs`)
   and leaves only after the helper has said that nothing shows any more.
+- **The menu's look** (`menu.rs`, `drawlist.rs`): the game's drawing calls that we use know one colour for each shape. A fade is a row of
+  plain strips, at most `STRIPS` on one page. A shape with a negative corner radius is one of the special kinds: cross, fade, slant, tick.
+  The texts use the game's own fonts 1 (plain), 16 (headings) and 3 (prices).
 - **If the payload dies** while the hook is in: the helper gives back what was owed within 0.1 s and from then on only passes calls on.
   Close the game normally; do not start the payload again before that. If a game function itself never returns, nothing outside can
   help: that is so on the PC too.

@@ -93,8 +93,8 @@ unsafe fn placed(shape: &Value) -> bool {
     n <= 4096 && (0..n).any(|i| at(list + 0x10 + 8 * i) == node)
 }
 
-/// Enough for a full list: 11 for a box, 10 for a new text, 5 for a button and for the photograph, one for the end.
-const VALUES: usize = 11 * SHAPES + 10 * TEXTS + 5 * ICONS + 6;
+/// Enough for a full list: 11 for a box and up to 4 more for a leaning one, 8 for a strip of a fade, 10 for a new text, 5 for a button and for the photograph, one for the end.
+const VALUES: usize = 11 * SHAPES + 4 * 24 + 8 * STRIPS + 10 * TEXTS + 5 * ICONS + 6;
 const HTML: usize = 640;
 /// The step of [`draw`] that finds the display tree not whole; after it no movie is drawn in again.
 const NOT_PLACED: u32 = 12;
@@ -292,7 +292,10 @@ unsafe fn html(out: *mut u8, t: &Text, text: *const u8, n: usize) -> bool {
         _ => b"left",
     });
     all(b"\"><font face=\"");
-    all(if t.bold != 0 { b"$font22" } else { b"$font30" });
+    all(b"$font");
+    let font = t.font.clamp(1, 40);
+    let digits = [font / 10, font % 10].map(|d| b'0' + d as u8);
+    all(if font < 10 { &digits[1..] } else { &digits });
     all(b"\" size=\"");
     let size = (t.size * 2).clamp(10, 999);
     let digits = [size / 100, size / 10 % 10, size % 10].map(|d| b'0' + d as u8);
@@ -472,8 +475,30 @@ unsafe fn draw(s: *mut Screen, o: *mut Own) -> u32 {
             return 4;
         }
         let list = &raw const (*o).list;
+        let mut left = STRIPS;
         for i in 0..((*list).shapes as usize).min(SHAPES) {
             let s = (&raw const (*list).shape).cast::<Shape>().add(i).read();
+            if s.rx == FADE || s.rx == FADE_DOWN {
+                let down = s.rx == FADE_DOWN;
+                let (n, wide) = strips(if down { s.h } else { s.w });
+                if !pen.call(graphics, c"lineStyle", []) {
+                    return 5;
+                }
+                for k in 0..n.min(left) {
+                    let (c, at) = (strip_colour(s.fill, s.line, k, n), k as f32 * wide);
+                    // The last one takes what is over.
+                    let long = if k + 1 == n { (if down { s.h } else { s.w }) - at } else { wide };
+                    let [x, y, w, h] = if down { [s.x, s.y + at, s.w, long] } else { [s.x + at, s.y, long, s.h] };
+                    let ok = pen.call(graphics, c"beginFill", [whole(c & 0xff_ffff), number((c >> 24) as f32 / 255.0)])
+                        && pen.call(graphics, c"drawRoundRect", [number(x * 2.0), number(y * 2.0), number(w * 2.0), number(h * 2.0), number(0.0), number(0.0)])
+                        && pen.call(graphics, c"endFill", []);
+                    if !ok {
+                        return 5;
+                    }
+                }
+                left -= n.min(left);
+                continue;
+            }
             let line = if s.thick > 0.0 {
                 pen.call(graphics, c"lineStyle", [number(s.thick * 2.0), whole(s.line & 0xff_ffff), number((s.line >> 24) as f32 / 255.0)])
             } else {
@@ -487,6 +512,29 @@ unsafe fn draw(s: *mut Screen, o: *mut Own) -> u32 {
                     && pen.call(graphics, c"moveTo", [c, b])
                     && pen.call(graphics, c"lineTo", [a, d]))
                 {
+                    return 5;
+                }
+                continue;
+            }
+            if s.rx == CHECK {
+                let [a, b, c, d, e, f] = [s.x, s.y + 0.55 * s.h, s.x + 0.36 * s.w, s.y + s.h, s.x + s.w, s.y].map(|v| number(v * 2.0));
+                let ok = line && pen.call(graphics, c"moveTo", [a, b]) && pen.call(graphics, c"lineTo", [c, d]) && pen.call(graphics, c"lineTo", [e, f]);
+                if !ok {
+                    return 5;
+                }
+                continue;
+            }
+            if s.rx == SLANT {
+                let [x, y, r, foot, low] = [s.x, s.y, s.x + s.w, s.x + s.w - s.ry, s.y + s.h].map(|v| number(v * 2.0));
+                let ok = line
+                    && pen.call(graphics, c"beginFill", [whole(s.fill & 0xff_ffff), number((s.fill >> 24) as f32 / 255.0)])
+                    && pen.call(graphics, c"moveTo", [x, y])
+                    && pen.call(graphics, c"lineTo", [r, y])
+                    && pen.call(graphics, c"lineTo", [foot, low])
+                    && pen.call(graphics, c"lineTo", [x, low])
+                    && pen.call(graphics, c"lineTo", [x, y])
+                    && pen.call(graphics, c"endFill", []);
+                if !ok {
                     return 5;
                 }
                 continue;
